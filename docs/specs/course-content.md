@@ -1,6 +1,6 @@
 # Spec: Course content management (admin)
 
-- **Status:** approved by the owner on 2026-11-30 (decisions below); not built yet
+- **Status:** approved by the owner on 2026-11-30 (decisions below). **Build progress (2026-11-30):** steps 1, 2, 3a and 3b built and committed. Remaining: 3c, 3d, 4 to 7. Resume point and details: [handoff.md](../handoff.md) section 16.
 - **Owner:** Vijay (with Claude)
 - **Related decisions:** D95, D96 (video), D97 (this spec), D40 (watermark, no DRM), D66 (free previews), D83 (entitlements)
 - **Builds on:** [video.md](video.md) (lessons, videos, admin Courses pages, S3 adapter). Read its "Phase B status" first.
