@@ -159,3 +159,31 @@ export function normalizeOutcomes(list: readonly string[]): OutcomesResult {
   if (outcomes.length > MAX_OUTCOMES) return { ok: false, reason: "too_many" };
   return { ok: true, outcomes };
 }
+
+/**
+ * The skills currently chosen in the lesson dialog. `manual` are the ones the admin ticked or typed (they come first,
+ * in the order given). With `autoSelect` (the Add dialog) every suggestion the admin has NOT dismissed is chosen too,
+ * so suggestions start ticked but never come back after being unticked. Duplicates merge case-insensitively and the
+ * list stops at the per-lesson maximum (manual choices win over suggestions).
+ */
+export function effectiveSkills(input: {
+  manual: readonly string[];
+  suggested: readonly string[];
+  dismissed: ReadonlySet<string>;
+  autoSelect: boolean;
+  max?: number;
+}): string[] {
+  const max = input.max ?? MAX_SKILLS;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const add = (raw: string) => {
+    const skill = cleanSkill(raw);
+    const key = skillKey(skill);
+    if (key === "" || seen.has(key) || out.length >= max) return;
+    seen.add(key);
+    out.push(skill);
+  };
+  input.manual.forEach(add);
+  if (input.autoSelect) input.suggested.filter((s) => !input.dismissed.has(skillKey(s))).forEach(add);
+  return out;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildVocabulary, courseSkillsFromLessons, normalizeOutcomes, normalizeSkills, STARTER_SKILLS, suggestSkills, type VocabularyEntry } from "./skills";
+import { buildVocabulary, courseSkillsFromLessons, effectiveSkills, normalizeOutcomes, normalizeSkills, STARTER_SKILLS, suggestSkills, type VocabularyEntry } from "./skills";
 
 describe("normalizeSkills", () => {
   it("trims, drops empty entries and collapses inner spaces", () => {
@@ -132,5 +132,28 @@ describe("normalizeOutcomes", () => {
     expect(normalizeOutcomes(["abc"])).toMatchObject({ ok: true });
     expect(normalizeOutcomes(["x".repeat(121)])).toEqual({ ok: false, reason: "too_long" });
     expect(normalizeOutcomes(["x".repeat(120)])).toMatchObject({ ok: true });
+  });
+});
+
+describe("effectiveSkills", () => {
+  const none = new Set<string>();
+  it("auto-selects suggestions in the Add dialog, after the admin's own choices", () => {
+    expect(effectiveSkills({ manual: ["Poise"], suggested: ["Teamwork", "Networking"], dismissed: none, autoSelect: true })).toEqual(["Poise", "Teamwork", "Networking"]);
+  });
+
+  it("does not bring back a dismissed suggestion, whatever its spelling", () => {
+    const dismissed = new Set(["teamwork"]);
+    expect(effectiveSkills({ manual: [], suggested: ["Teamwork", "Networking"], dismissed, autoSelect: true })).toEqual(["Networking"]);
+    expect(effectiveSkills({ manual: [], suggested: ["TEAMWORK"], dismissed, autoSelect: true })).toEqual([]);
+  });
+
+  it("never auto-selects in the Edit dialog", () => {
+    expect(effectiveSkills({ manual: ["Poise"], suggested: ["Teamwork"], dismissed: none, autoSelect: false })).toEqual(["Poise"]);
+  });
+
+  it("merges duplicates, keeps the first spelling, and stops at 8 with manual choices first", () => {
+    const manual = Array.from({ length: 7 }, (_, i) => `Mine ${i}`);
+    expect(effectiveSkills({ manual: ["Teamwork", "teamwork"], suggested: ["TEAMWORK"], dismissed: none, autoSelect: true })).toEqual(["Teamwork"]);
+    expect(effectiveSkills({ manual, suggested: ["A1", "B2", "C3"], dismissed: none, autoSelect: true })).toEqual([...manual, "A1"]);
   });
 });
