@@ -8,6 +8,7 @@ export type CatalogErrorCode =
   | "no_video" // publish needs a ready current video
   | "upload_failed" // the file is missing, empty or not the declared size
   | "invalid_state" // e.g. completing an upload that is not "uploading"
+  | "file_removed" // the chosen previous video's file was already erased
   | "incomplete" // publish needs a description and at least one skill
   | "too_many_resources" // a lesson holds at most 10 resource files
   | "file_type_not_allowed" // not one of the allowed resource types, or the declared type does not match
@@ -35,6 +36,16 @@ export type LessonView = {
   skills: string[];
   /** True for a lesson that has no description or no skill yet (made before those became required). */
   needsContent: boolean;
+};
+
+/** One upload in a lesson's Video history. `restorableUntil` is set only for "previous". */
+export type VideoHistoryEntry = {
+  id: string;
+  status: "live" | "previous" | "expired";
+  uploadedAt: string; // ISO
+  durationSec: number | null;
+  sizeBytes: number | null;
+  restorableUntil: string | null; // ISO
 };
 
 /** A lesson in Trash: hidden from learners, kept until `eraseOn`, restorable until then. */

@@ -1,16 +1,34 @@
-// Background job: delete a replaced video 24 hours after the swap. Idempotent: safe to run twice, and a job that throws
-// is retried by the queue. Logs carry the video id only.
+// Background jobs for catalog files. Idempotent: safe to run twice, and a job that throws is retried by the queue.
+// Logs carry ids only.
 import { z } from "zod";
 import { queue } from "@/integrations/queue";
 import { storage } from "@/integrations/storage";
 import { video } from "@/integrations/video";
 import { logger } from "@/lib/logger";
+import { FILE_PURGE_DELAY_SEC } from "./limits";
 import * as repo from "./repo";
 
 export const VIDEO_PURGE_JOB = "video.purge";
 
-const payloadSchema = z.object({ videoId: z.uuid() });
+const payloadSchema = z.object({ videoId: z.uuid(), replacedAtMs: z.number().int().positive() });
 
+/**
+ * Queues the delayed purge of a replaced video. The job carries the time of the replacement that scheduled it, and the
+ * key includes it, so every replacement episode has its own job. No job is ever cancelled (see purgeVideo).
+ */
+export async function queueVideoPurge(videoId: string, replacedAtMs: number): Promise<void> {
+  await queue.enqueue(
+    VIDEO_PURGE_JOB,
+    { videoId, replacedAtMs },
+    { delaySec: FILE_PURGE_DELAY_SEC, singletonKey: `purge:${videoId}:${replacedAtMs}` },
+  );
+}
+
+/**
+ * Removes a replaced video's file 7 days after it was replaced and marks the row purged (history shows "Expired").
+ * It acts only if the video is still previous AND its `replaced_at` still equals the time this job was queued for:
+ * a swap back, or a later replace, changes that time and turns this job into a no-op. Safe to run twice.
+ */
 export async function purgeVideo(payload: unknown): Promise<void> {
   const parsed = payloadSchema.safeParse(payload);
   if (!parsed.success) {
@@ -18,11 +36,7 @@ export async function purgeVideo(payload: unknown): Promise<void> {
     logger.error("video purge job has a bad payload");
     return;
   }
-  const row = await repo.getVideo(parsed.data.videoId);
-  if (!row) return; // already purged
-  if (row.replacedAt === null) return; // it is the live video: never delete it
-  await video.remove(row.providerRef); // idempotent in the adapter; throws on a real storage error, so the job retries
-  await repo.deleteVideo(row.id);
+  await repo.purgeReplacedVideo(parsed.data.videoId, parsed.data.replacedAtMs, (ref) => video.remove(ref), new Date());
 }
 
 /** The handler the worker registers (worker/handlers.ts). */

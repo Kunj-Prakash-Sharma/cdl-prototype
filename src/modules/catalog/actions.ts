@@ -47,6 +47,10 @@ export const setPublishedAction = async (input: unknown) =>
   adminAction("setPublished", () => catalog.setPublished(input));
 export const startVideoUploadAction = async (input: unknown) =>
   adminAction("startVideoUpload", () => catalog.startVideoUpload(input));
+export const makeVideoLiveAction = async (input: unknown) =>
+  adminAction("makeVideoLive", () => catalog.makeVideoLive(input));
+export const listVideoHistoryAction = async (input: unknown) =>
+  adminAction("listVideoHistory", () => catalog.listVideoHistory(input));
 export const completeVideoUploadAction = async (input: unknown) =>
   adminAction("completeVideoUpload", () => catalog.completeVideoUpload(input));
 

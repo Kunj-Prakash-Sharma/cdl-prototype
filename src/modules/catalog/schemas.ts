@@ -51,5 +51,6 @@ export const moveLessonInput = z.object({ lessonId, direction: z.enum(["up", "do
 export const setPublishedInput = z.object({ lessonId, published: z.boolean() });
 export const startVideoUploadInput = z.object({ lessonId, sizeBytes });
 export const completeVideoUploadInput = z.object({ videoId, durationSec });
+export const makeVideoLiveInput = z.object({ videoId });
 export const saveProgressInput = z.object({ lessonId, positionSec });
 export const getPlaybackInput = z.object({ lessonId, anonymousId: z.uuid().optional() });

@@ -6,12 +6,12 @@ import { queue } from "@/integrations/queue";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { getCourse } from "./courses";
-import { PURGE_DELAY_SEC, TRASH_RETENTION_SEC } from "./limits";
-import { LESSON_PURGE_JOB, queueFilePurge, VIDEO_PURGE_JOB } from "./jobs";
+import { FILE_PURGE_DELAY_SEC, TRASH_RETENTION_SEC } from "./limits";
+import { LESSON_PURGE_JOB, queueFilePurge, queueVideoPurge } from "./jobs";
 import * as repo from "./repo";
 import * as s from "./schemas";
 import { buildVocabulary, normalizeSkills, type VocabularyEntry } from "./skills";
-import type { CatalogResult, LessonView, TrashedLessonView, VideoStateView } from "./types";
+import type { CatalogResult, LessonView, TrashedLessonView, VideoHistoryEntry, VideoStateView } from "./types";
 
 function toView(lesson: repo.LessonRow, videos: repo.VideoRow[]): LessonView {
   const mine = videos.filter((v) => v.lessonId === lesson.id); // newest first
@@ -225,20 +225,52 @@ export async function completeVideoUpload(input: unknown): Promise<CatalogResult
   );
   if (!outcome.ok) return { ok: false, code: outcome.reason === "not_found" ? "not_found" : "invalid_state" };
 
-  if (outcome.oldVideoId) {
-    // After the commit. If queueing fails the swap is still good; the old file is left for the follow-up sweep.
-    try {
-      await queue.enqueue(
-        VIDEO_PURGE_JOB,
-        { videoId: outcome.oldVideoId },
-        { delaySec: PURGE_DELAY_SEC, singletonKey: `purge:${outcome.oldVideoId}` },
-      );
-    } catch (err) {
-      logger.error("could not queue video purge", {
-        videoId: outcome.oldVideoId,
-        errorName: err instanceof Error ? err.name : "unknown",
-      });
-    }
-  }
+  if (outcome.oldVideoId) await queuePurgeAfterCommit(outcome.oldVideoId, outcome.replacedAtMs);
   return { ok: true, fastStart: outcome.fastStart };
+}
+
+/** After the commit. If queueing fails the swap is still good; the old file is left for the follow-up sweep. */
+async function queuePurgeAfterCommit(videoId: string, replacedAtMs: number): Promise<void> {
+  try {
+    await queueVideoPurge(videoId, replacedAtMs);
+  } catch (err) {
+    logger.error("could not queue video purge", { videoId, errorName: err instanceof Error ? err.name : "unknown" });
+  }
+}
+
+/** Every ready upload of a lesson, newest first, labelled live / previous (restorable for 7 days) / expired. */
+export async function listVideoHistory(input: unknown): Promise<CatalogResult<{ versions: VideoHistoryEntry[] }>> {
+  const parsed = s.lessonIdInput.safeParse(input);
+  if (!parsed.success) return { ok: false, code: "invalid_input" };
+  const lesson = await repo.getLesson(parsed.data.lessonId);
+  if (!lesson) return { ok: false, code: "not_found" };
+  const rows = await repo.listReadyVideos(lesson.id);
+  const versions = rows.map((v): VideoHistoryEntry => {
+    const status = v.id === lesson.currentVideoId ? "live" : v.purgedAt ? "expired" : "previous";
+    return {
+      id: v.id,
+      status,
+      uploadedAt: v.createdAt.toISOString(),
+      durationSec: v.durationSec,
+      sizeBytes: v.sizeBytes,
+      restorableUntil:
+        status === "previous" && v.replacedAt
+          ? new Date(v.replacedAt.getTime() + FILE_PURGE_DELAY_SEC * 1000).toISOString()
+          : null,
+    };
+  });
+  return { ok: true, versions };
+}
+
+/**
+ * "Make this the live video": swaps a previous video back to current. The video that was live becomes previous with a
+ * fresh 7-day window (its own purge job); nothing is lost. Refuses an expired video (`file_removed`).
+ */
+export async function makeVideoLive(input: unknown): Promise<CatalogResult> {
+  const parsed = s.makeVideoLiveInput.safeParse(input);
+  if (!parsed.success) return { ok: false, code: "invalid_input" };
+  const outcome = await repo.swapLiveVideo(parsed.data.videoId, new Date());
+  if (!outcome.ok) return { ok: false, code: outcome.reason };
+  if (outcome.oldVideoId) await queuePurgeAfterCommit(outcome.oldVideoId, outcome.replacedAtMs);
+  return { ok: true };
 }

@@ -178,7 +178,7 @@ export async function markVideoFailed(videoId: string): Promise<void> {
 }
 
 export type PromoteOutcome =
-  { ok: true; oldVideoId: string | null; fastStart: boolean } | { ok: false; reason: "not_found" | "not_uploading" };
+  { ok: true; oldVideoId: string | null; replacedAtMs: number; fastStart: boolean } | { ok: false; reason: "not_found" | "not_uploading" };
 
 /**
  * Makes a finished upload the lesson's current video. One transaction that LOCKS THE LESSON ROW first: two admins
@@ -214,12 +214,72 @@ export async function promoteVideo(
     const oldVideoId = lesson.currentVideoId && lesson.currentVideoId !== videoId ? lesson.currentVideoId : null;
     if (oldVideoId) await tx.update(videos).set({ replacedAt: now }).where(eq(videos.id, oldVideoId));
     await tx.update(lessons).set({ currentVideoId: videoId, updatedAt: now }).where(eq(lessons.id, lesson.id));
-    return { ok: true, oldVideoId, fastStart: ready.fastStart } as const;
+    return { ok: true, oldVideoId, replacedAtMs: now.getTime(), fastStart: ready.fastStart } as const;
   });
 }
 
-export async function deleteVideo(videoId: string): Promise<void> {
-  await db.delete(videos).where(eq(videos.id, videoId));
+export type SwapOutcome =
+  | { ok: true; oldVideoId: string | null; replacedAtMs: number }
+  | { ok: false; reason: "not_found" | "invalid_state" | "file_removed" };
+
+/**
+ * "Make this the live video": swaps a previous video back to current in ONE transaction that locks the lesson row
+ * (the same lock `promoteVideo` and the purge take, so they run one after the other). The old current video becomes
+ * previous with `replaced_at = now`; the chosen one gets `replaced_at = null`.
+ */
+export async function swapLiveVideo(videoId: string, now: Date): Promise<SwapOutcome> {
+  return db.transaction(async (tx) => {
+    const [found] = await tx.select({ lessonId: videos.lessonId }).from(videos).where(eq(videos.id, videoId));
+    if (!found) return { ok: false, reason: "not_found" } as const;
+    const [lesson] = await tx.select().from(lessons).where(eq(lessons.id, found.lessonId)).for("update");
+    if (!lesson || lesson.deletedAt) return { ok: false, reason: "not_found" } as const;
+
+    // Re-read under the lock: a purge or another swap may have changed it a moment ago.
+    const [chosen] = await tx.select().from(videos).where(eq(videos.id, videoId));
+    if (!chosen) return { ok: false, reason: "not_found" } as const;
+    if (chosen.purgedAt) return { ok: false, reason: "file_removed" } as const;
+    if (chosen.state !== "ready" || lesson.currentVideoId === videoId) return { ok: false, reason: "invalid_state" } as const;
+
+    const oldVideoId = lesson.currentVideoId;
+    if (oldVideoId) await tx.update(videos).set({ replacedAt: now }).where(eq(videos.id, oldVideoId));
+    await tx.update(videos).set({ replacedAt: null }).where(eq(videos.id, videoId));
+    await tx.update(lessons).set({ currentVideoId: videoId, updatedAt: now }).where(eq(lessons.id, lesson.id));
+    return { ok: true, oldVideoId, replacedAtMs: now.getTime() } as const;
+  });
+}
+
+/**
+ * The delayed purge of a replaced video. Locks the lesson row, then runs `removeFile` and sets `purged_at` only if the
+ * video is STILL previous and its `replaced_at` is still the time this job was queued for. Anything else (swapped back,
+ * replaced again, already purged, row gone) is a no-op and returns false. The row is kept: history shows "Expired".
+ */
+export async function purgeReplacedVideo(
+  videoId: string,
+  replacedAtMs: number,
+  removeFile: (providerRef: string) => Promise<void>,
+  now: Date,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [found] = await tx.select({ lessonId: videos.lessonId }).from(videos).where(eq(videos.id, videoId));
+    if (!found) return false;
+    const [lesson] = await tx.select().from(lessons).where(eq(lessons.id, found.lessonId)).for("update");
+    const [row] = await tx.select().from(videos).where(eq(videos.id, videoId));
+    if (!lesson || !row || row.purgedAt) return false;
+    if (lesson.currentVideoId === row.id) return false; // never the live video
+    if (!row.replacedAt || row.replacedAt.getTime() !== replacedAtMs) return false;
+    await removeFile(row.providerRef); // idempotent in the adapter; a real storage error throws, rolls back, and the job retries
+    await tx.update(videos).set({ purgedAt: now }).where(eq(videos.id, row.id));
+    return true;
+  });
+}
+
+/** Ready uploads of a lesson, newest first (failed and unfinished uploads are not history). */
+export async function listReadyVideos(lessonId: string): Promise<VideoRow[]> {
+  return db
+    .select()
+    .from(videos)
+    .where(and(eq(videos.lessonId, lessonId), eq(videos.state, "ready")))
+    .orderBy(desc(videos.readyAt), desc(videos.createdAt));
 }
 
 export async function getProgress(userId: string, lessonId: string) {

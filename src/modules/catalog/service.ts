@@ -21,6 +21,8 @@ export {
   deleteLessonForever,
   getSkillVocabulary,
   listLessons,
+  listVideoHistory,
+  makeVideoLive,
   listTrash,
   moveLesson,
   removeLesson,
@@ -48,5 +50,6 @@ export type {
   ResourceDownloadResult,
   ResourceView,
   TrashedLessonView,
+  VideoHistoryEntry,
   VideoStateView,
 } from "./types";
