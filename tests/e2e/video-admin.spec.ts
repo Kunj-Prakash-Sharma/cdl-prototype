@@ -89,8 +89,38 @@ test.describe("video: catalog and admin lessons", () => {
     await addDialog.getByLabel("Add a skill").fill("Testing");
     await addDialog.getByLabel("Add a skill").press("Enter");
     await addDialog.getByLabel("Add a skill").fill("End to end,");
+
+    // Files: an HTML file is refused with the reason; the allowed ones are listed and uploaded after the lesson is saved.
+    const attach = addDialog.getByLabel("Attach files", { exact: true });
+    await attach.setInputFiles({ name: "page.html", mimeType: "text/html", buffer: Buffer.from("<b>x</b>") });
+    await expect(addDialog.getByText("page.html: this type is not allowed.")).toBeVisible();
+    await attach.setInputFiles([
+      { name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 test") },
+      {
+        name: "slides.pptx",
+        mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        buffer: Buffer.from("pptx test"),
+      },
+    ]);
+    await expect(addDialog.getByRole("list", { name: "Files to upload" })).toContainText("notes.pdf");
+    await expect(addDialog.getByRole("list", { name: "Files to upload" })).toContainText("slides.pptx");
+
+    // The first three PUTs of slides.pptx are dropped (all of one upload's attempts): that file fails, the rest is fine.
+    let dropped = 0;
+    await page.route("**/api/dev/fake-resource/**", async (route) => {
+      if (route.request().method() === "PUT" && route.request().url().includes("slides") && dropped < 3) {
+        dropped++;
+        return route.abort();
+      }
+      return route.continue();
+    });
     await submitAdd.click();
-    await expect(addDialog).toBeHidden();
+    const progress = page.getByTestId("resource-upload-progress");
+    await expect(progress.getByText("did not go through")).toBeVisible({ timeout: 20_000 });
+    await expect(progress).toContainText("The lesson is saved");
+    await expect(progress.getByText("Uploaded")).toHaveCount(1); // notes.pdf got through
+    await progress.getByRole("button", { name: "Retry" }).click();
+    await expect(addDialog).toBeHidden({ timeout: 20_000 }); // everything is up: the dialog closes by itself
     await expect(cards).toHaveCount(before + 2);
 
     // The two new lessons are the last two cards. Address them by position: a card's text changes while it is edited.
@@ -104,6 +134,20 @@ test.describe("video: catalog and admin lessons", () => {
     await expect(first.getByRole("list", { name: "Skills" })).not.toContainText("Interview skills");
     await expect(first.getByTestId("admin-lesson-needs-content")).toHaveCount(0);
     await expect(second.getByRole("list", { name: "Skills" })).toContainText("End to end");
+
+    // The files show on the second card as Ready; rename one, remove the other (with a confirmation).
+    const files = second.getByTestId("admin-resource");
+    await expect(files).toHaveCount(2);
+    await expect(files.first()).toContainText("Ready");
+    await second.getByRole("button", { name: /^Rename file/ }).first().click();
+    const renameDialog = page.getByRole("dialog", { name: "Rename file" });
+    await renameDialog.getByLabel("Name shown to learners").fill("Study notes");
+    await renameDialog.getByRole("button", { name: "Save" }).click();
+    await expect(renameDialog).toBeHidden();
+    await expect(second.getByTestId("admin-resource-title").filter({ hasText: "Study notes" })).toHaveCount(1);
+    await second.getByRole("button", { name: /^Remove file slides/ }).click();
+    await page.getByRole("dialog", { name: "Remove this file?" }).getByRole("button", { name: "Remove file" }).click();
+    await expect(files).toHaveCount(1);
 
     // Publishing needs a ready video.
     await first.getByTestId("admin-lesson-publish").click();
