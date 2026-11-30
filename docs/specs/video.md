@@ -204,3 +204,9 @@ Add to `service.ts`: `getWatermarkId(userId: string): Promise<string>`. Creates 
 - Video file spec still to be confirmed by the client (see open-questions): H.264/AAC, bitrate, fast-start, poster, mapping sheet.
 - Free previews without login: client has not confirmed (D66).
 - Final domain: the CDN base URL is an env var until then (no cookies are needed for MP4).
+
+## Phase B status (2026-11-27)
+- **Done:** `s3.ts` adapter (presigned PUT with signed `Content-Type` and `Content-Length`, no SDK checksum params; `markReady`; CloudFront signed link **or** S3 presigned link when no CDN is configured; `remove`), env schema (CDN settings all-or-none, required in production), Dockerfile worker deps, `npm run video:check` (11 checks against the real bucket, all passing), `npm run video:upload` (client playlists, 17 lessons live), learner page for real courses (`real: true` flag in `courses.ts`; samples keep the demo and are shown faded with a "Sample" label), real `<video>` player (native controls, resume, progress saves, link refresh, watermark), admin Courses pages (`/admin/courses`, lessons, browser uploader with progress and retry).
+- **Changed from this spec:** playback uses an S3 presigned link when no CDN is set (dev only; production env check refuses it). Upload is a single presigned PUT (no multipart yet). "Buy now" on real courses is a disabled "Payments coming soon" until payments exist.
+- **Blocked:** CloudFront distribution (AWS account verification). **Not done:** My Learning on real data, custom V5 player controls (native controls for now), the sweep for abandoned `uploading` rows, prod bucket and distribution.
+- **Tests:** Playwright and integration tests force `VIDEO_PROVIDER=fake`, whatever `.env` says.

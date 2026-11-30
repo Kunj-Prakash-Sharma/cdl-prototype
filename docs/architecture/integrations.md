@@ -78,9 +78,9 @@ All in the Mumbai region `ap-south-1` (D53). Account owner (client's or ours wit
 | ECS Express Mode (Fargate) | Web app and worker, same image | One or two small always-on tasks, autoscaling to a low ceiling. Load balancer is a fixed monthly cost |
 | Container registry (ECR, **assumed**) | Image storage for deploys | Not named in the docs |
 | RDS PostgreSQL 16 | App data and the pg-boss queue | Single zone at first, point-in-time recovery. Revisit when revenue starts |
-| S3 | Lecture MP4s, posters, report files | Private, versioning on, separate dev and prod buckets. CORS for browser multipart upload. No Glacier rule: the uploaded MP4 is the delivery file (D95 replaces D59) |
+| S3 | Lecture MP4s, posters, report files | Private, versioning on, separate dev and prod buckets. CORS allows `PUT` from the app origin only (dev: `http://localhost:3000`), exposes `ETag`. Lifecycle rule: noncurrent versions deleted after 7 days, incomplete multipart uploads after 1 day. Dev bucket: `cdl-courses-dev` (Mumbai). No Glacier rule: the uploaded MP4 is the delivery file (D95 replaces D59) |
 | ~~MediaConvert~~ | ~~Video encoding~~ | **Not used (D95).** No encoding step in the MVP |
-| CloudFront | Cached public pages, signed expiring MP4 URLs | Origin access control to the private bucket, key pair for signing. Base URL is an env var until the final domain. Video delivery is the cost that grows with usage |
+| CloudFront | Cached public pages, signed expiring MP4 URLs | Origin access control to the private bucket, key pair for signing. Base URL is an env var until the final domain. Video delivery is the cost that grows with usage. **Dev status (2026-11-27):** public key and key group created; the distribution is blocked until AWS verifies the account ("Your account must be verified before you can add new CloudFront resources", support case needed). Until then dev plays through S3 presigned links (CDN env vars unset). Production requires CloudFront (env check) |
 | SES | Two transactional emails | Domain verification (DKIM/SPF) and sandbox exit needed |
 | Secrets Manager (**assumed** name) | Per-environment keys | The doc says "managed secrets store". Separate keys for dev and production |
 | CloudWatch Logs (**assumed**) and Budgets | Logs kept 14 to 30 days, no personal data. Budget alerts at 50%, 80%, 100% | The doc names the retention and alert levels, not the products |
@@ -99,6 +99,7 @@ Cost reference (US East examples from the architecture doc, India rates differ):
 | `drizzle-orm`, `pg` | Typed database access to Postgres |
 | `pg-boss` | Job queue on Postgres (worker) |
 | `zod` | Validates env config and request input |
+| `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, `@aws-sdk/cloudfront-signer` | Video adapter (`integrations/video/s3.ts`): presigned upload and playback links, file checks, delete; CloudFront signed links. Also in the Dockerfile worker deps (the purge job calls the adapter) |
 | `better-auth` | Phone-OTP login, sessions, roles, admin email + password, captcha plugin (Turnstile). Only `modules/auth` imports it |
 | `motion`, `lucide-react` | Animations and icons used by the prototype UI |
 
@@ -115,7 +116,7 @@ Cost reference (US East examples from the architecture doc, India rates differ):
 | `tsx`, `esbuild` | Run the worker and scripts in dev; bundle them for the image |
 
 ### Planned (not installed yet)
-Added with the feature that needs them: AWS SDK clients (S3 multipart upload, CloudFront signing, SES), `razorpay`, `mixpanel`, the Sentry SDK, a video player (plain `<video>` is enough for MP4; `video.js` only if we need its controls), an Excel export library (to choose). The Turnstile browser script is loaded from Cloudflare at runtime (`components/auth/use-turnstile.ts`), not installed.
+Added with the feature that needs them: the SES client (the S3 and CloudFront clients are installed, see above), `razorpay`, `mixpanel`, the Sentry SDK, a video player (plain `<video>` is enough for MP4; `video.js` only if we need its controls), an Excel export library (to choose). The Turnstile browser script is loaded from Cloudflare at runtime (`components/auth/use-turnstile.ts`), not installed.
 
 ### Gotcha: worker dependencies
 The Docker image installs the worker's runtime packages separately (`pg`, `pg-boss`, `zod`, `drizzle-orm`, pinned to the lockfile versions). If worker or migrate code starts importing another package, add it to the list in the `Dockerfile`.
