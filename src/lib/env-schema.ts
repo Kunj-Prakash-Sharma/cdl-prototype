@@ -44,7 +44,16 @@ const schema = z
     // Integration adapters (src/integrations). Add vendor names as adapters land.
     SMS_PROVIDER: provider([]),
     PAYMENTS_PROVIDER: provider([]),
-    VIDEO_PROVIDER: provider([]),
+    VIDEO_PROVIDER: provider(["s3"]),
+    // Video on AWS (D95). Used when VIDEO_PROVIDER=s3. Credentials are not here on purpose: the AWS SDK reads
+    // AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY from .env locally and the task role on ECS.
+    AWS_REGION: z.string().min(1).default("ap-south-1"),
+    VIDEO_BUCKET: z.string().min(1).optional(),
+    // CloudFront in front of the bucket. All three together, or none (none = S3 presigned links, dev only).
+    VIDEO_CDN_BASE_URL: z.url().optional(),
+    CLOUDFRONT_KEY_PAIR_ID: z.string().min(1).optional(),
+    // The private key PEM. In .env it is one line with "\n" for line breaks, or the whole PEM base64-encoded.
+    CLOUDFRONT_PRIVATE_KEY: z.string().min(1).optional(),
     // Dev only (ignored in production): which MP4 the fake video adapter plays. Put a file in public/sample/.
     FAKE_VIDEO_SAMPLE_URL: z.string().startsWith("/").optional(),
     STORAGE_PROVIDER: provider([]),
@@ -53,6 +62,24 @@ const schema = z
     QUEUE_PROVIDER: provider(["pgboss"], "pgboss"),
   })
   .superRefine((env, ctx) => {
+    if (env.VIDEO_PROVIDER === "s3") {
+      if (!env.VIDEO_BUCKET)
+        ctx.addIssue({ code: "custom", path: ["VIDEO_BUCKET"], message: "required when VIDEO_PROVIDER=s3" });
+      const cdl = ["VIDEO_CDN_BASE_URL", "CLOUDFRONT_KEY_PAIR_ID", "CLOUDFRONT_PRIVATE_KEY"] as const;
+      const set = cdl.filter((k) => env[k]);
+      // Half a CloudFront setup is a mistake in every environment; none is allowed outside production only.
+      if (set.length > 0 || env.NODE_ENV === "production") {
+        for (const key of cdl) {
+          if (!env[key]) {
+            const why =
+              env.NODE_ENV === "production"
+                ? "required in production when VIDEO_PROVIDER=s3"
+                : "set all three CloudFront variables or none";
+            ctx.addIssue({ code: "custom", path: [key], message: why });
+          }
+        }
+      }
+    }
     if (env.NODE_ENV !== "production") return;
     for (const key of ["AUTH_SECRET", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"] as const) {
       if (!env[key]) ctx.addIssue({ code: "custom", path: [key], message: "required in production" });

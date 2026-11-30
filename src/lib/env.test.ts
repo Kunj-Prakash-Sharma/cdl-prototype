@@ -27,6 +27,35 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ DATABASE_URL: "x", CALLBACK_ALERT_EMAIL: "team@example.com" })).not.toThrow();
     expect(() => parseEnv({ DATABASE_URL: "x", CALLBACK_ALERT_EMAIL: "not-an-email" })).toThrow(/CALLBACK_ALERT_EMAIL/);
   });
+  it("video s3 needs a bucket; CloudFront is all-three-or-none, and required in production", () => {
+    const base = { DATABASE_URL: "x", VIDEO_PROVIDER: "s3" };
+    expect(() => parseEnv(base)).toThrow(/VIDEO_BUCKET/);
+    expect(parseEnv({ ...base, VIDEO_BUCKET: "b" }).AWS_REGION).toBe("ap-south-1");
+    // dev: no CDN is fine (S3 presigned links), half a CDN is not
+    expect(() => parseEnv({ ...base, VIDEO_BUCKET: "b", VIDEO_CDN_BASE_URL: "https://d1.cloudfront.net" })).toThrow(
+      /CLOUDFRONT_KEY_PAIR_ID/,
+    );
+    const cdn = {
+      VIDEO_CDN_BASE_URL: "https://d1.cloudfront.net",
+      CLOUDFRONT_KEY_PAIR_ID: "K1",
+      CLOUDFRONT_PRIVATE_KEY: "pem",
+    };
+    expect(() => parseEnv({ ...base, VIDEO_BUCKET: "b", ...cdn })).not.toThrow();
+    // production: S3 without CloudFront is refused, so playback can never silently skip the CDN
+    const prod = {
+      ...base,
+      VIDEO_BUCKET: "b",
+      NODE_ENV: "production",
+      AUTH_SECRET: "s".repeat(32),
+      TURNSTILE_SITE_KEY: "k",
+      TURNSTILE_SECRET_KEY: "k",
+    };
+    expect(() => parseEnv(prod)).toThrow(/VIDEO_CDN_BASE_URL/);
+    expect(() => parseEnv({ ...prod, ...cdn })).not.toThrow();
+  });
+  it("does not require video settings while the video provider is fake", () => {
+    expect(() => parseEnv({ DATABASE_URL: "x", VIDEO_PROVIDER: "fake" })).not.toThrow();
+  });
   it("rejects a non-numeric chat timeout", () => {
     expect(() => parseEnv({ DATABASE_URL: "x", CHAT_INACTIVITY_MINUTES: "soon" })).toThrow(/CHAT_INACTIVITY_MINUTES/);
   });
