@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { VocabularyEntry } from "@/modules/catalog/skills";
-import type { LessonView } from "@/modules/catalog/types";
+import type { LessonView, ResourceView } from "@/modules/catalog/types";
 import { AddLessonButton, LessonCard } from "./lesson-controls";
 
 // One course's lessons for the admin (docs/specs/video.md): drafts included, in order. The interactive parts are
@@ -12,11 +12,13 @@ export function CourseLessonsView({
   title,
   lessons,
   vocabulary,
+  resources,
 }: {
   slug: string;
   title: string;
   lessons: LessonView[];
   vocabulary: VocabularyEntry[];
+  resources: ResourceView[];
 }) {
   const published = lessons.filter((l) => l.published).length;
   return (
@@ -43,6 +45,7 @@ export function CourseLessonsView({
             isFirst={i === 0}
             isLast={i === lessons.length - 1}
             vocabulary={vocabulary}
+            resources={resources.filter((r) => r.lessonId === lesson.id)}
           />
         ))}
       </ol>

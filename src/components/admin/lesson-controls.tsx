@@ -12,10 +12,11 @@ import {
   updateLessonAction,
 } from "@/modules/catalog/actions";
 import type { VocabularyEntry } from "@/modules/catalog/skills";
-import type { CatalogResult, LessonView } from "@/modules/catalog/types";
+import type { CatalogResult, LessonView, ResourceView } from "@/modules/catalog/types";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ERROR_TEXT } from "./lesson-errors";
 import { LessonDialog } from "./lesson-dialog";
+import { ResourceList } from "./resource-list";
 import { VideoUploader } from "./video-uploader";
 
 // Interactive parts of the admin lessons page. The page is a server component; each action reloads it afterwards,
@@ -60,11 +61,13 @@ export function LessonCard({
   isFirst,
   isLast,
   vocabulary,
+  resources,
 }: {
   lesson: LessonView;
   isFirst: boolean;
   isLast: boolean;
   vocabulary: VocabularyEntry[];
+  resources: ResourceView[];
 }) {
   const { run, pending, error } = useRun();
   const [editOpen, setEditOpen] = useState(false);
@@ -170,6 +173,7 @@ export function LessonCard({
         </div>
       </div>
 
+      <ResourceList resources={resources} />
       <div className="mt-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-t border-slate-100 pt-4">
         <VideoUploader lessonId={lesson.id} hasVideo={lesson.videoState === "ready"} />
         <div className="flex flex-wrap items-center gap-3">
@@ -212,6 +216,7 @@ export function LessonCard({
         courseSlug={lesson.courseSlug}
         lesson={lesson}
         vocabulary={vocabulary}
+        existingResourceCount={resources.length}
       />
       <ConfirmDialog
         open={removing}

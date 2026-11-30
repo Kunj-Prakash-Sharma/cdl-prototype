@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useMemo, useState, type FormEvent } from "react";
+import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { createLessonAction, updateLessonAction } from "@/modules/catalog/actions";
@@ -21,8 +21,10 @@ import {
   suggestSkills,
   type VocabularyEntry,
 } from "@/modules/catalog/skills";
-import type { LessonView } from "@/modules/catalog/types";
+import type { CatalogErrorCode, LessonView } from "@/modules/catalog/types";
 import { ERROR_TEXT } from "./lesson-errors";
+import { ResourcePicker } from "./resource-picker";
+import { ResourceUploadProgress } from "./resource-upload-progress";
 import { SkillChips } from "./skill-chips";
 
 // Add / Edit lesson dialog (docs/specs/course-content.md, sections 2 and 3). The same form does both. Limits come from the
@@ -39,6 +41,7 @@ export function LessonDialog({
   courseSlug,
   lesson,
   vocabulary,
+  existingResourceCount = 0,
 }: {
   open: boolean;
   onClose: () => void;
@@ -46,11 +49,27 @@ export function LessonDialog({
   /** Set to edit this lesson; leave out to add a new one. */
   lesson?: LessonView;
   vocabulary: VocabularyEntry[];
+  /** Files the lesson already has (counted against the limit of 10). */
+  existingResourceCount?: number;
 }) {
+  // While files are uploading the dialog cannot be closed (Escape, backdrop, X): that would orphan the uploads.
+  const busy = useRef(false);
+  const close = () => {
+    if (!busy.current) onClose();
+  };
   return (
-    <Modal open={open} onClose={onClose} label={lesson ? "Edit lesson" : "Add lesson"} size="md">
+    <Modal open={open} onClose={close} label={lesson ? "Edit lesson" : "Add lesson"} size="md">
       {/* Mounted per open, so every open starts from the saved lesson (or empty). */}
-      {open && <LessonForm courseSlug={courseSlug} lesson={lesson} vocabulary={vocabulary} onClose={onClose} />}
+      {open && (
+        <LessonForm
+          courseSlug={courseSlug}
+          lesson={lesson}
+          vocabulary={vocabulary}
+          existingResourceCount={existingResourceCount}
+          onBusyChange={(value) => (busy.current = value)}
+          onClose={onClose}
+        />
+      )}
     </Modal>
   );
 }
@@ -59,11 +78,15 @@ function LessonForm({
   courseSlug,
   lesson,
   vocabulary,
+  existingResourceCount,
+  onBusyChange,
   onClose,
 }: {
   courseSlug: string;
   lesson?: LessonView;
   vocabulary: VocabularyEntry[];
+  existingResourceCount: number;
+  onBusyChange: (busy: boolean) => void;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -79,6 +102,9 @@ function LessonForm({
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [skillsNote, setSkillsNote] = useState<string | null>(null); // "at most 8" notice from a click
   const [submitted, setSubmitted] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+  // Set once the lesson is saved and there are files to send: the form gives way to the upload progress.
+  const [uploading, setUploading] = useState<{ lessonId: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -148,14 +174,23 @@ function LessonForm({
     setPending(true);
     try {
       const body = { title: title.trim(), description: description.trim(), skills: selected, isPreview: preview };
-      const result = lesson
-        ? await updateLessonAction({ lessonId: lesson.id, ...body })
-        : await createLessonAction({ courseSlug, ...body });
-      if (result.ok) {
-        router.refresh();
-        return onClose();
+      let savedId: string | null = null;
+      let failureCode: CatalogErrorCode | null = null;
+      if (lesson) {
+        const result = await updateLessonAction({ lessonId: lesson.id, ...body });
+        if (result.ok) savedId = lesson.id;
+        else failureCode = result.code;
+      } else {
+        const result = await createLessonAction({ courseSlug, ...body });
+        if (result.ok) savedId = result.lessonId;
+        else failureCode = result.code;
       }
-      setServerError(ERROR_TEXT[result.code] ?? ERROR_TEXT.unavailable!);
+      if (savedId) {
+        router.refresh();
+        if (files.length === 0) return onClose();
+        return setUploading({ lessonId: savedId });
+      }
+      setServerError(ERROR_TEXT[failureCode!] ?? ERROR_TEXT.unavailable!);
     } catch {
       setServerError(ERROR_TEXT.unavailable!);
     } finally {
@@ -165,6 +200,17 @@ function LessonForm({
 
   // After the first Save attempt the errors follow what is typed, so they clear as soon as they are fixed.
   const shown: Errors = submitted ? validate() : {};
+
+  if (uploading) {
+    return (
+      <ResourceUploadProgress
+        lessonId={uploading.lessonId}
+        files={files}
+        onBusyChange={onBusyChange}
+        onDone={onClose}
+      />
+    );
+  }
 
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-5 p-6 pr-14 sm:p-7 sm:pr-16">
@@ -219,6 +265,11 @@ function LessonForm({
           inputId={ids.skills}
           error={shown.skills ?? skillsNote ?? undefined}
         />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-bold text-ink">Files for learners (optional)</span>
+        <ResourcePicker files={files} onChange={setFiles} existingCount={existingResourceCount} />
       </div>
 
       <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm text-body">
