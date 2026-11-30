@@ -21,6 +21,7 @@ const ERROR_TEXT: Partial<Record<CatalogErrorCode, string>> = {
   invalid_input: "Check the value and try again.",
   not_found: "This lesson no longer exists. Refresh the page.",
   no_video: "Upload a video first, then publish.",
+  incomplete: "Add a description and at least one skill first.",
   unavailable: "Something went wrong on our side. Try again in a moment.",
 };
 
@@ -220,31 +221,35 @@ export function LessonCard({ lesson, isFirst, isLast }: { lesson: LessonView; is
   );
 }
 
+/** TEMPORARY minimal form (the Add lesson dialog replaces it, docs/specs/course-content.md): title, description, skills. */
 export function AddLessonForm({ courseSlug }: { courseSlug: string }) {
   const { run, pending, error } = useRun();
   const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [skills, setSkills] = useState("");
+  const skillList = skills.split(",").map((s) => s.trim()).filter(Boolean);
+  const ready = title.trim().length > 0 && description.trim().length >= 20 && skillList.length > 0;
+  const field =
+    "min-h-11 w-full min-w-0 rounded-2xl border-[1.5px] border-slate-300 bg-white px-4 py-2.5 text-base text-ink outline-none focus:border-brand-600";
 
   return (
     <form
-      className="flex flex-col gap-2 rounded-3xl border border-dashed border-slate-300 p-5"
+      className="flex flex-col gap-3 rounded-3xl border border-dashed border-slate-300 p-5"
       onSubmit={async (e) => {
         e.preventDefault();
-        if (await run(() => createLessonAction({ courseSlug, title: title.trim() }))) setTitle("");
+        if (await run(() => createLessonAction({ courseSlug, title: title.trim(), description: description.trim(), skills: skillList }))) {
+          setTitle("");
+          setDescription("");
+          setSkills("");
+        }
       }}
     >
-      <label htmlFor="new-lesson-title" className="text-sm font-bold text-ink">
-        Add a lesson
-      </label>
-      <div className="flex flex-wrap gap-2">
-        <input
-          id="new-lesson-title"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          maxLength={120}
-          placeholder="Lesson title"
-          className="min-h-11 min-w-0 flex-1 rounded-full border-[1.5px] border-slate-300 bg-white px-4 text-base text-ink outline-none focus:border-brand-600"
-        />
-        <Button type="submit" disabled={pending || title.trim().length === 0}>
+      <p className="text-sm font-bold text-ink">Add a lesson</p>
+      <input id="new-lesson-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Lesson title" aria-label="Lesson title" className={field} />
+      <textarea id="new-lesson-description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={1000} rows={3} placeholder="Description (at least 20 characters)" aria-label="Description" className={field} />
+      <input id="new-lesson-skills" value={skills} onChange={(e) => setSkills(e.target.value)} placeholder="Skills, separated by commas" aria-label="Skills" className={field} />
+      <div>
+        <Button type="submit" disabled={pending || !ready}>
           <Plus className="size-4" aria-hidden /> Add lesson
         </Button>
       </div>

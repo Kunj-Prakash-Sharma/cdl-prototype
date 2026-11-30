@@ -1,7 +1,8 @@
 // Dev tool: creates lessons for a course and uploads their MP4s through the real catalog service and video adapter
 // (the same functions the admin screens call). Safe to run twice: a lesson that already has a live video is skipped.
 //   npm run video:upload -- <manifest.json> <folder with <course-slug>/NN.mp4>
-// The manifest maps each course slug to its lessons in order: { "<slug>": [{ "position": 1, "title": "...", "durationSec": 268 }] }.
+// The manifest maps each course slug to its lessons in order: { "<slug>": [{ "position": 1, "title": "...", "durationSec": 268, "description": "...", "skills": ["..."] }] }.
+// A NEW lesson needs its description (20+ characters) and at least one skill (they are required, D97).
 // Needs VIDEO_PROVIDER=s3 in .env. Never runs in production. The service is called directly (no login), like seed.ts.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -17,7 +18,7 @@ if (env.VIDEO_PROVIDER !== "s3") {
   process.exit(1);
 }
 
-type Entry = { position: number; title: string; durationSec: number };
+type Entry = { position: number; title: string; durationSec: number; description?: string; skills?: string[] };
 const FREE_PREVIEWS = 2; // the first two lessons of a course are free previews (same rule as the sample courses)
 
 async function main() {
@@ -41,7 +42,12 @@ async function main() {
 
       let lessonId = existing?.id;
       if (!lessonId) {
-        const created = await catalog.createLesson({ courseSlug: slug, title: entry.title });
+        const created = await catalog.createLesson({
+          courseSlug: slug,
+          title: entry.title,
+          description: entry.description ?? "",
+          skills: entry.skills ?? [],
+        });
         if (!created.ok) throw new Error(`createLesson failed for "${entry.title}": ${created.code}`);
         lessonId = created.lessonId;
       }

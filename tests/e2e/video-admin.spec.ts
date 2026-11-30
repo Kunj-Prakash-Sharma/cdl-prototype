@@ -44,11 +44,15 @@ test.describe("video: catalog and admin lessons", () => {
     const stamp = `E2E ${Date.now()}`;
     const cards = page.getByTestId("admin-lesson");
     const before = await cards.count();
-    await page.locator("#new-lesson-title").fill(`${stamp} one`);
-    await page.getByRole("button", { name: "Add lesson" }).click();
+    const addLesson = async (title: string) => {
+      await page.locator("#new-lesson-title").fill(title);
+      await page.locator("#new-lesson-description").fill("A description that is long enough to be saved.");
+      await page.locator("#new-lesson-skills").fill("Testing, End to end");
+      await page.getByRole("button", { name: "Add lesson" }).click();
+    };
+    await addLesson(`${stamp} one`);
     await expect(cards).toHaveCount(before + 1); // wait for the add to finish: the form clears itself when it does
-    await page.locator("#new-lesson-title").fill(`${stamp} two`);
-    await page.getByRole("button", { name: "Add lesson" }).click();
+    await addLesson(`${stamp} two`);
     await expect(cards).toHaveCount(before + 2);
     // The two new lessons are the last two cards. Address them by position: a card's text changes while it is renamed.
     const first = cards.nth(before);
