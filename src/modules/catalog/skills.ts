@@ -118,7 +118,9 @@ export function buildVocabulary(used: readonly string[], courseSkills: readonly 
     seen.add(key);
     out.push(entry);
   };
-  for (const label of [...used, ...courseSkills]) add({ label });
+  // A skill that is also a starter keeps the starter's keywords, so using it on a lesson never makes it harder to suggest.
+  const starters = new Map(STARTER_SKILLS.map((entry) => [skillKey(entry.label), entry]));
+  for (const label of [...used, ...courseSkills]) add({ label, keywords: starters.get(skillKey(label))?.keywords });
   for (const entry of STARTER_SKILLS) add(entry);
   return out;
 }

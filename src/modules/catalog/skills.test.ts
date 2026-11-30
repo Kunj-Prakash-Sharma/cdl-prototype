@@ -157,3 +157,14 @@ describe("effectiveSkills", () => {
     expect(effectiveSkills({ manual, suggested: ["A1", "B2", "C3"], dismissed: none, autoSelect: true })).toEqual([...manual, "A1"]);
   });
 });
+
+describe("buildVocabulary and starters", () => {
+  it("a used skill that is also a starter keeps the starter's keywords (and the used spelling)", () => {
+    const vocabulary = buildVocabulary(["body language"]);
+    const entry = vocabulary.find((v) => v.label.toLowerCase() === "body language")!;
+    expect(entry.label).toBe("body language");
+    expect(entry.keywords).toContain("posture");
+    expect(vocabulary.filter((v) => v.label.toLowerCase() === "body language")).toHaveLength(1);
+    expect(suggestSkills({ title: "Standing tall", description: "Good posture matters in a room.", vocabulary })).toContain("body language");
+  });
+});
