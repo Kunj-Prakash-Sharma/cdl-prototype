@@ -2,16 +2,18 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Check, Pencil, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn, formatClock } from "@/lib/format";
 import {
   createLessonAction,
   moveLessonAction,
+  removeLessonAction,
   setPublishedAction,
   updateLessonAction,
 } from "@/modules/catalog/actions";
 import type { CatalogErrorCode, CatalogResult, LessonView } from "@/modules/catalog/types";
+import { ConfirmDialog } from "./confirm-dialog";
 import { VideoUploader } from "./video-uploader";
 
 // Interactive parts of the admin lessons page. The page is a server component; each action reloads it afterwards,
@@ -63,6 +65,8 @@ export function LessonCard({ lesson, isFirst, isLast }: { lesson: LessonView; is
   const { run, pending, error } = useRun();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(lesson.title);
+  const [removing, setRemoving] = useState(false);
+  const router = useRouter();
   const badge = VIDEO_BADGE[lesson.videoState];
 
   async function saveTitle() {
@@ -210,6 +214,9 @@ export function LessonCard({ lesson, isFirst, isLast }: { lesson: LessonView; is
           >
             {lesson.published ? "Unpublish" : "Publish"}
           </Button>
+          <Button size="sm" variant="secondary" onClick={() => setRemoving(true)} aria-label={`Remove ${lesson.title}`}>
+            <Trash2 className="size-4" aria-hidden /> Remove
+          </Button>
         </div>
       </div>
       {error && (
@@ -217,6 +224,24 @@ export function LessonCard({ lesson, isFirst, isLast }: { lesson: LessonView; is
           {error}
         </p>
       )}
+      <ConfirmDialog
+        open={removing}
+        onClose={() => setRemoving(false)}
+        title="Remove this lesson?"
+        confirmLabel="Remove lesson"
+        danger
+        onConfirm={async () => {
+          const result = await removeLessonAction({ lessonId: lesson.id });
+          if (!result.ok) return ERROR_TEXT[result.code] ?? ERROR_TEXT.unavailable!;
+          router.refresh();
+          return null;
+        }}
+      >
+        <p>
+          <strong>{lesson.title}</strong> disappears for learners right away. It stays in Trash for 30 days and can be
+          restored until then.
+        </p>
+      </ConfirmDialog>
     </li>
   );
 }

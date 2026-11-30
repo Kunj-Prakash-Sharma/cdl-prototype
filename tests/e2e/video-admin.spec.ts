@@ -75,5 +75,27 @@ test.describe("video: catalog and admin lessons", () => {
     await second.getByRole("button", { name: /^Move .* up$/ }).click();
     await expect(cards.nth(before).getByTestId("admin-lesson-title")).toHaveText(`${stamp} two`);
     await expect(cards.nth(before + 1).getByTestId("admin-lesson-title")).toHaveText(`${stamp} renamed`);
+
+    // Remove asks first. Escape closes the dialog and focus goes back to the Remove button; Tab stays inside the dialog.
+    const renamed = cards.nth(before + 1);
+    const removeButton = renamed.getByRole("button", { name: /^Remove/ });
+    await removeButton.click();
+    const dialog = page.getByRole("dialog", { name: "Remove this lesson?" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText(`${stamp} renamed`);
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press("Tab");
+      await expect(dialog.locator(":focus")).toHaveCount(1);
+    }
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(removeButton).toBeFocused();
+    await expect(cards).toHaveCount(before + 2); // nothing was removed
+
+    await removeButton.click();
+    await dialog.getByRole("button", { name: "Remove lesson" }).click();
+    await expect(cards).toHaveCount(before + 1);
+    await expect(page.getByText(`${stamp} renamed`)).toHaveCount(0);
   });
 });
