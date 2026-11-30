@@ -36,6 +36,7 @@ import { lessons } from "./schema";
 const COURSE = COURSES[0]!.slug;
 const stamp = Date.now();
 let counter = 0;
+const DETAILS = { description: "A short lesson used by the tests.", skills: ["Testing"] };
 
 async function makeUser() {
   const id = `act-test-${stamp}-${counter++}`;
@@ -73,7 +74,7 @@ describe("admin actions refuse non-admins", () => {
   it("a refused createLesson makes no lesson", async () => {
     const title = `never-${stamp}`;
     asUser(await makeUser());
-    await createLessonAction({ courseSlug: COURSE, title }).catch(() => {});
+    await createLessonAction({ courseSlug: COURSE, title, ...DETAILS }).catch(() => {});
     expect(await db.select().from(lessons).where(eq(lessons.title, title))).toHaveLength(0);
   });
 });
@@ -81,9 +82,9 @@ describe("admin actions refuse non-admins", () => {
 describe("admin actions for an admin", () => {
   it("creates a lesson and returns fixed codes for bad input", async () => {
     asUser(await makeUser(), { role: "admin" });
-    const ok = await createLessonAction({ courseSlug: COURSE, title: `Admin lesson ${stamp}` });
+    const ok = await createLessonAction({ courseSlug: COURSE, title: `Admin lesson ${stamp}`, ...DETAILS });
     expect(ok).toMatchObject({ ok: true, lessonId: expect.any(String) });
-    expect(await createLessonAction({ courseSlug: "nope", title: "x" })).toEqual({ ok: false, code: "invalid_input" });
+    expect(await createLessonAction({ courseSlug: "nope", title: "x", ...DETAILS })).toEqual({ ok: false, code: "invalid_input" });
     expect(await createLessonAction("garbage")).toEqual({ ok: false, code: "invalid_input" });
   });
 
@@ -120,7 +121,7 @@ describe("learner actions", () => {
   it("treats a guest (anonymous) session as logged out", async () => {
     // an admin makes a published paid lesson
     asUser(await makeUser(), { role: "admin" });
-    const created = await createLessonAction({ courseSlug: COURSE, title: `Guest test ${stamp}` });
+    const created = await createLessonAction({ courseSlug: COURSE, title: `Guest test ${stamp}`, ...DETAILS });
     if (!created.ok) throw new Error();
     const start = await startVideoUploadAction({ lessonId: created.lessonId, sizeBytes: 1000 });
     if (!start.ok) throw new Error();

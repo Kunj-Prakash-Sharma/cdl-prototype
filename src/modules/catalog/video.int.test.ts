@@ -35,6 +35,7 @@ const COURSE = COURSES[0]!.slug;
 const stamp = Date.now();
 let counter = 0;
 const SIZE = 5_000_000;
+const DETAILS = { description: "A short lesson used by the tests.", skills: ["Testing"] };
 
 async function makeUser() {
   const id = `video-test-${stamp}-${counter++}`;
@@ -42,7 +43,7 @@ async function makeUser() {
   return id;
 }
 async function makeLesson(opts: { preview?: boolean } = {}) {
-  const res = await createLesson({ courseSlug: COURSE, title: `Lesson ${stamp}-${counter++}` });
+  const res = await createLesson({ courseSlug: COURSE, title: `Lesson ${stamp}-${counter++}`, ...DETAILS });
   if (!res.ok) throw new Error("createLesson failed");
   if (opts.preview) await updateLesson({ lessonId: res.lessonId, isPreview: true });
   return res.lessonId;
@@ -82,11 +83,11 @@ describe("lessons and uploads", () => {
 
   it("refuses bad input", async () => {
     const lessonId = await makeLesson();
-    expect(await createLesson({ courseSlug: "no-such-course", title: "x" })).toEqual({
+    expect(await createLesson({ courseSlug: "no-such-course", title: "x", ...DETAILS })).toEqual({
       ok: false,
       code: "invalid_input",
     });
-    expect(await createLesson({ courseSlug: COURSE, title: "  " })).toEqual({ ok: false, code: "invalid_input" });
+    expect(await createLesson({ courseSlug: COURSE, title: "  ", ...DETAILS })).toEqual({ ok: false, code: "invalid_input" });
     expect(await startVideoUpload({ lessonId, sizeBytes: 0 })).toEqual({ ok: false, code: "invalid_input" });
     expect(await startVideoUpload({ lessonId, sizeBytes: 2_147_483_649 })).toEqual({
       ok: false,
