@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildVocabulary, normalizeSkills, STARTER_SKILLS, suggestSkills, type VocabularyEntry } from "./skills";
+import { buildVocabulary, courseSkillsFromLessons, normalizeOutcomes, normalizeSkills, STARTER_SKILLS, suggestSkills, type VocabularyEntry } from "./skills";
 
 describe("normalizeSkills", () => {
   it("trims, drops empty entries and collapses inner spaces", () => {
@@ -93,5 +93,44 @@ describe("buildVocabulary", () => {
     expect(labels.slice(0, 3)).toEqual(["Interview skills", "Negotiation", "Etiquette"]);
     expect(labels.filter((l) => l.toLowerCase() === "interview skills")).toHaveLength(1);
     expect(labels.length).toBe(3 + STARTER_SKILLS.length - 1);
+  });
+});
+
+describe("courseSkillsFromLessons", () => {
+  it("is the union in first-seen order, merging case-insensitive duplicates (first spelling wins)", () => {
+    expect(courseSkillsFromLessons([["Interview skills", "Teamwork"], ["teamwork", "Resume writing"], []])).toEqual([
+      "Interview skills",
+      "Teamwork",
+      "Resume writing",
+    ]);
+  });
+
+  it("caps at 12 and returns nothing for no lessons", () => {
+    const many = Array.from({ length: 20 }, (_, i) => `Skill ${i}`);
+    expect(courseSkillsFromLessons([many.slice(0, 8), many.slice(8)])).toEqual(many.slice(0, 12));
+    expect(courseSkillsFromLessons([])).toEqual([]);
+  });
+
+  it("ignores blank labels", () => {
+    expect(courseSkillsFromLessons([["  ", "Teamwork"]])).toEqual(["Teamwork"]);
+  });
+});
+
+describe("normalizeOutcomes", () => {
+  it("trims, collapses spaces and drops empty lines", () => {
+    expect(normalizeOutcomes(["  Answer   common questions ", "", "Dress well"])).toEqual({
+      ok: true,
+      outcomes: ["Answer common questions", "Dress well"],
+    });
+  });
+
+  it("refuses 0 lines, 9 lines, a line under 3 and a line over 120 (never cuts)", () => {
+    expect(normalizeOutcomes(["", "  "])).toEqual({ ok: false, reason: "empty" });
+    expect(normalizeOutcomes(Array.from({ length: 9 }, (_, i) => `Line number ${i}`))).toEqual({ ok: false, reason: "too_many" });
+    expect(normalizeOutcomes(Array.from({ length: 8 }, (_, i) => `Line number ${i}`))).toMatchObject({ ok: true });
+    expect(normalizeOutcomes(["ab"])).toEqual({ ok: false, reason: "too_short" });
+    expect(normalizeOutcomes(["abc"])).toMatchObject({ ok: true });
+    expect(normalizeOutcomes(["x".repeat(121)])).toEqual({ ok: false, reason: "too_long" });
+    expect(normalizeOutcomes(["x".repeat(120)])).toMatchObject({ ok: true });
   });
 });

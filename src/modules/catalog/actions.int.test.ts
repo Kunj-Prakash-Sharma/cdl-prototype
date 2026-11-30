@@ -29,11 +29,14 @@ import {
   deleteResourceAction,
   getPlaybackAction,
   getResourceDownloadAction,
+  listVideoHistoryAction,
+  makeVideoLiveAction,
   moveLessonAction,
   removeLessonAction,
   renameResourceAction,
   restoreLessonAction,
   saveProgressAction,
+  setCourseContentAction,
   setPublishedAction,
   startResourceUploadAction,
   startVideoUploadAction,
@@ -81,6 +84,17 @@ describe("admin actions refuse non-admins", () => {
     ["completeResourceUpload", () => completeResourceUploadAction({ resourceId: crypto.randomUUID() })],
     ["renameResource", () => renameResourceAction({ resourceId: crypto.randomUUID(), title: "x" })],
     ["deleteResource", () => deleteResourceAction({ resourceId: crypto.randomUUID() })],
+    ["makeVideoLive", () => makeVideoLiveAction({ videoId: crypto.randomUUID() })],
+    ["listVideoHistory", () => listVideoHistoryAction({ lessonId: crypto.randomUUID() })],
+    [
+      "setCourseContent",
+      () =>
+        setCourseContentAction({
+          courseSlug: "resume-masterclass-modules",
+          description: "A clear description, at least twenty characters.",
+          outcomes: ["Write a resume"],
+        }),
+    ],
     ["grantCourseAccess", () => grantCourseAccessAction({ userId: "u", courseSlug: COURSE })],
     ["revokeCourseAccess", () => revokeCourseAccessAction({ userId: "u", courseSlug: COURSE })],
   ];
