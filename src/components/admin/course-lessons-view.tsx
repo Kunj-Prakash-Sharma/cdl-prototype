@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { VocabularyEntry } from "@/modules/catalog/skills";
-import type { LessonView, ResourceView, TrashedLessonView } from "@/modules/catalog/types";
+import type { CourseContentView, LessonView, ResourceView, TrashedLessonView } from "@/modules/catalog/types";
 import { AdminTabs } from "./admin-tabs";
+import { CourseTextButton } from "./course-text-button";
 import { AddLessonButton, LessonCard } from "./lesson-controls";
 import { TrashView } from "./trash-view";
 
@@ -16,6 +17,7 @@ export function CourseLessonsView({
   vocabulary,
   resources,
   trashed,
+  content,
 }: {
   slug: string;
   title: string;
@@ -23,6 +25,7 @@ export function CourseLessonsView({
   vocabulary: VocabularyEntry[];
   resources: ResourceView[];
   trashed: TrashedLessonView[];
+  content: CourseContentView;
 }) {
   const published = lessons.filter((l) => l.published).length;
   return (
@@ -41,6 +44,7 @@ export function CourseLessonsView({
           {lessons.length} lessons · {published} published. A lesson can be published only when its video is ready.
         </p>
       </div>
+      <CourseTextButton courseSlug={slug} content={content} />
       <AdminTabs
         label="Course content"
         tabs={[

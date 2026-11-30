@@ -4,7 +4,13 @@ import { Suspense } from "react";
 import { CourseLessonsView } from "@/components/admin/course-lessons-view";
 import { requireAdmin } from "@/modules/auth/service";
 import { getCourse, isRealCourse } from "@/modules/catalog/courses";
-import { getSkillVocabulary, listCourseResources, listLessons, listTrash } from "@/modules/catalog/service";
+import {
+  getCourseContent,
+  getSkillVocabulary,
+  listCourseResources,
+  listLessons,
+  listTrash,
+} from "@/modules/catalog/service";
 
 export const metadata: Metadata = { title: "Course lessons" };
 
@@ -14,12 +20,14 @@ async function Lessons({ params }: { params: Promise<{ slug: string }> }) {
   await requireAdmin(`/admin/courses/${slug}`);
   const course = getCourse(slug);
   if (!course || !isRealCourse(course)) notFound();
-  const [lessons, vocabulary, resources, trashed] = await Promise.all([
+  const [lessons, vocabulary, resources, trashed, content] = await Promise.all([
     listLessons(slug, { includeDraft: true }),
     getSkillVocabulary(slug),
     listCourseResources(slug),
     listTrash(slug),
+    getCourseContent(slug),
   ]);
+  if (!content) notFound();
   return (
     <CourseLessonsView
       slug={slug}
@@ -28,6 +36,7 @@ async function Lessons({ params }: { params: Promise<{ slug: string }> }) {
       vocabulary={vocabulary}
       resources={resources}
       trashed={trashed}
+      content={content}
     />
   );
 }
