@@ -12,40 +12,17 @@ import {
   updateLessonAction,
 } from "@/modules/catalog/actions";
 import type { VocabularyEntry } from "@/modules/catalog/skills";
-import type { CatalogResult, LessonView, ResourceView } from "@/modules/catalog/types";
+import type { LessonView, ResourceView } from "@/modules/catalog/types";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ERROR_TEXT } from "./lesson-errors";
+import { useRun } from "./use-run";
 import { LessonDialog } from "./lesson-dialog";
 import { ResourceList } from "./resource-list";
+import { VideoHistoryList } from "./video-history";
 import { VideoUploader } from "./video-uploader";
 
 // Interactive parts of the admin lessons page. The page is a server component; each action reloads it afterwards,
 // so what shows is always what is saved. Every action calls requireAdmin() on the server.
-
-/** Runs one admin action, then reloads the page data. Returns the error text, or null on success. */
-function useRun() {
-  const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function run(action: () => Promise<CatalogResult<object>>): Promise<boolean> {
-    setPending(true);
-    setError(null);
-    try {
-      const result = await action();
-      if (result.ok) {
-        router.refresh();
-        return true;
-      }
-      setError(ERROR_TEXT[result.code] ?? ERROR_TEXT.unavailable!);
-    } catch {
-      setError(ERROR_TEXT.unavailable!);
-    } finally {
-      setPending(false);
-    }
-    return false;
-  }
-  return { run, pending, error };
-}
 
 const VIDEO_BADGE: Record<LessonView["videoState"], { label: string; tone: string }> = {
   none: { label: "No video", tone: "bg-slate-100 text-slate-700 ring-slate-200" },
@@ -71,6 +48,7 @@ export function LessonCard({
 }) {
   const { run, pending, error } = useRun();
   const [editOpen, setEditOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
   const router = useRouter();
   const badge = VIDEO_BADGE[lesson.videoState];
@@ -174,6 +152,19 @@ export function LessonCard({
       </div>
 
       <ResourceList resources={resources} />
+      {lesson.videoState === "ready" && (
+        <div className="mt-3">
+          <button
+            type="button"
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((v) => !v)}
+            className="min-h-11 cursor-pointer text-sm font-semibold text-brand-700 hover:underline"
+          >
+            {historyOpen ? "Hide video history" : "Video history"}
+          </button>
+          {historyOpen && <VideoHistoryList lessonId={lesson.id} key={lesson.durationSec} />}
+        </div>
+      )}
       <div className="mt-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-t border-slate-100 pt-4">
         <VideoUploader lessonId={lesson.id} hasVideo={lesson.videoState === "ready"} />
         <div className="flex flex-wrap items-center gap-3">
