@@ -56,7 +56,9 @@ const schema = z
     CLOUDFRONT_PRIVATE_KEY: z.string().min(1).optional(),
     // Dev only (ignored in production): which MP4 the fake video adapter plays. Put a file in public/sample/.
     FAKE_VIDEO_SAMPLE_URL: z.string().startsWith("/").optional(),
-    STORAGE_PROVIDER: provider([]),
+    STORAGE_PROVIDER: provider(["s3"]),
+    // Bucket for resource files. Optional: defaults to the video bucket (one private bucket, D95). Needed when STORAGE_PROVIDER=s3.
+    STORAGE_BUCKET: z.string().min(1).optional(),
     EMAIL_PROVIDER: provider([]),
     ANALYTICS_PROVIDER: provider([]),
     QUEUE_PROVIDER: provider(["pgboss"], "pgboss"),
@@ -79,6 +81,9 @@ const schema = z
           }
         }
       }
+    }
+    if (env.STORAGE_PROVIDER === "s3" && !env.STORAGE_BUCKET && !env.VIDEO_BUCKET) {
+      ctx.addIssue({ code: "custom", path: ["STORAGE_BUCKET"], message: "required when STORAGE_PROVIDER=s3 (or set VIDEO_BUCKET)" });
     }
     if (env.NODE_ENV !== "production") return;
     for (const key of ["AUTH_SECRET", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"] as const) {

@@ -45,6 +45,7 @@ export default defineConfig({
       ADMIN_PHONES: E2E_ADMIN_PHONES.join(","),
       // Never the real video storage: `next dev` also reads .env, which may name a real bucket and key.
       VIDEO_PROVIDER: "fake",
+      STORAGE_PROVIDER: "fake",
     },
   },
 });

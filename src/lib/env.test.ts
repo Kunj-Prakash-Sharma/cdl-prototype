@@ -56,6 +56,12 @@ describe("parseEnv", () => {
   it("does not require video settings while the video provider is fake", () => {
     expect(() => parseEnv({ DATABASE_URL: "x", VIDEO_PROVIDER: "fake" })).not.toThrow();
   });
+  it("storage s3 needs a bucket (its own or the video bucket); fake needs nothing", () => {
+    expect(() => parseEnv({ DATABASE_URL: "x", STORAGE_PROVIDER: "fake" })).not.toThrow();
+    expect(() => parseEnv({ DATABASE_URL: "x", STORAGE_PROVIDER: "s3" })).toThrow(/STORAGE_BUCKET/);
+    expect(() => parseEnv({ DATABASE_URL: "x", STORAGE_PROVIDER: "s3", STORAGE_BUCKET: "b" })).not.toThrow();
+    expect(() => parseEnv({ DATABASE_URL: "x", STORAGE_PROVIDER: "s3", VIDEO_BUCKET: "b" })).not.toThrow();
+  });
   it("rejects a non-numeric chat timeout", () => {
     expect(() => parseEnv({ DATABASE_URL: "x", CHAT_INACTIVITY_MINUTES: "soon" })).toThrow(/CHAT_INACTIVITY_MINUTES/);
   });
