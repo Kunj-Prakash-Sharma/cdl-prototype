@@ -30,12 +30,23 @@ export {
   updateLesson,
 } from "./lessons";
 export { getPlayback, listProgress, saveProgress } from "./playback";
+export {
+  completeResourceUpload,
+  deleteResource,
+  getResourceDownload,
+  listCourseResources,
+  listCourseResourcesForLearners,
+  renameResource,
+  startResourceUpload,
+} from "./resources-service";
 export type {
   CatalogErrorCode,
   CatalogResult,
   LessonView,
   PlaybackResult,
   ProgressView,
+  ResourceDownloadResult,
+  ResourceView,
   TrashedLessonView,
   VideoStateView,
 } from "./types";

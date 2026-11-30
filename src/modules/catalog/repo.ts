@@ -7,6 +7,7 @@ import { reorder } from "./rules";
 
 export type LessonRow = typeof lessons.$inferSelect;
 export type VideoRow = typeof videos.$inferSelect;
+export type ResourceRow = typeof lessonResources.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Serialises writers for one course, so two admins cannot give two lessons the same position. */
@@ -318,4 +319,106 @@ export async function eraseTrashedLesson(lessonId: string, expectedDeletedAt?: D
       files: { videoRefs: videoRows.map((v) => v.providerRef), resourceKeys: resourceRows.map((r) => r.storageKey) },
     } as const;
   });
+}
+
+// ----- Resources (docs/specs/course-content.md, section 4) -----
+
+/** A resource with its lesson, for access checks. */
+export async function getResourceWithLesson(
+  resourceId: string,
+): Promise<{ resource: ResourceRow; lesson: LessonRow } | undefined> {
+  const [found] = await db
+    .select({ resource: lessonResources, lesson: lessons })
+    .from(lessonResources)
+    .innerJoin(lessons, eq(lessons.id, lessonResources.lessonId))
+    .where(eq(lessonResources.id, resourceId));
+  return found;
+}
+
+export type NewResource = Pick<
+  typeof lessonResources.$inferInsert,
+  "id" | "title" | "fileName" | "contentType" | "declaredSizeBytes" | "storageKey"
+>;
+
+/**
+ * Adds a resource row in state "uploading" at the end of the lesson. One transaction that LOCKS THE LESSON ROW: two
+ * uploads started together cannot both squeeze past the limit. A failed resource does not count toward the limit.
+ */
+export async function insertResourceChecked(
+  lessonId: string,
+  resource: NewResource,
+  max: number,
+): Promise<"ok" | "not_found" | "too_many"> {
+  return db.transaction(async (tx) => {
+    const [lesson] = await tx.select({ id: lessons.id, deletedAt: lessons.deletedAt }).from(lessons).where(eq(lessons.id, lessonId)).for("update");
+    if (!lesson || lesson.deletedAt !== null) return "not_found" as const;
+    const [counts] = await tx
+      .select({ active: sql<number>`count(*) filter (where ${lessonResources.state} <> 'failed')::int`, last: sql<number>`coalesce(max(${lessonResources.position}), 0)::int` })
+      .from(lessonResources)
+      .where(eq(lessonResources.lessonId, lessonId));
+    if ((counts?.active ?? 0) >= max) return "too_many" as const;
+    await tx.insert(lessonResources).values({ ...resource, lessonId, position: (counts?.last ?? 0) + 1 });
+    return "ok" as const;
+  });
+}
+
+export async function markResourceReady(resourceId: string, sizeBytes: number, now: Date): Promise<boolean> {
+  const updated = await db
+    .update(lessonResources)
+    .set({ state: "ready", sizeBytes, readyAt: now })
+    .where(and(eq(lessonResources.id, resourceId), eq(lessonResources.state, "uploading")))
+    .returning({ id: lessonResources.id });
+  return updated.length > 0;
+}
+
+export async function markResourceFailed(resourceId: string): Promise<void> {
+  await db
+    .update(lessonResources)
+    .set({ state: "failed" })
+    .where(and(eq(lessonResources.id, resourceId), eq(lessonResources.state, "uploading")));
+}
+
+/** Resources of lessons that are not in Trash (a trashed lesson's files are untouched until it is erased or restored). */
+const onVisibleLesson = () =>
+  inArray(
+    lessonResources.lessonId,
+    db.select({ id: lessons.id }).from(lessons).where(isNull(lessons.deletedAt)),
+  );
+
+export async function renameResourceRow(resourceId: string, title: string): Promise<boolean> {
+  const updated = await db
+    .update(lessonResources)
+    .set({ title })
+    .where(and(eq(lessonResources.id, resourceId), onVisibleLesson()))
+    .returning({ id: lessonResources.id });
+  return updated.length > 0;
+}
+
+/** Deletes the row and returns its storage key (so the file can be queued for removal), or null if there was none. */
+export async function deleteResourceRow(resourceId: string): Promise<string | null> {
+  const deleted = await db
+    .delete(lessonResources)
+    .where(and(eq(lessonResources.id, resourceId), onVisibleLesson()))
+    .returning({ storageKey: lessonResources.storageKey });
+  return deleted[0]?.storageKey ?? null;
+}
+
+/**
+ * A course's resources in lesson order, then upload order. Learners get only ready files of published lessons; the
+ * admin gets every state (to show uploading and failed ones). Lessons in Trash are never included.
+ */
+export async function listResourcesForCourse(courseSlug: string, admin: boolean): Promise<ResourceRow[]> {
+  const rows = await db
+    .select({ resource: lessonResources })
+    .from(lessonResources)
+    .innerJoin(lessons, eq(lessons.id, lessonResources.lessonId))
+    .where(
+      and(
+        eq(lessons.courseSlug, courseSlug),
+        isNull(lessons.deletedAt),
+        admin ? undefined : and(isNotNull(lessons.publishedAt), eq(lessonResources.state, "ready")),
+      ),
+    )
+    .orderBy(asc(lessons.position), asc(lessons.id), asc(lessonResources.position));
+  return rows.map((r) => r.resource);
 }

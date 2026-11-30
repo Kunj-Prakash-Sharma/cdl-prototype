@@ -9,6 +9,9 @@ export type CatalogErrorCode =
   | "upload_failed" // the file is missing, empty or not the declared size
   | "invalid_state" // e.g. completing an upload that is not "uploading"
   | "incomplete" // publish needs a description and at least one skill
+  | "too_many_resources" // a lesson holds at most 10 resource files
+  | "file_type_not_allowed" // not one of the allowed resource types, or the declared type does not match
+  | "file_too_large" // over the resource size limit
   | "login_required"
   | "not_entitled"
   | "unavailable"
@@ -48,5 +51,22 @@ export type PlaybackFailCode = AccessFailCode | "rate_limited";
 export type PlaybackResult =
   | { ok: true; url: string; expiresAt: string; resumeSec: number; watermarkId: string | null }
   | { ok: false; code: PlaybackFailCode; retryAfterSec?: number };
+
+export type ResourceStateView = "uploading" | "ready" | "failed";
+
+/** A resource file as the pages see it. Never carries the storage key or a link. */
+export type ResourceView = {
+  id: string;
+  lessonId: string;
+  title: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number | null;
+  state: ResourceStateView;
+  position: number;
+};
+
+export type ResourceDownloadResult =
+  { ok: true; url: string; fileName: string } | { ok: false; code: PlaybackFailCode; retryAfterSec?: number };
 
 export type ProgressView = { positionSec: number; completed: boolean };

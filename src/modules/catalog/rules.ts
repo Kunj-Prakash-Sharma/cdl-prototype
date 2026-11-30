@@ -20,6 +20,25 @@ export function decideAccess(input: AccessInput): { ok: true } | { ok: false; co
   return { ok: true };
 }
 
+export type ResourceAccessInput = {
+  available: boolean; // the resource is ready and its lesson is published and not in Trash
+  loggedIn: boolean; // a guest counts as logged out
+  isPreview: boolean;
+  entitled: boolean; // only meaningful when loggedIn and the lesson is not a preview
+};
+
+/**
+ * Who may get a download link for a resource. Unlike a video preview, a download ALWAYS needs a login (D97). Order
+ * matters: something that is not available is "not found" before anyone is asked to log in.
+ */
+export function decideResourceAccess(input: ResourceAccessInput): { ok: true } | { ok: false; code: AccessFailCode } {
+  if (!input.available) return { ok: false, code: "not_found" };
+  if (!input.loggedIn) return { ok: false, code: "login_required" };
+  if (input.isPreview) return { ok: true };
+  if (!input.entitled) return { ok: false, code: "not_entitled" };
+  return { ok: true };
+}
+
 /**
  * Where playback starts: 0 with no saved position or within 5 s of the end, else the saved position (never past the
  * end, which can happen after a replace with a shorter video).

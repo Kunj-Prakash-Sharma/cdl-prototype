@@ -9,7 +9,7 @@ import { guardAction } from "@/lib/guard-action";
 import { getSession, requireAdmin } from "@/modules/auth/service";
 import * as catalog from "./service";
 import * as s from "./schemas";
-import type { CatalogResult, PlaybackResult } from "./types";
+import type { CatalogResult, PlaybackResult, ResourceDownloadResult } from "./types";
 
 const unexpected = { ok: false, code: "unavailable" } as const; // fixed fallback code for an unexpected failure
 
@@ -34,6 +34,14 @@ export const restoreLessonAction = async (input: unknown) =>
   adminAction("restoreLesson", () => catalog.restoreLesson(input));
 export const deleteLessonForeverAction = async (input: unknown) =>
   adminAction("deleteLessonForever", () => catalog.deleteLessonForever(input));
+export const startResourceUploadAction = async (input: unknown) =>
+  adminAction("startResourceUpload", () => catalog.startResourceUpload(input));
+export const completeResourceUploadAction = async (input: unknown) =>
+  adminAction("completeResourceUpload", () => catalog.completeResourceUpload(input));
+export const renameResourceAction = async (input: unknown) =>
+  adminAction("renameResource", () => catalog.renameResource(input));
+export const deleteResourceAction = async (input: unknown) =>
+  adminAction("deleteResource", () => catalog.deleteResource(input));
 export const moveLessonAction = async (input: unknown) => adminAction("moveLesson", () => catalog.moveLesson(input));
 export const setPublishedAction = async (input: unknown) =>
   adminAction("setPublished", () => catalog.setPublished(input));
@@ -60,6 +68,23 @@ export async function getPlaybackAction(input: unknown): Promise<PlaybackResult>
         ip,
         anonymousId: parsed.data.anonymousId,
       });
+    },
+    { ok: false, code: "unavailable" },
+  );
+}
+
+/**
+ * A short-lived download link for a lesson resource. Always needs a login (even for a free preview lesson), then a free
+ * preview or an entitlement. The learner is the session user, never an id from the browser.
+ */
+export async function getResourceDownloadAction(input: unknown): Promise<ResourceDownloadResult> {
+  const parsed = s.getResourceDownloadInput.safeParse(input);
+  if (!parsed.success) return { ok: false, code: "not_found" };
+  return guardAction<ResourceDownloadResult>(
+    "getResourceDownload",
+    async () => {
+      const session = await getSession();
+      return catalog.getResourceDownload({ resourceId: parsed.data.resourceId, userId: session?.userId ?? null });
     },
     { ok: false, code: "unavailable" },
   );

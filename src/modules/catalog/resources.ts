@@ -52,7 +52,7 @@ export function safeFileName(raw: string): string {
 /** The label shown to learners when the admin does not type one: the file name without its extension. */
 export function defaultResourceTitle(fileName: string): string {
   const dot = fileName.lastIndexOf(".");
-  const stem = (dot > 0 ? fileName.slice(0, dot) : fileName).replace(/[_]+/g, " ").trim();
+  const stem = (dot > 0 ? fileName.slice(0, dot) : fileName).replace(/[_\s]+/g, " ").trim();
   return (stem || "Resource").slice(0, RESOURCE_TITLE_MAX);
 }
 

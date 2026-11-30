@@ -2,7 +2,7 @@
 // the server actions, so the limits are written once.
 import { z } from "zod";
 import { getCourse } from "./courses";
-import { DESCRIPTION_MAX, DESCRIPTION_MIN } from "./content-rules";
+import { DESCRIPTION_MAX, DESCRIPTION_MIN, RESOURCE_TITLE_MAX } from "./content-rules";
 import { MAX_DURATION_SEC, MAX_TITLE_LENGTH, MAX_VIDEO_BYTES } from "./limits";
 
 export const lessonId = z.uuid();
@@ -32,6 +32,21 @@ export const updateLessonInput = z.object({
   isPreview: z.boolean().optional(),
 });
 export const lessonIdInput = z.object({ lessonId });
+
+export const resourceId = z.uuid();
+export const resourceTitle = z.string().trim().min(1).max(RESOURCE_TITLE_MAX);
+// File names, types and sizes are checked by validateResourceFile (resources.ts); this only stops absurd input.
+export const startResourceUploadInput = z.object({
+  lessonId,
+  fileName: z.string().min(1).max(300),
+  contentType: z.string().max(200),
+  sizeBytes: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  title: resourceTitle.optional(),
+});
+export const completeResourceUploadInput = z.object({ resourceId });
+export const renameResourceInput = z.object({ resourceId, title: resourceTitle });
+export const deleteResourceInput = z.object({ resourceId });
+export const getResourceDownloadInput = z.object({ resourceId });
 export const moveLessonInput = z.object({ lessonId, direction: z.enum(["up", "down"]) });
 export const setPublishedInput = z.object({ lessonId, published: z.boolean() });
 export const startVideoUploadInput = z.object({ lessonId, sizeBytes });
