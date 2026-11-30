@@ -28,7 +28,7 @@ src/integrations/<name>/
 | Wrapper | Interface | Today | Swap candidates |
 |---|---|---|---|
 | `sms` | `sendOtp(phone, code)` | fake, then the client's pick (MSG91 likely) | Gupshup, WhatsApp OTP |
-| `payments` | server: `createOrder`, `parseWebhook` → `PaymentEvent`, `getStatus`, `refund`; client: `openCheckout` | Razorpay | Cashfree |
+| `payments` | server: `createOrder`, `verifyCheckout`, `parseWebhook` → `PaymentEvent`, `getStatus`, `refund`; client (`payments/client.ts`): `openCheckout` | Razorpay (`razorpay.ts`), `fake` in dev/test | Cashfree |
 | `video` | `createUpload`, `onEncodeEvent`, `getPlayback` (signed), `getStatus` | S3 + MediaConvert + CloudFront | Mux, VdoCipher, DRM platform |
 | `storage` | `uploadUrl`, `downloadUrl` (signed), `remove` | S3 | R2 |
 | `email` | `send(template, to, data)`; templates are ours | SES | Mailgun, Resend |
@@ -61,7 +61,7 @@ Status values: `not started` · `in progress` · `ready` · `installed`. "Unrese
 | Service | Purpose | Vendor (today) | Wrapper | Owner / account | Status | Cost model |
 |---|---|---|---|---|---|---|
 | SMS OTP | Login codes | India SMS provider, to choose (MSG91 likely) | `sms` | Client (DLT registration under the client's legal entity) | not started. DLT is the long pole | Per SMS |
-| Payments | Hosted checkout, signed webhooks, refunds | Razorpay (Cashfree as alternative) | `payments` | Client's business account | not started. Needs business details, GST status, legal pages | Per-transaction fee. Get written rates |
+| Payments | Hosted checkout, signed webhooks, refunds | Razorpay Standard Checkout (Cashfree as alternative) | `payments` | Client's business account | in progress: adapter + webhook built (docs/specs/payments.md), test account ready. Live mode needs business details, GST status, legal pages, the production webhook URL + secret, and auto-capture on | Per-transaction fee. Get written rates |
 | Email | Receipt and callback alert | Amazon SES | `email` | AWS account. Needs the final domain | not started. Domain verification and sandbox exit | Per 1,000 emails. Verify current AWS rates |
 | Analytics | Funnel events, no PII | Mixpanel, India data residency | `analytics` | Us. Request India access in week 1 | not started. **Pricing and plans unresearched** | Free tier and paid plans. Unresearched |
 | Video | Upload, encode, adaptive stream, signed playback | AWS S3 + MediaConvert + CloudFront | `video`, `storage` | AWS account | not started. Week-1 spike with managed-platform fallback | Usage based (see AWS below) |
@@ -100,6 +100,7 @@ Cost reference (US East examples from the architecture doc, India rates differ):
 | `pg-boss` | Job queue on Postgres (worker) |
 | `zod` | Validates env config and request input |
 | `better-auth` | Phone-OTP login, sessions, roles, admin email + password, captcha plugin (Turnstile). Only `modules/auth` imports it |
+| `razorpay` | Official Razorpay SDK (orders, order status, refunds). Only `integrations/payments/razorpay.ts` imports it; signatures are checked with Node crypto, not the SDK |
 | `motion`, `lucide-react` | Animations and icons used by the prototype UI |
 
 ### Dev only
@@ -115,7 +116,7 @@ Cost reference (US East examples from the architecture doc, India rates differ):
 | `tsx`, `esbuild` | Run the worker and scripts in dev; bundle them for the image |
 
 ### Planned (not installed yet)
-Added with the feature that needs them: AWS SDK clients (S3, MediaConvert, CloudFront signing, SES), `razorpay`, `mixpanel`, the Sentry SDK, `video.js` (video player, HLS built in) and an Excel export library (to choose). The Turnstile browser script is loaded from Cloudflare at runtime (`components/auth/use-turnstile.ts`), not installed.
+Added with the feature that needs them: AWS SDK clients (S3, MediaConvert, CloudFront signing, SES), `mixpanel`, the Sentry SDK, `video.js` (video player, HLS built in) and an Excel export library (to choose). The Turnstile browser script is loaded from Cloudflare at runtime (`components/auth/use-turnstile.ts`), not installed.
 
 ### Gotcha: worker dependencies
 The Docker image installs the worker's runtime packages separately (`pg`, `pg-boss`, `zod`, `drizzle-orm`, pinned to the lockfile versions). If worker or migrate code starts importing another package, add it to the list in the `Dockerfile`.

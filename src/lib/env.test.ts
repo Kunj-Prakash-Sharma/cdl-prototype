@@ -26,6 +26,21 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ DATABASE_URL: "x", CALLBACK_ALERT_EMAIL: "team@example.com" })).not.toThrow();
     expect(() => parseEnv({ DATABASE_URL: "x", CALLBACK_ALERT_EMAIL: "not-an-email" })).toThrow(/CALLBACK_ALERT_EMAIL/);
   });
+  it("needs all three Razorpay keys only when payments run on Razorpay", () => {
+    expect(() => parseEnv({ DATABASE_URL: "x" })).not.toThrow();
+    expect(() => parseEnv({ DATABASE_URL: "x", PAYMENTS_PROVIDER: "razorpay" })).toThrow(/RAZORPAY_KEY_SECRET/);
+    expect(() =>
+      parseEnv({ DATABASE_URL: "x", PAYMENTS_PROVIDER: "razorpay", RAZORPAY_KEY_ID: "k", RAZORPAY_KEY_SECRET: "s" }),
+    ).toThrow(/RAZORPAY_WEBHOOK_SECRET/);
+    const env = parseEnv({
+      DATABASE_URL: "x",
+      PAYMENTS_PROVIDER: "razorpay",
+      RAZORPAY_KEY_ID: "k",
+      RAZORPAY_KEY_SECRET: "s",
+      RAZORPAY_WEBHOOK_SECRET: "w",
+    });
+    expect(env.PAYMENTS_PROVIDER).toBe("razorpay");
+  });
   it("rejects a non-numeric chat timeout", () => {
     expect(() => parseEnv({ DATABASE_URL: "x", CHAT_INACTIVITY_MINUTES: "soon" })).toThrow(/CHAT_INACTIVITY_MINUTES/);
   });

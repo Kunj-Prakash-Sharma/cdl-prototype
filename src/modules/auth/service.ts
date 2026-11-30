@@ -1,4 +1,5 @@
 // PUBLIC interface of modules/auth. Other modules and pages import only this file (never auth.ts, repo.ts, schema.ts).
+import { cache } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "./auth";
@@ -10,9 +11,12 @@ import {
   deleteGuestUsers,
   findGuestsCreatedBefore,
   findLinkedGuestIds,
+  findBuyerContact,
   findNamesByUserIds,
+  findContactEmailByUserId,
   findPhoneByUserId,
   listUsers,
+  setBuyerContact,
   setUserName,
   userCounts,
 } from "./repo";
@@ -41,10 +45,12 @@ type SessionUser = {
   isAnonymous?: boolean | null;
 };
 
-async function currentUser(): Promise<SessionUser | null> {
+// Memoised per request (React cache): the navbar, layout guard, page and its islands all ask who is logged in, and
+// without this each of them queried the session table again. A new request always reads the session fresh.
+const currentUser = cache(async (): Promise<SessionUser | null> => {
   const session = await auth.api.getSession({ headers: await headers() });
   return session ? (session.user as SessionUser) : null;
-}
+});
 
 /**
  * The logged-in learner, or null. A GUEST (anonymous user, D80) counts as logged out here, so every page, action and
@@ -176,4 +182,42 @@ export async function expiredGuests(now: Date, limit = 200): Promise<{ id: strin
 /** Deletes guests only; a real user's id given by mistake deletes nothing. Returns how many were removed. */
 export async function deleteGuests(ids: string[]): Promise<number> {
   return deleteGuestUsers(ids);
+}
+
+/**
+ * The learner's contact email (D55), for the one email a learner gets: the purchase receipt. PII: never log it or send it
+ * to analytics. Null when they never gave one (the receipt is then skipped).
+ */
+export async function getLearnerContactEmail(userId: string): Promise<string | null> {
+  return findContactEmailByUserId(userId);
+}
+
+export type BuyerContact = { name: string; email: string | null; phone: string | null };
+
+/**
+ * The buyer's own name, contact email and phone (D97), for the checkout ("Your details", the receipt line) and the
+ * hosted checkout's prefill. PII: only ever sent to that same learner's browser; never log it or send it to analytics.
+ */
+export async function getBuyerContact(userId: string): Promise<BuyerContact> {
+  return (await findBuyerContact(userId)) ?? { name: "", email: null, phone: null };
+}
+
+const MAX_EMAIL_LENGTH = 254;
+
+/**
+ * Saves the name and contact email given at checkout (D97). The caller has already run the name check (chat's
+ * validateName) and normalised the email; here only the basic bounds are enforced again.
+ */
+export async function updateBuyerContact(
+  userId: string,
+  contact: { name: string; email: string },
+): Promise<ActionResult> {
+  const name = contact.name.trim();
+  const email = contact.email.trim().toLowerCase();
+  if (name.length < 1 || name.length > MAX_NAME_LENGTH) return { ok: false, code: "invalid_input" };
+  if (email.length < 3 || email.length > MAX_EMAIL_LENGTH || !email.includes("@")) {
+    return { ok: false, code: "invalid_input" };
+  }
+  await setBuyerContact(userId, name, email);
+  return { ok: true };
 }

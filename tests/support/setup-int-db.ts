@@ -5,3 +5,5 @@ import { assertTestDbUrl, loadDotEnv } from "./test-db";
 
 loadDotEnv();
 process.env.DATABASE_URL = assertTestDbUrl(process.env.TEST_DATABASE_URL);
+// Payments always use the fake adapter here, even when .env switches the app to Razorpay: tests never call the gateway.
+process.env.PAYMENTS_PROVIDER = "fake";

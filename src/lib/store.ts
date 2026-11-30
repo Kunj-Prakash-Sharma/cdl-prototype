@@ -5,7 +5,8 @@ import { APTITUDE_QUESTIONS, LIKERT_ITEMS } from "@/modules/chat/legacy/question
 
 /**
  * Local, demo-only app state. Everything lives in localStorage so the
- * prototype can simulate a full journey (discovery → results → purchase)
+ * prototype can simulate a journey (discovery → results). Purchases are NOT here: ownership comes from the server
+ * (commerce entitlements). Lesson progress stays here until the video feature,
  * without a backend.
  */
 
@@ -29,7 +30,6 @@ export type AppState = {
   aptitude: Record<string, number>;
   values: string[];
   completedAt: string | null;
-  purchases: string[];
   progress: Record<string, string[]>;
 };
 
@@ -44,7 +44,6 @@ export const DEFAULT_STATE: AppState = {
   aptitude: {},
   values: [],
   completedAt: null,
-  purchases: [],
   progress: {},
 };
 
@@ -150,7 +149,7 @@ export const actions = {
     setAppState((s) => ({ ...s, stage: "results", completedAt: new Date().toISOString() }));
   },
   restartDiscovery() {
-    setAppState((s) => ({ ...DEFAULT_STATE, purchases: s.purchases, progress: s.progress, stage: "about" }));
+    setAppState((s) => ({ ...DEFAULT_STATE, progress: s.progress, stage: "about" }));
   },
   fillDemoAnswers() {
     const likert: Record<string, number> = {};
@@ -178,9 +177,6 @@ export const actions = {
       aptitude,
       values: ["growth", "creativity", "impact"],
     }));
-  },
-  purchase(slugs: string[]) {
-    setAppState((s) => ({ ...s, purchases: Array.from(new Set([...s.purchases, ...slugs])) }));
   },
   completeLesson(slug: string, lessonId: string) {
     setAppState((s) => {

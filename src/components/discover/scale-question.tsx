@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { cn } from "@/lib/format";
 import type { NextStep, StageProgress } from "@/modules/chat/types";
 import { AiBubble } from "./chat-bubbles";
@@ -69,7 +70,7 @@ export function ScaleQuestion({
       )}
       <div className="relative overflow-hidden rounded-[28px] border border-line bg-white sm:rounded-[32px]">
         <AnimatePresence mode="wait" initial={false}>
-          <motion.div
+          <m.div
             key={step.id}
             initial={{ opacity: 0, x: 40 }}
             animate={{ opacity: 1, x: 0 }}
@@ -132,7 +133,7 @@ export function ScaleQuestion({
                 {error}
               </p>
             )}
-          </motion.div>
+          </m.div>
         </AnimatePresence>
       </div>
     </div>

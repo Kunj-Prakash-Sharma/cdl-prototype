@@ -2,7 +2,10 @@
 // content exists. Each item is replaced or removed before launch (E14-S5); search for `samples` to find every use.
 // Never put real personal data here.
 
-/** Offer bar above the header. Display only: there is no real coupon, and checkout prices always come from the server. */
+/**
+ * Offer bar above the header. The code is only advertised: a price "with code X" is shown (course page, checkout) only
+ * when an admin has made a real, active coupon with this code (D84). Nothing is applied until the learner applies it.
+ */
 export const sampleOffer: { text: string; highlight: string; code: string; ends: string } | null = {
   text: "New Year offer:",
   highlight: "25% off every course",

@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { CircleCheck } from "lucide-react";
 
 type Toast = { id: number; title: string; detail?: string };
@@ -31,7 +32,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       >
         <AnimatePresence>
           {toasts.map((t) => (
-            <motion.div
+            <m.div
               key={t.id}
               layout
               initial={{ opacity: 0, y: 16, scale: 0.96 }}
@@ -44,7 +45,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 <p className="text-sm font-semibold">{t.title}</p>
                 {t.detail && <p className="mt-0.5 text-xs text-white/65">{t.detail}</p>}
               </div>
-            </motion.div>
+            </m.div>
           ))}
         </AnimatePresence>
       </div>
