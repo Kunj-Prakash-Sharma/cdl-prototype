@@ -27,6 +27,37 @@ function db(): Pool {
   return pool;
 }
 
+/**
+ * Gives a lesson a video history without uploading (the test browser cannot decode an MP4 to read its length): one
+ * expired upload (file erased), one previous (restorable) and one live. Looks the lesson up by its exact title.
+ */
+export async function seedVideoHistory(lessonTitle: string): Promise<void> {
+  const { rows } = await db().query<{ id: string }>(`select id from lessons where title = $1 and deleted_at is null`, [lessonTitle]);
+  const lessonId = rows[0]?.id;
+  if (!lessonId) throw new Error(`no lesson titled ${lessonTitle}`);
+  const day = 24 * 60 * 60 * 1000;
+  const insert = async (ageDays: number, durationSec: number, replacedAgoDays: number | null, purged: boolean) => {
+    const at = new Date(Date.now() - ageDays * day);
+    const { rows: made } = await db().query<{ id: string }>(
+      `insert into videos (lesson_id, provider, provider_ref, state, declared_size_bytes, size_bytes, duration_sec, fast_start, replaced_at, purged_at, created_at, ready_at)
+       values ($1, 'fake', $2, 'ready', 5000000, 5000000, $3, true, $4, $5, $6, $6) returning id`,
+      [
+        lessonId,
+        `e2e/${lessonId}/${ageDays}`,
+        durationSec,
+        replacedAgoDays === null ? null : new Date(Date.now() - replacedAgoDays * day),
+        purged ? at : null,
+        at,
+      ],
+    );
+    return made[0]!.id;
+  };
+  await insert(3, 100, 2, true);
+  await insert(2, 200, 1, false);
+  const live = await insert(1, 300, null, false);
+  await db().query(`update lessons set current_video_id = $1 where id = $2`, [live, lessonId]);
+}
+
 /** A valid, random Indian mobile number (10 digits, first digit 6-9) that no other test is using. */
 export function newLearnerPhone(): string {
   return `9${String(randomInt(0, 1_000_000_000)).padStart(9, "0")}`;

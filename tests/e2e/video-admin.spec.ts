@@ -5,7 +5,7 @@
 // Needs network access (Turnstile) for the admin login.
 import { expect, test } from "@playwright/test";
 import { enterCode, requestCode } from "../support/chat-e2e";
-import { e2eAdminPhone } from "../support/e2e";
+import { e2eAdminPhone, seedVideoHistory } from "../support/e2e";
 
 test.describe("video: catalog and admin lessons", () => {
   test.describe.configure({ timeout: 120_000 });
@@ -168,6 +168,30 @@ test.describe("video: catalog and admin lessons", () => {
     await expect(cards.nth(before).getByTestId("admin-lesson-title")).toHaveText(`${stamp} two`);
     await expect(cards.nth(before + 1).getByTestId("admin-lesson-title")).toHaveText(`${stamp} renamed`);
 
+    // Video history: a lesson with three uploads. Only a Previous one can be made live (a swap, nothing is lost).
+    await seedVideoHistory(`${stamp} two`);
+    await page.reload();
+    await expect(cards).toHaveCount(before + 2);
+    const secondAfter = cards.nth(before); // "two" moved up above "renamed" earlier
+    await secondAfter.getByRole("button", { name: "Video history" }).click();
+    const versions = secondAfter.getByTestId("video-version");
+    await expect(versions).toHaveCount(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await expect(versions.nth(0)).toHaveAttribute("data-status", "live");
+    await expect(versions.nth(1)).toHaveAttribute("data-status", "previous");
+    await expect(versions.nth(1)).toContainText("restorable until");
+    await expect(versions.nth(2)).toHaveAttribute("data-status", "expired");
+    await expect(versions.nth(2)).toContainText("file removed");
+    await expect(secondAfter.getByRole("button", { name: "Make this the live video" })).toHaveCount(1); // not for Live or Expired
+    await secondAfter.getByRole("button", { name: "Make this the live video" }).click();
+    const swapDialog = page.getByRole("dialog", { name: "Make this the live video?" });
+    await expect(swapDialog).toContainText("The current one stays in history for 7 days");
+    await swapDialog.getByRole("button", { name: "Make this the live video" }).click();
+    await expect(swapDialog).toBeHidden();
+    await expect(versions.nth(0)).toHaveAttribute("data-status", "previous"); // the 3rd upload now waits in history...
+    await expect(versions.nth(1)).toHaveAttribute("data-status", "live"); // ...and the 2nd is live
+    await expect(versions.nth(2)).toHaveAttribute("data-status", "expired");
+
     // Remove asks first. Escape closes the dialog and focus goes back to the Remove button; Tab stays inside the dialog.
     const renamed = cards.nth(before + 1);
     const removeButton = renamed.getByRole("button", { name: /^Remove/ });
@@ -188,6 +212,36 @@ test.describe("video: catalog and admin lessons", () => {
     await removeButton.click();
     await dialog.getByRole("button", { name: "Remove lesson" }).click();
     await expect(cards).toHaveCount(before + 1);
-    await expect(page.getByText(`${stamp} renamed`)).toHaveCount(0);
+    await expect(cards.filter({ hasText: `${stamp} renamed` })).toHaveCount(0);
+
+    // Trash: the lesson waits there with its erase date. Restore puts it back in the SAME place.
+    const trashTab = page.getByRole("tab", { name: /^Trash/ });
+    await trashTab.click();
+    const trashed = page.getByTestId("trash-lesson").filter({ hasText: `${stamp} renamed` });
+    await expect(trashed).toHaveCount(1);
+    await expect(trashed).toContainText("Erased on");
+    await trashed.getByRole("button", { name: /^Restore/ }).click();
+    await expect(trashed).toHaveCount(0);
+    await page.getByRole("tab", { name: "Lessons" }).click();
+    await expect(cards).toHaveCount(before + 2);
+    await expect(cards.nth(before).getByTestId("admin-lesson-title")).toHaveText(`${stamp} two`);
+    await expect(cards.nth(before + 1).getByTestId("admin-lesson-title")).toHaveText(`${stamp} renamed`); // same place as before
+
+    // Delete permanently needs the title typed; the button stays off until it matches.
+    await cards.nth(before + 1).getByRole("button", { name: /^Remove/ }).click();
+    await page.getByRole("dialog", { name: "Remove this lesson?" }).getByRole("button", { name: "Remove lesson" }).click();
+    await expect(cards).toHaveCount(before + 1);
+    await trashTab.click();
+    await trashed.getByRole("button", { name: /^Delete .* permanently$/ }).click();
+    const deleteDialog = page.getByRole("dialog", { name: "Delete permanently?" });
+    const confirmDelete = deleteDialog.getByRole("button", { name: "Delete permanently" });
+    await expect(confirmDelete).toBeDisabled();
+    await deleteDialog.getByLabel(/Type .* to confirm/).fill("not the title");
+    await expect(confirmDelete).toBeDisabled();
+    await deleteDialog.getByLabel(/Type .* to confirm/).fill(`${stamp} renamed`);
+    await expect(confirmDelete).toBeEnabled();
+    await confirmDelete.click();
+    await expect(deleteDialog).toBeHidden();
+    await expect(trashed).toHaveCount(0);
   });
 });
