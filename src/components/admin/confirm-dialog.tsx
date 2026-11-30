@@ -112,7 +112,12 @@ function ConfirmBody({
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="secondary" onClick={onClose} disabled={pending} data-autofocus={confirmText === undefined ? "" : undefined}>
+        <Button
+          variant="secondary"
+          onClick={onClose}
+          disabled={pending}
+          data-autofocus={confirmText === undefined ? "" : undefined}
+        >
           Cancel
         </Button>
         <Button

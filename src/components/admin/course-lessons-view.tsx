@@ -1,12 +1,23 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import type { VocabularyEntry } from "@/modules/catalog/skills";
 import type { LessonView } from "@/modules/catalog/types";
-import { AddLessonForm, LessonCard } from "./lesson-controls";
+import { AddLessonButton, LessonCard } from "./lesson-controls";
 
 // One course's lessons for the admin (docs/specs/video.md): drafts included, in order. The interactive parts are
 // client components that reload this page's data after every change.
 
-export function CourseLessonsView({ slug, title, lessons }: { slug: string; title: string; lessons: LessonView[] }) {
+export function CourseLessonsView({
+  slug,
+  title,
+  lessons,
+  vocabulary,
+}: {
+  slug: string;
+  title: string;
+  lessons: LessonView[];
+  vocabulary: VocabularyEntry[];
+}) {
   const published = lessons.filter((l) => l.published).length;
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
@@ -26,11 +37,17 @@ export function CourseLessonsView({ slug, title, lessons }: { slug: string; titl
       </div>
       <ol className="flex flex-col gap-4" aria-label="Lessons">
         {lessons.map((lesson, i) => (
-          <LessonCard key={lesson.id} lesson={lesson} isFirst={i === 0} isLast={i === lessons.length - 1} />
+          <LessonCard
+            key={lesson.id}
+            lesson={lesson}
+            isFirst={i === 0}
+            isLast={i === lessons.length - 1}
+            vocabulary={vocabulary}
+          />
         ))}
       </ol>
-      {lessons.length === 0 && <p className="text-slate-600">No lessons yet. Add the first one below.</p>}
-      <AddLessonForm courseSlug={slug} />
+      {lessons.length === 0 && <p className="text-slate-600">No lessons yet. Add the first one.</p>}
+      <AddLessonButton courseSlug={slug} vocabulary={vocabulary} />
     </div>
   );
 }

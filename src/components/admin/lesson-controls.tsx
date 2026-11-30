@@ -2,30 +2,24 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn, formatClock } from "@/lib/format";
 import {
-  createLessonAction,
   moveLessonAction,
   removeLessonAction,
   setPublishedAction,
   updateLessonAction,
 } from "@/modules/catalog/actions";
-import type { CatalogErrorCode, CatalogResult, LessonView } from "@/modules/catalog/types";
+import type { VocabularyEntry } from "@/modules/catalog/skills";
+import type { CatalogResult, LessonView } from "@/modules/catalog/types";
 import { ConfirmDialog } from "./confirm-dialog";
+import { ERROR_TEXT } from "./lesson-errors";
+import { LessonDialog } from "./lesson-dialog";
 import { VideoUploader } from "./video-uploader";
 
 // Interactive parts of the admin lessons page. The page is a server component; each action reloads it afterwards,
 // so what shows is always what is saved. Every action calls requireAdmin() on the server.
-
-const ERROR_TEXT: Partial<Record<CatalogErrorCode, string>> = {
-  invalid_input: "Check the value and try again.",
-  not_found: "This lesson no longer exists. Refresh the page.",
-  no_video: "Upload a video first, then publish.",
-  incomplete: "Add a description and at least one skill first.",
-  unavailable: "Something went wrong on our side. Try again in a moment.",
-};
 
 /** Runs one admin action, then reloads the page data. Returns the error text, or null on success. */
 function useRun() {
@@ -61,19 +55,22 @@ const VIDEO_BADGE: Record<LessonView["videoState"], { label: string; tone: strin
 
 const pill = "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold ring-1";
 
-export function LessonCard({ lesson, isFirst, isLast }: { lesson: LessonView; isFirst: boolean; isLast: boolean }) {
+export function LessonCard({
+  lesson,
+  isFirst,
+  isLast,
+  vocabulary,
+}: {
+  lesson: LessonView;
+  isFirst: boolean;
+  isLast: boolean;
+  vocabulary: VocabularyEntry[];
+}) {
   const { run, pending, error } = useRun();
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(lesson.title);
+  const [editOpen, setEditOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
   const router = useRouter();
   const badge = VIDEO_BADGE[lesson.videoState];
-
-  async function saveTitle() {
-    const next = title.trim();
-    if (next === lesson.title) return setEditing(false);
-    if (await run(() => updateLessonAction({ lessonId: lesson.id, title: next }))) setEditing(false);
-  }
 
   return (
     <li
@@ -90,51 +87,25 @@ export function LessonCard({ lesson, isFirst, isLast }: { lesson: LessonView; is
             {lesson.position}
           </span>
           <div className="min-w-0 flex-1">
-            {editing ? (
-              <form
-                className="flex flex-wrap items-center gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void saveTitle();
-                }}
+            <h2 className="text-lg leading-snug font-bold text-ink" data-testid="admin-lesson-title">
+              {lesson.title}
+            </h2>
+            {lesson.description && (
+              <p
+                className="mt-1 line-clamp-2 text-sm whitespace-pre-line text-body"
+                data-testid="admin-lesson-description"
               >
-                <input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  maxLength={120}
-                  aria-label="Lesson title"
-                  autoFocus
-                  className="min-h-11 min-w-0 flex-1 rounded-full border-[1.5px] border-slate-300 bg-white px-4 text-base text-ink outline-none focus:border-brand-600"
-                />
-                <Button size="sm" disabled={pending || title.trim().length === 0} aria-label="Save title" type="submit">
-                  <Check className="size-4" aria-hidden /> Save
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label="Cancel renaming"
-                  onClick={() => {
-                    setTitle(lesson.title);
-                    setEditing(false);
-                  }}
-                >
-                  <X className="size-4" aria-hidden />
-                </Button>
-              </form>
-            ) : (
-              <div className="flex items-start gap-2">
-                <h2 className="text-lg leading-snug font-bold text-ink" data-testid="admin-lesson-title">
-                  {lesson.title}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setEditing(true)}
-                  aria-label={`Rename ${lesson.title}`}
-                  className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-slate-600 hover:bg-slate-100"
-                >
-                  <Pencil className="size-4" aria-hidden />
-                </button>
-              </div>
+                {lesson.description}
+              </p>
+            )}
+            {lesson.skills.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Skills">
+                {lesson.skills.map((skill) => (
+                  <li key={skill} className="rounded-full bg-mist px-2.5 py-0.5 text-xs font-semibold text-body">
+                    {skill}
+                  </li>
+                ))}
+              </ul>
             )}
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span
@@ -153,6 +124,14 @@ export function LessonCard({ lesson, isFirst, isLast }: { lesson: LessonView; is
               </span>
               {lesson.isPreview && (
                 <span className={cn(pill, "bg-sun-100 text-sun-700 ring-sun-200")}>Free preview</span>
+              )}
+              {lesson.needsContent && (
+                <span
+                  className={cn(pill, "bg-sun-100 text-sun-700 ring-sun-200")}
+                  data-testid="admin-lesson-needs-content"
+                >
+                  Needs description and skills
+                </span>
               )}
               {lesson.durationSec ? (
                 <span className="text-xs text-slate-600">{formatClock(lesson.durationSec)}</span>
@@ -214,6 +193,9 @@ export function LessonCard({ lesson, isFirst, isLast }: { lesson: LessonView; is
           >
             {lesson.published ? "Unpublish" : "Publish"}
           </Button>
+          <Button size="sm" variant="secondary" onClick={() => setEditOpen(true)} aria-label={`Edit ${lesson.title}`}>
+            <Pencil className="size-4" aria-hidden /> Edit
+          </Button>
           <Button size="sm" variant="secondary" onClick={() => setRemoving(true)} aria-label={`Remove ${lesson.title}`}>
             <Trash2 className="size-4" aria-hidden /> Remove
           </Button>
@@ -224,6 +206,13 @@ export function LessonCard({ lesson, isFirst, isLast }: { lesson: LessonView; is
           {error}
         </p>
       )}
+      <LessonDialog
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        courseSlug={lesson.courseSlug}
+        lesson={lesson}
+        vocabulary={vocabulary}
+      />
       <ConfirmDialog
         open={removing}
         onClose={() => setRemoving(false)}
@@ -246,44 +235,15 @@ export function LessonCard({ lesson, isFirst, isLast }: { lesson: LessonView; is
   );
 }
 
-/** TEMPORARY minimal form (the Add lesson dialog replaces it, docs/specs/course-content.md): title, description, skills. */
-export function AddLessonForm({ courseSlug }: { courseSlug: string }) {
-  const { run, pending, error } = useRun();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [skills, setSkills] = useState("");
-  const skillList = skills.split(",").map((s) => s.trim()).filter(Boolean);
-  const ready = title.trim().length > 0 && description.trim().length >= 20 && skillList.length > 0;
-  const field =
-    "min-h-11 w-full min-w-0 rounded-2xl border-[1.5px] border-slate-300 bg-white px-4 py-2.5 text-base text-ink outline-none focus:border-brand-600";
-
+/** The "Add lesson" button; it opens the same dialog as Edit, empty. */
+export function AddLessonButton({ courseSlug, vocabulary }: { courseSlug: string; vocabulary: VocabularyEntry[] }) {
+  const [open, setOpen] = useState(false);
   return (
-    <form
-      className="flex flex-col gap-3 rounded-3xl border border-dashed border-slate-300 p-5"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (await run(() => createLessonAction({ courseSlug, title: title.trim(), description: description.trim(), skills: skillList }))) {
-          setTitle("");
-          setDescription("");
-          setSkills("");
-        }
-      }}
-    >
-      <p className="text-sm font-bold text-ink">Add a lesson</p>
-      <input id="new-lesson-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Lesson title" aria-label="Lesson title" className={field} />
-      <textarea id="new-lesson-description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={1000} rows={3} placeholder="Description (at least 20 characters)" aria-label="Description" className={field} />
-      <input id="new-lesson-skills" value={skills} onChange={(e) => setSkills(e.target.value)} placeholder="Skills, separated by commas" aria-label="Skills" className={field} />
-      <div>
-        <Button type="submit" disabled={pending || !ready}>
-          <Plus className="size-4" aria-hidden /> Add lesson
-        </Button>
-      </div>
-      <p className="text-xs text-slate-600">It is added at the end as a draft. Upload its video, then publish.</p>
-      {error && (
-        <p role="alert" className="text-sm font-medium text-red-600">
-          {error}
-        </p>
-      )}
-    </form>
+    <div>
+      <Button onClick={() => setOpen(true)}>
+        <Plus className="size-4" aria-hidden /> Add lesson
+      </Button>
+      <LessonDialog open={open} onClose={() => setOpen(false)} courseSlug={courseSlug} vocabulary={vocabulary} />
+    </div>
   );
 }

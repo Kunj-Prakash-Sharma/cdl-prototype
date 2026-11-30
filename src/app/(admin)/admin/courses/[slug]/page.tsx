@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { CourseLessonsView } from "@/components/admin/course-lessons-view";
 import { requireAdmin } from "@/modules/auth/service";
 import { getCourse, isRealCourse } from "@/modules/catalog/courses";
-import { listLessons } from "@/modules/catalog/service";
+import { getSkillVocabulary, listLessons } from "@/modules/catalog/service";
 
 export const metadata: Metadata = { title: "Course lessons" };
 
@@ -14,8 +14,8 @@ async function Lessons({ params }: { params: Promise<{ slug: string }> }) {
   await requireAdmin(`/admin/courses/${slug}`);
   const course = getCourse(slug);
   if (!course || !isRealCourse(course)) notFound();
-  const lessons = await listLessons(slug, { includeDraft: true });
-  return <CourseLessonsView slug={slug} title={course.title} lessons={lessons} />;
+  const [lessons, vocabulary] = await Promise.all([listLessons(slug, { includeDraft: true }), getSkillVocabulary(slug)]);
+  return <CourseLessonsView slug={slug} title={course.title} lessons={lessons} vocabulary={vocabulary} />;
 }
 
 export default function CourseLessonsPage({ params }: PageProps<"/admin/courses/[slug]">) {
