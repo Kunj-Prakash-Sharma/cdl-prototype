@@ -3,6 +3,7 @@
 //
 // Boundary exception (same as chat/schema.ts): imports `authUser` for the foreign key ONLY, so a deleted user takes
 // their progress with them. No catalog code reads or writes auth tables.
+import { sql } from "drizzle-orm";
 import {
   bigint,
   index,
@@ -18,6 +19,7 @@ import {
 import { authUser } from "@/modules/auth/schema";
 
 export const videoState = pgEnum("video_state", ["uploading", "ready", "failed"]);
+export const resourceState = pgEnum("resource_state", ["uploading", "ready", "failed"]);
 
 export const lessons = pgTable(
   "lessons",
@@ -27,13 +29,23 @@ export const lessons = pgTable(
     title: text("title").notNull(),
     position: integer("position").notNull(),
     isPreview: boolean("is_preview").notNull().default(false),
+    // What a learner reads about the lesson, and the skills it teaches (docs/specs/course-content.md). Both are required
+    // for new and edited lessons and for publishing; the default only lets lessons made before that rule exist.
+    description: text("description").notNull().default(""),
+    skills: text("skills").array().notNull().default(sql`'{}'::text[]`),
     // No foreign key: lessons and videos would point at each other. The service sets it inside a transaction.
     currentVideoId: uuid("current_video_id"),
     publishedAt: timestamp("published_at", { withTimezone: true }), // null = draft
+    // Set = in Trash: hidden from learners at once, kept 30 days, then erased (docs/specs/course-content.md).
+    // Every list, count and progress calculation must filter `deleted_at is null`.
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("lessons_course_position_idx").on(t.courseSlug, t.position)],
+  (t) => [
+    index("lessons_course_position_idx").on(t.courseSlug, t.position),
+    index("lessons_course_visible_idx").on(t.courseSlug, t.deletedAt, t.position),
+  ],
 );
 
 export const videos = pgTable(
@@ -51,6 +63,7 @@ export const videos = pgTable(
     durationSec: integer("duration_sec"),
     fastStart: boolean("fast_start"),
     replacedAt: timestamp("replaced_at", { withTimezone: true }), // set when a newer video became current
+    purgedAt: timestamp("purged_at", { withTimezone: true }), // set when the delayed purge removed the file ("Expired")
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     readyAt: timestamp("ready_at", { withTimezone: true }),
   },
@@ -73,3 +86,33 @@ export const lessonProgress = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.lessonId] })],
 );
+
+/** Optional files for a lesson (PDF and others). Stored in the same private bucket; learners get short-lived signed links. */
+export const lessonResources = pgTable(
+  "lesson_resources",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    lessonId: uuid("lesson_id")
+      .notNull()
+      .references(() => lessons.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    fileName: text("file_name").notNull(), // already made safe by the service (letters, digits, space . _ -)
+    contentType: text("content_type").notNull(),
+    declaredSizeBytes: bigint("declared_size_bytes", { mode: "number" }).notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }),
+    storageKey: text("storage_key").notNull(), // opaque outside the storage adapter
+    state: resourceState("state").notNull().default("uploading"),
+    position: integer("position").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    readyAt: timestamp("ready_at", { withTimezone: true }),
+  },
+  (t) => [index("lesson_resources_lesson_idx").on(t.lessonId, t.position)],
+);
+
+/** The text of a real course's page, written by the admin. A course without a row falls back to courses.ts. */
+export const courseContent = pgTable("course_content", {
+  courseSlug: text("course_slug").primaryKey(), // checked against courses.ts in the service, like lessons.course_slug
+  description: text("description").notNull(),
+  outcomes: text("outcomes").array().notNull().default(sql`'{}'::text[]`), // the "What you'll learn" lines
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
