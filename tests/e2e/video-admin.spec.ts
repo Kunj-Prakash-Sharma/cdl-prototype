@@ -41,6 +41,33 @@ test.describe("video: catalog and admin lessons", () => {
     await page.getByRole("link", { name: new RegExp(courseTitle) }).click();
     await expect(page.getByTestId("admin-course-title")).toHaveText(courseTitle);
 
+    // Course page text: the dialog opens with the text learners see now; empty fields show errors and move focus;
+    // a valid save is kept after a reload; Escape returns focus to the button.
+    const editPage = page.getByRole("button", { name: "Edit course page" });
+    const pageDialog = page.getByRole("dialog", { name: "Course page" });
+    await editPage.click();
+    await expect(pageDialog.getByLabel("Course description")).not.toHaveValue("");
+    await expect(pageDialog.getByLabel("What you'll learn")).not.toHaveValue("");
+    await pageDialog.getByLabel("Course description").fill("too short");
+    await pageDialog.getByLabel("What you'll learn").fill("");
+    await pageDialog.getByRole("button", { name: "Save" }).click();
+    await expect(pageDialog.getByText(/Write at least 20 characters/)).toBeVisible();
+    await expect(pageDialog.getByText("Add at least one line.")).toBeVisible();
+    await expect(pageDialog.getByLabel("Course description")).toBeFocused();
+    await pageDialog.getByLabel("Course description").fill(`A real description of ${courseTitle} for the e2e test.`);
+    await pageDialog.getByLabel("What you'll learn").fill("Answer questions calmly\n\nPrepare a short story ");
+    await pageDialog.getByRole("button", { name: "Save" }).click();
+    await expect(pageDialog).toBeHidden();
+    await expect(editPage).toBeFocused();
+    await page.reload();
+    await editPage.click();
+    await expect(pageDialog.getByLabel("Course description")).toHaveValue(`A real description of ${courseTitle} for the e2e test.`);
+    await expect(pageDialog.getByLabel("What you'll learn")).toHaveValue("Answer questions calmly\nPrepare a short story");
+    await expect(pageDialog.getByText(/currently see the placeholder/)).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(pageDialog).toBeHidden();
+    await expect(editPage).toBeFocused();
+
     const stamp = `E2E ${Date.now()}`;
     const cards = page.getByTestId("admin-lesson");
     const before = await cards.count();
