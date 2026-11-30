@@ -1,6 +1,8 @@
 // Background job: delete a replaced video 24 hours after the swap. Idempotent: safe to run twice, and a job that throws
 // is retried by the queue. Logs carry the video id only.
 import { z } from "zod";
+import { queue } from "@/integrations/queue";
+import { storage } from "@/integrations/storage";
 import { video } from "@/integrations/video";
 import { logger } from "@/lib/logger";
 import * as repo from "./repo";
@@ -25,3 +27,77 @@ export async function purgeVideo(payload: unknown): Promise<void> {
 
 /** The handler the worker registers (worker/handlers.ts). */
 export const videoPurgeHandler = (payload: unknown) => purgeVideo(payload);
+
+// ----- Trash and file purge (docs/specs/course-content.md) -----
+
+export const LESSON_PURGE_JOB = "catalog.purge_lesson";
+export const FILES_PURGE_JOB = "catalog.purge_files";
+
+const lessonPurgePayload = z.object({ lessonId: z.uuid(), deletedAtMs: z.number().int().positive() });
+
+/** Queues the removal of stored files. Throws if the queue is down. */
+export async function queueFilePurge(files: { videoRefs: string[]; resourceKeys: string[] }, delaySec = 0): Promise<void> {
+  if (files.videoRefs.length === 0 && files.resourceKeys.length === 0) return;
+  await queue.enqueue(
+    FILES_PURGE_JOB,
+    {
+      files: [
+        ...files.videoRefs.map((ref) => ({ kind: "video" as const, ref })),
+        ...files.resourceKeys.map((key) => ({ kind: "resource" as const, key })),
+      ],
+    },
+    delaySec > 0 ? { delaySec } : undefined,
+  );
+}
+
+/**
+ * Day-30 erase of a lesson in Trash. The job carries the time the lesson was removed; if the lesson was restored (or
+ * restored and removed again) since, that time no longer matches and nothing is erased. Safe to run twice.
+ */
+export async function purgeLesson(payload: unknown): Promise<void> {
+  const parsed = lessonPurgePayload.safeParse(payload);
+  if (!parsed.success) {
+    logger.error("lesson purge job has a bad payload");
+    return;
+  }
+  const outcome = await repo.eraseTrashedLesson(parsed.data.lessonId, new Date(parsed.data.deletedAtMs));
+  if (!outcome.ok) return; // gone already, restored, or removed again later: nothing to do
+  try {
+    await queueFilePurge(outcome.files);
+  } catch (err) {
+    // The rows are already gone, so a retry would find nothing. Say exactly which files are left so they can be removed by hand.
+    logger.error("lesson erased but its files could not be queued for removal", {
+      lessonId: parsed.data.lessonId,
+      videoRefs: outcome.files.videoRefs,
+      resourceKeys: outcome.files.resourceKeys,
+      errorName: err instanceof Error ? err.name : "unknown",
+    });
+  }
+}
+
+const filesPurgePayload = z.object({
+  files: z
+    .array(
+      z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("video"), ref: z.string().min(1) }),
+        z.object({ kind: z.literal("resource"), key: z.string().min(1) }),
+      ]),
+    )
+    .max(500),
+});
+
+/** Removes stored files. Idempotent (a missing file is fine); a real storage error throws so the queue retries. */
+export async function purgeFiles(payload: unknown): Promise<void> {
+  const parsed = filesPurgePayload.safeParse(payload);
+  if (!parsed.success) {
+    logger.error("file purge job has a bad payload");
+    return;
+  }
+  for (const file of parsed.data.files) {
+    if (file.kind === "video") await video.remove(file.ref);
+    else await storage.remove(file.key);
+  }
+}
+
+export const lessonPurgeHandler = (payload: unknown) => purgeLesson(payload);
+export const filesPurgeHandler = (payload: unknown) => purgeFiles(payload);

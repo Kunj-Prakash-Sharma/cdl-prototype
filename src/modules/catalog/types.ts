@@ -8,6 +8,7 @@ export type CatalogErrorCode =
   | "no_video" // publish needs a ready current video
   | "upload_failed" // the file is missing, empty or not the declared size
   | "invalid_state" // e.g. completing an upload that is not "uploading"
+  | "incomplete" // publish needs a description and at least one skill
   | "login_required"
   | "not_entitled"
   | "unavailable"
@@ -27,6 +28,19 @@ export type LessonView = {
   durationSec: number | null;
   videoState: VideoStateView;
   fastStart: boolean | null;
+  description: string;
+  skills: string[];
+  /** True for a lesson that has no description or no skill yet (made before those became required). */
+  needsContent: boolean;
+};
+
+/** A lesson in Trash: hidden from learners, kept until `eraseOn`, restorable until then. */
+export type TrashedLessonView = {
+  id: string;
+  title: string;
+  position: number;
+  deletedAt: string; // ISO
+  eraseOn: string; // ISO
 };
 
 export type AccessFailCode = "not_found" | "login_required" | "not_entitled" | "unavailable";

@@ -21,7 +21,7 @@ async function checkAccess(lessonId: string, userId: string | null): Promise<Gat
   const hasReadyVideo = current?.state === "ready";
   const entitled = !lesson.isPreview && userId ? await hasAccess(userId, lesson.courseSlug) : false;
   const decision = decideAccess({
-    published: lesson.publishedAt !== null,
+    published: lesson.publishedAt !== null && lesson.deletedAt === null, // a lesson in Trash is gone for learners
     hasReadyVideo,
     isPreview: lesson.isPreview,
     loggedIn: userId !== null,

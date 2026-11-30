@@ -7,6 +7,8 @@ export const MAX_DURATION_SEC = 14_400; // 4 h
 export const MAX_TITLE_LENGTH = 120;
 /** How long a playback URL lives. A learner mid-watch refreshes before it ends. */
 export const PLAYBACK_URL_SEC = 7_200;
+/** A removed lesson stays in Trash this long (30 days), then a scheduled job erases it (docs/specs/course-content.md). */
+export const TRASH_RETENTION_SEC = 30 * 24 * 60 * 60;
 /** A replaced video is deleted this long after the swap, so people mid-watch can finish. */
 export const PURGE_DELAY_SEC = 86_400;
 /** A position within this many seconds of the end resumes from the start. */

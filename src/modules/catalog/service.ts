@@ -7,12 +7,24 @@ export const courseExists = (slug: string): boolean => getCourse(slug) !== undef
 export type { CourseSuggestion, RiasecType } from "./suggestions";
 
 // Video lessons (docs/specs/video.md). Admin functions assume the caller already ran requireAdmin().
-export { VIDEO_PURGE_JOB, videoPurgeHandler } from "./jobs";
+export {
+  FILES_PURGE_JOB,
+  LESSON_PURGE_JOB,
+  VIDEO_PURGE_JOB,
+  filesPurgeHandler,
+  lessonPurgeHandler,
+  videoPurgeHandler,
+} from "./jobs";
 export {
   completeVideoUpload,
   createLesson,
+  deleteLessonForever,
+  getSkillVocabulary,
   listLessons,
+  listTrash,
   moveLesson,
+  removeLesson,
+  restoreLesson,
   setPublished,
   startVideoUpload,
   updateLesson,
@@ -24,5 +36,6 @@ export type {
   LessonView,
   PlaybackResult,
   ProgressView,
+  TrashedLessonView,
   VideoStateView,
 } from "./types";

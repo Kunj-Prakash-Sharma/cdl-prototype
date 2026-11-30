@@ -1,8 +1,8 @@
 // PRIVATE to modules/catalog: database access only. Rules live in rules.ts / lessons.ts / playback.ts. The few
 // multi-step writes that must be atomic (create, move, promote a video) are here as single transactions.
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { lessonProgress, lessons, videos } from "./schema";
+import { lessonProgress, lessonResources, lessons, videos } from "./schema";
 import { reorder } from "./rules";
 
 export type LessonRow = typeof lessons.$inferSelect;
@@ -28,12 +28,36 @@ export async function getCurrentVideo(lesson: Pick<LessonRow, "currentVideoId">)
   return lesson.currentVideoId ? getVideo(lesson.currentVideoId) : undefined;
 }
 
+/** Visible lessons only (never the ones in Trash), in order. Every learner-facing and admin list goes through here. */
 export async function listLessonRows(courseSlug: string, includeDraft: boolean): Promise<LessonRow[]> {
   return db
     .select()
     .from(lessons)
-    .where(and(eq(lessons.courseSlug, courseSlug), includeDraft ? undefined : sql`${lessons.publishedAt} is not null`))
+    .where(
+      and(
+        eq(lessons.courseSlug, courseSlug),
+        isNull(lessons.deletedAt),
+        includeDraft ? undefined : sql`${lessons.publishedAt} is not null`,
+      ),
+    )
     .orderBy(asc(lessons.position), asc(lessons.id));
+}
+
+/** Lessons in Trash, most recently removed first. */
+export async function listTrashedRows(courseSlug: string): Promise<LessonRow[]> {
+  return db
+    .select()
+    .from(lessons)
+    .where(and(eq(lessons.courseSlug, courseSlug), isNotNull(lessons.deletedAt)))
+    .orderBy(desc(lessons.deletedAt), asc(lessons.id));
+}
+
+/** Every skill used on a visible lesson anywhere (the suggestion vocabulary), alphabetical. */
+export async function listSkillsInUse(): Promise<string[]> {
+  const res = await db.execute<{ skill: string }>(
+    sql`select distinct unnest(skills) as skill from lessons where deleted_at is null order by skill`,
+  );
+  return res.rows.map((r) => r.skill);
 }
 
 /** Every video of these lessons, newest first (to show the state of an upload that is not live yet). */
@@ -42,8 +66,13 @@ export async function listVideosForLessons(lessonIds: string[]): Promise<VideoRo
   return db.select().from(videos).where(inArray(videos.lessonId, lessonIds)).orderBy(desc(videos.createdAt));
 }
 
-/** Adds a draft lesson at the end of the course. */
-export async function insertLessonAtEnd(courseSlug: string, title: string): Promise<string> {
+export type NewLesson = { title: string; description: string; skills: string[]; isPreview: boolean };
+
+/**
+ * Adds a draft lesson at the end of the course. The new position is one past the highest of ALL the course's lessons,
+ * Trash included, so a restored lesson can never share a position with a newer one.
+ */
+export async function insertLessonAtEnd(courseSlug: string, lesson: NewLesson): Promise<string> {
   return db.transaction(async (tx) => {
     await lockCourse(tx, courseSlug);
     const [last] = await tx
@@ -54,56 +83,72 @@ export async function insertLessonAtEnd(courseSlug: string, title: string): Prom
       .limit(1);
     const [row] = await tx
       .insert(lessons)
-      .values({ courseSlug, title, position: (last?.position ?? 0) + 1 })
+      .values({ courseSlug, ...lesson, position: (last?.position ?? 0) + 1 })
       .returning({ id: lessons.id });
     return row!.id;
   });
 }
 
+/** Edits a visible lesson. A lesson in Trash cannot be edited (restore it first). */
 export async function updateLessonFields(
   lessonId: string,
-  fields: { title?: string; isPreview?: boolean },
+  fields: { title?: string; description?: string; skills?: string[]; isPreview?: boolean },
 ): Promise<boolean> {
   const updated = await db
     .update(lessons)
     .set({ ...fields, updatedAt: new Date() })
-    .where(eq(lessons.id, lessonId))
+    .where(and(eq(lessons.id, lessonId), isNull(lessons.deletedAt)))
     .returning({ id: lessons.id });
   return updated.length > 0;
 }
 
-/** Swaps with the neighbour, then renumbers the whole course 1..n. A move past the end changes nothing. */
+/**
+ * Moves a visible lesson one step. Only visible lessons change places, and they trade the position numbers they
+ * already hold: lessons in Trash keep theirs untouched, so a restore always returns to the same place. A move past
+ * the end changes nothing.
+ */
 export async function moveLessonInCourse(lessonId: string, direction: "up" | "down"): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const [lesson] = await tx.select({ courseSlug: lessons.courseSlug }).from(lessons).where(eq(lessons.id, lessonId));
+    const [lesson] = await tx
+      .select({ courseSlug: lessons.courseSlug })
+      .from(lessons)
+      .where(and(eq(lessons.id, lessonId), isNull(lessons.deletedAt)));
     if (!lesson) return false;
     await lockCourse(tx, lesson.courseSlug);
     const rows = await tx
-      .select({ id: lessons.id })
+      .select({ id: lessons.id, position: lessons.position })
       .from(lessons)
-      .where(eq(lessons.courseSlug, lesson.courseSlug))
+      .where(and(eq(lessons.courseSlug, lesson.courseSlug), isNull(lessons.deletedAt)))
       .orderBy(asc(lessons.position), asc(lessons.id));
     const next = reorder(
       rows.map((r) => r.id),
       lessonId,
       direction,
     );
+    const slots = rows.map((r) => r.position); // the position numbers in use, ascending
     for (const [index, id] of next.entries()) {
       await tx
         .update(lessons)
-        .set({ position: index + 1 })
-        .where(and(eq(lessons.id, id), sql`${lessons.position} <> ${index + 1}`));
+        .set({ position: slots[index]! })
+        .where(and(eq(lessons.id, id), sql`${lessons.position} <> ${slots[index]!}`));
     }
     return true;
   });
 }
 
-/** Publishes only if the lesson has a ready current video (checked under the same statement, no gap). */
-export async function publishLesson(lessonId: string, now: Date): Promise<"ok" | "not_found" | "no_video"> {
+/**
+ * Publishes only a visible lesson that has a ready current video, a description and at least one skill.
+ * (Checked in this order, so an admin is told about the video first.)
+ */
+export async function publishLesson(
+  lessonId: string,
+  now: Date,
+): Promise<"ok" | "not_found" | "no_video" | "incomplete"> {
   const [lesson] = await db.select().from(lessons).where(eq(lessons.id, lessonId));
-  if (!lesson) return "not_found";
+  if (!lesson || lesson.deletedAt !== null) return "not_found";
   const current = await getCurrentVideo(lesson);
   if (!current || current.state !== "ready") return "no_video";
+  if (lesson.description.trim() === "" || lesson.skills.length === 0) return "incomplete";
   await db
     .update(lessons)
     .set({ publishedAt: lesson.publishedAt ?? now, updatedAt: now })
@@ -115,7 +160,7 @@ export async function unpublishLesson(lessonId: string): Promise<boolean> {
   const updated = await db
     .update(lessons)
     .set({ publishedAt: null, updatedAt: new Date() })
-    .where(eq(lessons.id, lessonId))
+    .where(and(eq(lessons.id, lessonId), isNull(lessons.deletedAt)))
     .returning({ id: lessons.id });
   return updated.length > 0;
 }
@@ -193,7 +238,7 @@ export async function listProgressForCourse(userId: string, courseSlug: string) 
     })
     .from(lessonProgress)
     .innerJoin(lessons, eq(lessons.id, lessonProgress.lessonId))
-    .where(and(eq(lessonProgress.userId, userId), eq(lessons.courseSlug, courseSlug)));
+    .where(and(eq(lessonProgress.userId, userId), eq(lessons.courseSlug, courseSlug), isNull(lessons.deletedAt)));
 }
 
 /** Saves the position. Never touches `completed_at` (an earlier completion is never cleared). */
@@ -217,4 +262,60 @@ export async function markCompletedOnce(userId: string, lessonId: string, now: D
     )
     .returning({ lessonId: lessonProgress.lessonId });
   return updated.length > 0;
+}
+
+/** Moves a visible lesson to Trash. Returns the removal time (the day-30 job is tied to it), or null if there is nothing to remove. */
+export async function softDeleteLesson(lessonId: string, now: Date): Promise<Date | null> {
+  const updated = await db
+    .update(lessons)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(and(eq(lessons.id, lessonId), isNull(lessons.deletedAt)))
+    .returning({ deletedAt: lessons.deletedAt });
+  return updated[0]?.deletedAt ?? null;
+}
+
+/** Brings a lesson back from Trash, to the position it had, exactly as it was. False if it was not in Trash. */
+export async function restoreLessonRow(lessonId: string): Promise<boolean> {
+  const updated = await db
+    .update(lessons)
+    .set({ deletedAt: null, updatedAt: new Date() })
+    .where(and(eq(lessons.id, lessonId), isNotNull(lessons.deletedAt)))
+    .returning({ id: lessons.id });
+  return updated.length > 0;
+}
+
+/** Everything stored for a lesson, so the files can be removed after its rows are gone. */
+export type LessonFiles = { videoRefs: string[]; resourceKeys: string[] };
+
+export type EraseOutcome =
+  | { ok: true; files: LessonFiles }
+  | { ok: false; reason: "not_found" | "not_in_trash" | "changed" };
+
+/**
+ * Erases a lesson that is in Trash: the lesson, its videos, resources and every learner's saved position go (cascade).
+ * One transaction that locks the lesson row first. `expectedDeletedAt` is for the day-30 job: if the lesson was
+ * restored (or restored and removed again) since the job was queued, the time no longer matches and nothing is erased.
+ */
+export async function eraseTrashedLesson(lessonId: string, expectedDeletedAt?: Date): Promise<EraseOutcome> {
+  return db.transaction(async (tx) => {
+    const [lesson] = await tx.select().from(lessons).where(eq(lessons.id, lessonId)).for("update");
+    if (!lesson) return { ok: false, reason: "not_found" } as const;
+    if (lesson.deletedAt === null) return { ok: false, reason: "not_in_trash" } as const;
+    if (expectedDeletedAt && lesson.deletedAt.getTime() !== expectedDeletedAt.getTime()) {
+      return { ok: false, reason: "changed" } as const;
+    }
+    const videoRows = await tx
+      .select({ providerRef: videos.providerRef })
+      .from(videos)
+      .where(and(eq(videos.lessonId, lessonId), isNull(videos.purgedAt)));
+    const resourceRows = await tx
+      .select({ storageKey: lessonResources.storageKey })
+      .from(lessonResources)
+      .where(eq(lessonResources.lessonId, lessonId));
+    await tx.delete(lessons).where(eq(lessons.id, lessonId));
+    return {
+      ok: true,
+      files: { videoRefs: videoRows.map((v) => v.providerRef), resourceKeys: resourceRows.map((r) => r.storageKey) },
+    } as const;
+  });
 }

@@ -28,6 +28,12 @@ export const createLessonAction = async (input: unknown) =>
   adminAction("createLesson", () => catalog.createLesson(input));
 export const updateLessonAction = async (input: unknown) =>
   adminAction("updateLesson", () => catalog.updateLesson(input));
+export const removeLessonAction = async (input: unknown) =>
+  adminAction("removeLesson", () => catalog.removeLesson(input));
+export const restoreLessonAction = async (input: unknown) =>
+  adminAction("restoreLesson", () => catalog.restoreLesson(input));
+export const deleteLessonForeverAction = async (input: unknown) =>
+  adminAction("deleteLessonForever", () => catalog.deleteLessonForever(input));
 export const moveLessonAction = async (input: unknown) => adminAction("moveLesson", () => catalog.moveLesson(input));
 export const setPublishedAction = async (input: unknown) =>
   adminAction("setPublished", () => catalog.setPublished(input));

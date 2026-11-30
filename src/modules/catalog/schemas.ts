@@ -2,6 +2,7 @@
 // the server actions, so the limits are written once.
 import { z } from "zod";
 import { getCourse } from "./courses";
+import { DESCRIPTION_MAX, DESCRIPTION_MIN } from "./content-rules";
 import { MAX_DURATION_SEC, MAX_TITLE_LENGTH, MAX_VIDEO_BYTES } from "./limits";
 
 export const lessonId = z.uuid();
@@ -12,12 +13,25 @@ export const sizeBytes = z.number().int().min(1).max(MAX_VIDEO_BYTES);
 export const durationSec = z.number().int().min(1).max(MAX_DURATION_SEC);
 export const positionSec = z.number().int().min(0);
 
-export const createLessonInput = z.object({ courseSlug, title });
+export const description = z.string().trim().min(DESCRIPTION_MIN).max(DESCRIPTION_MAX);
+// The service cleans and limits the list with normalizeSkills (stricter: 1 to 8, length of each label); this only stops absurd input.
+export const skillList = z.array(z.string().max(200)).max(30);
+
+export const createLessonInput = z.object({
+  courseSlug,
+  title,
+  description,
+  skills: skillList,
+  isPreview: z.boolean().optional(),
+});
 export const updateLessonInput = z.object({
   lessonId,
   title: title.optional(),
+  description: description.optional(),
+  skills: skillList.optional(),
   isPreview: z.boolean().optional(),
 });
+export const lessonIdInput = z.object({ lessonId });
 export const moveLessonInput = z.object({ lessonId, direction: z.enum(["up", "down"]) });
 export const setPublishedInput = z.object({ lessonId, published: z.boolean() });
 export const startVideoUploadInput = z.object({ lessonId, sizeBytes });

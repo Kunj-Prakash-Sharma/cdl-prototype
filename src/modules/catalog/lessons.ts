@@ -5,11 +5,13 @@ import { video } from "@/integrations/video";
 import { queue } from "@/integrations/queue";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
-import { PURGE_DELAY_SEC } from "./limits";
-import { VIDEO_PURGE_JOB } from "./jobs";
+import { getCourse } from "./courses";
+import { PURGE_DELAY_SEC, TRASH_RETENTION_SEC } from "./limits";
+import { LESSON_PURGE_JOB, queueFilePurge, VIDEO_PURGE_JOB } from "./jobs";
 import * as repo from "./repo";
 import * as s from "./schemas";
-import type { CatalogResult, LessonView, VideoStateView } from "./types";
+import { buildVocabulary, normalizeSkills, type VocabularyEntry } from "./skills";
+import type { CatalogResult, LessonView, TrashedLessonView, VideoStateView } from "./types";
 
 function toView(lesson: repo.LessonRow, videos: repo.VideoRow[]): LessonView {
   const mine = videos.filter((v) => v.lessonId === lesson.id); // newest first
@@ -26,6 +28,9 @@ function toView(lesson: repo.LessonRow, videos: repo.VideoRow[]): LessonView {
     durationSec: current?.durationSec ?? null,
     videoState,
     fastStart: current?.fastStart ?? null,
+    description: lesson.description,
+    skills: lesson.skills,
+    needsContent: lesson.description.trim() === "" || lesson.skills.length === 0,
   };
 }
 
@@ -36,20 +41,44 @@ export async function listLessons(courseSlug: string, opts: { includeDraft?: boo
   return rows.map((row) => toView(row, videos));
 }
 
+/** Cleans the skill list with the shared rules (1 to 8, trimmed, no case-insensitive duplicates). */
+function cleanSkills(list: string[]): string[] | null {
+  const res = normalizeSkills(list);
+  return res.ok ? res.skills : null;
+}
+
+/** Adds a draft lesson at the end. A description and at least one skill are required (docs/specs/course-content.md). */
 export async function createLesson(input: unknown): Promise<CatalogResult<{ lessonId: string }>> {
   const parsed = s.createLessonInput.safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid_input" };
-  const lessonId = await repo.insertLessonAtEnd(parsed.data.courseSlug, parsed.data.title);
+  const skills = cleanSkills(parsed.data.skills);
+  if (!skills) return { ok: false, code: "invalid_input" };
+  const lessonId = await repo.insertLessonAtEnd(parsed.data.courseSlug, {
+    title: parsed.data.title,
+    description: parsed.data.description,
+    skills,
+    isPreview: parsed.data.isPreview ?? false,
+  });
   return { ok: true, lessonId };
 }
 
 export async function updateLesson(input: unknown): Promise<CatalogResult> {
   const parsed = s.updateLessonInput.safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid_input" };
-  const { lessonId, title, isPreview } = parsed.data;
-  if (title === undefined && isPreview === undefined) return { ok: false, code: "invalid_input" };
+  const { lessonId, title, description, skills: rawSkills, isPreview } = parsed.data;
+  if (title === undefined && description === undefined && rawSkills === undefined && isPreview === undefined) {
+    return { ok: false, code: "invalid_input" };
+  }
+  let skills: string[] | undefined;
+  if (rawSkills !== undefined) {
+    const cleaned = cleanSkills(rawSkills);
+    if (!cleaned) return { ok: false, code: "invalid_input" };
+    skills = cleaned;
+  }
   const found = await repo.updateLessonFields(lessonId, {
     ...(title !== undefined && { title }),
+    ...(description !== undefined && { description }),
+    ...(skills !== undefined && { skills }),
     ...(isPreview !== undefined && { isPreview }),
   });
   return found ? { ok: true } : { ok: false, code: "not_found" };
@@ -62,7 +91,10 @@ export async function moveLesson(input: unknown): Promise<CatalogResult> {
   return found ? { ok: true } : { ok: false, code: "not_found" };
 }
 
-/** Publishing needs a ready current video. Unpublishing is always allowed (a learner holding a URL keeps playing until it expires). */
+/**
+ * Publishing needs a ready current video, a description and at least one skill. Unpublishing is always allowed (a
+ * learner holding a URL keeps playing until it expires).
+ */
 export async function setPublished(input: unknown): Promise<CatalogResult> {
   const parsed = s.setPublishedInput.safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid_input" };
@@ -72,6 +104,67 @@ export async function setPublished(input: unknown): Promise<CatalogResult> {
   }
   const outcome = await repo.publishLesson(lessonId, new Date());
   return outcome === "ok" ? { ok: true } : { ok: false, code: outcome };
+}
+
+// ----- Trash (docs/specs/course-content.md, section 5) -----
+
+const iso = (d: Date) => d.toISOString();
+
+/**
+ * Remove a lesson: it disappears for learners at once and sits in Trash for 30 days (nothing is erased). A scheduled
+ * job erases it on day 30; the job carries the removal time and does nothing if the lesson was restored meanwhile.
+ */
+export async function removeLesson(input: unknown): Promise<CatalogResult<{ eraseOn: string }>> {
+  const parsed = s.lessonIdInput.safeParse(input);
+  if (!parsed.success) return { ok: false, code: "invalid_input" };
+  const { lessonId } = parsed.data;
+  const deletedAt = await repo.softDeleteLesson(lessonId, new Date());
+  if (!deletedAt) return { ok: false, code: "not_found" };
+  try {
+    await queue.enqueue(
+      LESSON_PURGE_JOB,
+      { lessonId, deletedAtMs: deletedAt.getTime() },
+      { delaySec: TRASH_RETENTION_SEC, singletonKey: `purge-lesson:${lessonId}:${deletedAt.getTime()}` },
+    );
+  } catch (err) {
+    // The removal stands. Without the job the lesson simply stays in Trash until an admin deletes it permanently.
+    logger.error("could not queue the lesson erase", { lessonId, errorName: err instanceof Error ? err.name : "unknown" });
+  }
+  return { ok: true, eraseOn: iso(new Date(deletedAt.getTime() + TRASH_RETENTION_SEC * 1000)) };
+}
+
+/** Brings a lesson back from Trash, to the same place, published or not exactly as it was. */
+export async function restoreLesson(input: unknown): Promise<CatalogResult> {
+  const parsed = s.lessonIdInput.safeParse(input);
+  if (!parsed.success) return { ok: false, code: "invalid_input" };
+  return (await repo.restoreLessonRow(parsed.data.lessonId)) ? { ok: true } : { ok: false, code: "not_found" };
+}
+
+/** Erases a lesson that is in Trash right now (the admin pressed Delete permanently). Its files are removed by a queued job. */
+export async function deleteLessonForever(input: unknown): Promise<CatalogResult> {
+  const parsed = s.lessonIdInput.safeParse(input);
+  if (!parsed.success) return { ok: false, code: "invalid_input" };
+  const outcome = await repo.eraseTrashedLesson(parsed.data.lessonId);
+  if (!outcome.ok) return { ok: false, code: outcome.reason === "not_found" ? "not_found" : "invalid_state" };
+  await queueFilePurge(outcome.files);
+  return { ok: true };
+}
+
+/** Lessons in Trash for the admin, most recently removed first, each with the day it will be erased. */
+export async function listTrash(courseSlug: string): Promise<TrashedLessonView[]> {
+  const rows = await repo.listTrashedRows(courseSlug);
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    position: r.position,
+    deletedAt: iso(r.deletedAt!),
+    eraseOn: iso(new Date(r.deletedAt!.getTime() + TRASH_RETENTION_SEC * 1000)),
+  }));
+}
+
+/** The skills the admin can pick from while writing a lesson: skills already used, the course's own, then the starters. */
+export async function getSkillVocabulary(courseSlug: string): Promise<VocabularyEntry[]> {
+  return buildVocabulary(await repo.listSkillsInUse(), getCourse(courseSlug)?.skills ?? []);
 }
 
 /**
