@@ -24,6 +24,8 @@ import {
   getPlayback,
   listLessons,
   listProgress,
+  listVideoHistory,
+  makeVideoLive,
   moveLesson,
   saveProgress,
   setPublished,
@@ -172,36 +174,64 @@ describe("lessons and uploads", () => {
   });
 });
 
+const WEEK_SEC = 7 * 24 * 60 * 60;
+const purgeKey = (id: string, ms: number) => `purge:${id}:${ms}`;
+
 describe("replace and purge", () => {
-  it("marks the old video replaced, queues one delayed purge, and the purge is safe to repeat", async () => {
+  it("marks the old video replaced, queues one 7-day purge for that replacement, and the purge keeps the row as Expired", async () => {
     const lessonId = await makeLesson();
     const oldId = await upload(lessonId);
     const newId = await upload(lessonId, 300);
-    expect((await videoRow(oldId))?.replacedAt).not.toBeNull();
+    const old = await videoRow(oldId);
+    expect(old?.replacedAt).not.toBeNull();
     expect((await videoRow(newId))?.replacedAt).toBeNull();
+    const ms = old!.replacedAt!.getTime();
     expect(enqueue).toHaveBeenCalledTimes(1);
     expect(enqueue).toHaveBeenCalledWith(
       "video.purge",
-      { videoId: oldId },
-      { delaySec: 86_400, singletonKey: `purge:${oldId}` },
+      { videoId: oldId, replacedAtMs: ms },
+      { delaySec: WEEK_SEC, singletonKey: purgeKey(oldId, ms) },
     );
     expect(await view(lessonId)).toMatchObject({ durationSec: 300 });
 
     const remove = vi.spyOn(video, "remove");
-    await purgeVideo({ videoId: oldId });
-    expect(await videoRow(oldId)).toBeUndefined();
+    await purgeVideo({ videoId: oldId, replacedAtMs: ms });
+    expect((await videoRow(oldId))?.purgedAt).not.toBeNull(); // the row stays: history shows "Expired"
     expect(remove).toHaveBeenCalledTimes(1);
-    await expect(purgeVideo({ videoId: oldId })).resolves.toBeUndefined();
+    await expect(purgeVideo({ videoId: oldId, replacedAtMs: ms })).resolves.toBeUndefined();
     expect(remove).toHaveBeenCalledTimes(1);
     remove.mockRestore();
   });
 
-  it("never purges the live video, and drops a bad payload", async () => {
+  it("never purges the live video, and drops a bad or old-shaped payload", async () => {
     const lessonId = await makeLesson();
     const liveId = await upload(lessonId);
-    await purgeVideo({ videoId: liveId });
-    expect(await videoRow(liveId)).toBeDefined();
+    const remove = vi.spyOn(video, "remove");
+    await purgeVideo({ videoId: liveId, replacedAtMs: Date.now() });
+    expect((await videoRow(liveId))?.purgedAt).toBeNull();
     await expect(purgeVideo({ videoId: "nope" })).resolves.toBeUndefined();
+    await expect(purgeVideo({ videoId: liveId })).resolves.toBeUndefined(); // payload without replacedAtMs
+    expect(remove).not.toHaveBeenCalled();
+    remove.mockRestore();
+  });
+
+  it("a purge queued for an earlier replacement does nothing (the timestamp no longer matches)", async () => {
+    const lessonId = await makeLesson();
+    const a = await upload(lessonId);
+    await upload(lessonId); // A replaced at t0
+    const t0 = (await videoRow(a))!.replacedAt!.getTime();
+    expect(await makeVideoLive({ videoId: a })).toEqual({ ok: true }); // swap back
+    await upload(lessonId); // replaces A again at t1
+    const aRow = await videoRow(a);
+    expect(aRow!.replacedAt!.getTime()).not.toBe(t0);
+    const remove = vi.spyOn(video, "remove");
+    await purgeVideo({ videoId: a, replacedAtMs: t0 }); // the day-0 job fires
+    expect(remove).not.toHaveBeenCalled();
+    expect((await videoRow(a))?.purgedAt).toBeNull();
+    await purgeVideo({ videoId: a, replacedAtMs: aRow!.replacedAt!.getTime() }); // the job of the latest replacement
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect((await videoRow(a))?.purgedAt).not.toBeNull();
+    remove.mockRestore();
   });
 
   it("two completions at once leave exactly one current video", async () => {
@@ -350,5 +380,89 @@ describe("progress", () => {
       ok: false,
       code: "rate_limited",
     });
+  });
+});
+
+describe("video history and make live", () => {
+  it("lists newest first with live / previous (restorable 7 days) / expired labels", async () => {
+    const lessonId = await makeLesson();
+    const v1 = await upload(lessonId, 100);
+    const v2 = await upload(lessonId, 200);
+    const v3 = await upload(lessonId, 300);
+    const r1 = (await videoRow(v1))!;
+    await purgeVideo({ videoId: v1, replacedAtMs: r1.replacedAt!.getTime() });
+    const res = await listVideoHistory({ lessonId });
+    if (!res.ok) throw new Error();
+    expect(res.versions.map((v) => [v.id, v.status])).toEqual([
+      [v3, "live"],
+      [v2, "previous"],
+      [v1, "expired"],
+    ]);
+    const prev = res.versions[1]!;
+    expect(prev.restorableUntil).toBe(new Date((await videoRow(v2))!.replacedAt!.getTime() + WEEK_SEC * 1000).toISOString());
+    expect(res.versions[0]!.restorableUntil).toBeNull();
+    expect(res.versions[2]!.restorableUntil).toBeNull();
+    expect(res.versions[1]).toMatchObject({ durationSec: 200, sizeBytes: SIZE });
+    expect(await listVideoHistory({ lessonId: "x" })).toEqual({ ok: false, code: "invalid_input" });
+  });
+
+  it("swaps live and previous, queues a fresh purge for the one that left, and nothing is lost", async () => {
+    const lessonId = await makeLesson();
+    const v1 = await upload(lessonId, 100);
+    const v2 = await upload(lessonId, 200);
+    enqueue.mockClear();
+    expect(await makeVideoLive({ videoId: v1 })).toEqual({ ok: true });
+    expect(await view(lessonId)).toMatchObject({ durationSec: 100 });
+    const r1 = (await videoRow(v1))!;
+    const r2 = (await videoRow(v2))!;
+    expect(r1.replacedAt).toBeNull();
+    expect(r2.replacedAt).not.toBeNull();
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledWith(
+      "video.purge",
+      { videoId: v2, replacedAtMs: r2.replacedAt!.getTime() },
+      { delaySec: WEEK_SEC, singletonKey: purgeKey(v2, r2.replacedAt!.getTime()) },
+    );
+    expect(await makeVideoLive({ videoId: v2 })).toEqual({ ok: true }); // and back again
+    expect(await view(lessonId)).toMatchObject({ durationSec: 200 });
+  });
+
+  it("refuses the live video, an expired one, an unfinished one and an unknown one", async () => {
+    const lessonId = await makeLesson();
+    const v1 = await upload(lessonId);
+    const v2 = await upload(lessonId);
+    expect(await makeVideoLive({ videoId: v2 })).toEqual({ ok: false, code: "invalid_state" });
+    await purgeVideo({ videoId: v1, replacedAtMs: (await videoRow(v1))!.replacedAt!.getTime() });
+    expect(await makeVideoLive({ videoId: v1 })).toEqual({ ok: false, code: "file_removed" });
+    const start = await startVideoUpload({ lessonId, sizeBytes: SIZE });
+    if (!start.ok) throw new Error();
+    expect(await makeVideoLive({ videoId: start.videoId })).toEqual({ ok: false, code: "invalid_state" });
+    expect(await makeVideoLive({ videoId: crypto.randomUUID() })).toEqual({ ok: false, code: "not_found" });
+    expect(await makeVideoLive({ videoId: "nope" })).toEqual({ ok: false, code: "invalid_input" });
+    expect(await view(lessonId)).toMatchObject({ videoState: "ready" });
+  });
+
+  it("8 swaps at once leave exactly one live video and one winner", async () => {
+    const lessonId = await makeLesson();
+    const v1 = await upload(lessonId);
+    await upload(lessonId);
+    const results = await Promise.all(Array.from({ length: 8 }, () => makeVideoLive({ videoId: v1 })));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    const res = await listVideoHistory({ lessonId });
+    if (!res.ok) throw new Error();
+    expect(res.versions.filter((v) => v.status === "live").map((v) => v.id)).toEqual([v1]);
+  });
+
+  it("a purge racing a swap never deletes a video that became live", async () => {
+    for (let i = 0; i < 4; i++) {
+      const lessonId = await makeLesson();
+      const v1 = await upload(lessonId);
+      await upload(lessonId);
+      const ms = (await videoRow(v1))!.replacedAt!.getTime();
+      const [swap] = await Promise.all([makeVideoLive({ videoId: v1 }), purgeVideo({ videoId: v1, replacedAtMs: ms })]);
+      const row = (await videoRow(v1))!;
+      if (swap.ok) expect(row.purgedAt).toBeNull(); // swapped first: the purge saw a new timestamp or the live video
+      else expect(row.purgedAt).not.toBeNull(); // purged first: the swap was refused
+    }
   });
 });
