@@ -97,6 +97,7 @@ describe("defaultResourceTitle and resourceKey", () => {
   it("makes a readable title from the file name", () => {
     expect(defaultResourceTitle("Chapter_5_Checklist.pdf")).toBe("Chapter 5 Checklist");
     expect(defaultResourceTitle("noext")).toBe("noext");
+    expect(defaultResourceTitle("My Notes _v2_.pdf")).toBe("My Notes v2"); // no double spaces
     expect(defaultResourceTitle("x".repeat(200) + ".pdf").length).toBe(80);
   });
 

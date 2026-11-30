@@ -18,16 +18,24 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/modules/auth/auth", () => ({ auth: { api: { getSession: getSessionMock } } }));
 
 import { db } from "@/lib/db";
-import { hasAccess } from "@/modules/commerce/service";
+import { grantAccess, hasAccess } from "@/modules/commerce/service";
 import { grantCourseAccessAction, revokeCourseAccessAction } from "@/modules/commerce/actions";
 import { COURSES } from "./courses";
 import {
+  completeResourceUploadAction,
   completeVideoUploadAction,
   createLessonAction,
+  deleteLessonForeverAction,
+  deleteResourceAction,
   getPlaybackAction,
+  getResourceDownloadAction,
   moveLessonAction,
+  removeLessonAction,
+  renameResourceAction,
+  restoreLessonAction,
   saveProgressAction,
   setPublishedAction,
+  startResourceUploadAction,
   startVideoUploadAction,
   updateLessonAction,
 } from "./actions";
@@ -57,6 +65,22 @@ describe("admin actions refuse non-admins", () => {
     ["setPublished", () => setPublishedAction({ lessonId: crypto.randomUUID(), published: false })],
     ["startVideoUpload", () => startVideoUploadAction({ lessonId: crypto.randomUUID(), sizeBytes: 10 })],
     ["completeVideoUpload", () => completeVideoUploadAction({ videoId: crypto.randomUUID(), durationSec: 10 })],
+    ["removeLesson", () => removeLessonAction({ lessonId: crypto.randomUUID() })],
+    ["restoreLesson", () => restoreLessonAction({ lessonId: crypto.randomUUID() })],
+    ["deleteLessonForever", () => deleteLessonForeverAction({ lessonId: crypto.randomUUID() })],
+    [
+      "startResourceUpload",
+      () =>
+        startResourceUploadAction({
+          lessonId: crypto.randomUUID(),
+          fileName: "a.pdf",
+          contentType: "application/pdf",
+          sizeBytes: 10,
+        }),
+    ],
+    ["completeResourceUpload", () => completeResourceUploadAction({ resourceId: crypto.randomUUID() })],
+    ["renameResource", () => renameResourceAction({ resourceId: crypto.randomUUID(), title: "x" })],
+    ["deleteResource", () => deleteResourceAction({ resourceId: crypto.randomUUID() })],
     ["grantCourseAccess", () => grantCourseAccessAction({ userId: "u", courseSlug: COURSE })],
     ["revokeCourseAccess", () => revokeCourseAccessAction({ userId: "u", courseSlug: COURSE })],
   ];
@@ -154,5 +178,36 @@ describe("learner actions", () => {
       ok: false,
       code: "invalid_input",
     });
+  });
+  it("getResourceDownloadAction always needs a real login, then a preview or an entitlement, and rejects junk ids", async () => {
+    // an admin makes a published paid lesson with a ready resource, through the actions
+    asUser(await makeUser(), { role: "admin" });
+    const created = await createLessonAction({ courseSlug: COURSE, title: `Resource test ${stamp}`, ...DETAILS });
+    if (!created.ok) throw new Error();
+    const video = await startVideoUploadAction({ lessonId: created.lessonId, sizeBytes: 1000 });
+    if (!video.ok) throw new Error();
+    await completeVideoUploadAction({ videoId: video.videoId, durationSec: 60 });
+    await setPublishedAction({ lessonId: created.lessonId, published: true });
+    const started = await startResourceUploadAction({
+      lessonId: created.lessonId,
+      fileName: "checklist.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 2048,
+    });
+    if (!started.ok) throw new Error();
+    expect(await completeResourceUploadAction({ resourceId: started.resourceId })).toEqual({ ok: true });
+
+    const resourceId = started.resourceId;
+    asNobody();
+    expect(await getResourceDownloadAction({ resourceId })).toEqual({ ok: false, code: "login_required" });
+    asUser(await makeUser(), { isAnonymous: true }); // a guest counts as logged out
+    expect(await getResourceDownloadAction({ resourceId })).toEqual({ ok: false, code: "login_required" });
+    const learner = await makeUser();
+    asUser(learner);
+    expect(await getResourceDownloadAction({ resourceId })).toEqual({ ok: false, code: "not_entitled" });
+    await grantAccess({ userId: learner, courseSlug: COURSE, grantedBy: learner });
+    expect(await getResourceDownloadAction({ resourceId })).toMatchObject({ ok: true, fileName: "checklist.pdf" });
+    expect(await getResourceDownloadAction({ resourceId: "junk" })).toEqual({ ok: false, code: "not_found" });
+    expect(await getResourceDownloadAction("garbage")).toEqual({ ok: false, code: "not_found" });
   });
 });

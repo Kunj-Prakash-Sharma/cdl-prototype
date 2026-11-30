@@ -1,7 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { clampPosition, decideAccess, isCompleted, reorder, resumePosition } from "./rules";
+import { clampPosition, decideAccess, decideResourceAccess, isCompleted, reorder, resumePosition } from "./rules";
 
 const base = { published: true, hasReadyVideo: true, isPreview: false, loggedIn: true, entitled: true };
+
+describe("decideResourceAccess", () => {
+  const ok = { available: true, loggedIn: true, isPreview: false, entitled: true };
+  it("lets an entitled learner download", () => {
+    expect(decideResourceAccess(ok)).toEqual({ ok: true });
+  });
+  it("always needs a login, even for a free preview lesson", () => {
+    expect(decideResourceAccess({ ...ok, loggedIn: false, isPreview: true, entitled: false })).toEqual({
+      ok: false,
+      code: "login_required",
+    });
+    expect(decideResourceAccess({ ...ok, loggedIn: false })).toEqual({ ok: false, code: "login_required" });
+  });
+  it("lets a logged-in learner download a preview lesson's file without buying", () => {
+    expect(decideResourceAccess({ ...ok, isPreview: true, entitled: false })).toEqual({ ok: true });
+  });
+  it("refuses a logged-in learner without an entitlement on a paid lesson", () => {
+    expect(decideResourceAccess({ ...ok, entitled: false })).toEqual({ ok: false, code: "not_entitled" });
+  });
+  it("says not found when the file is not available, before asking anyone to log in", () => {
+    expect(decideResourceAccess({ ...ok, available: false })).toEqual({ ok: false, code: "not_found" });
+    expect(decideResourceAccess({ ...ok, available: false, loggedIn: false })).toEqual({ ok: false, code: "not_found" });
+  });
+});
 
 describe("decideAccess", () => {
   it("lets anyone watch a preview", () => {
