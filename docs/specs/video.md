@@ -15,7 +15,7 @@ Built in two phases. **Phase A needs no AWS account**: everything runs on the `f
 - Admin: per course, create/edit lessons, reorder (up/down buttons), toggle preview, upload or **replace** a video (single presigned PUT, progress bar, retry from the start), publish/unpublish.
 - Learner: watch page, player with watermark, signed-URL refresh, resume, completion at 90%.
 - Manual access grant and revoke (commerce service + a control on the admin users page).
-- Worker job `video.purge`: deletes a replaced video 24 hours later.
+- Worker job `video.purge`: erases a replaced video's file 7 days later and marks the row purged (the row stays, history shows "Expired"). Payload `{videoId, replacedAtMs}`, key `purge:<videoId>:<replacedAtMs>`; it does nothing unless the video is still previous and its `replaced_at` equals `replacedAtMs`.
 - Dev support: fake upload endpoint and a sample MP4, so the whole path works locally and in Playwright.
 
 **Phase B (after the AWS account)**
@@ -132,7 +132,7 @@ Add to `service.ts`: `getWatermarkId(userId: string): Promise<string>`. Creates 
 3. `completeVideoUpload`: load the row (must be `uploading`); `video.markReady(providerRef)`. Not found, empty, or `sizeBytes !== declared_size_bytes` → set `failed`, return a code. OK → in **one transaction, locking the lesson row**: set the video `ready` with `size_bytes`, `fast_start`, `duration_sec`, `ready_at`; if the lesson had a current video, set that video's `replaced_at = now()`; set `lessons.current_video_id` to the new video. After commit, enqueue `video.purge` for the old video with `delaySec: 86400` and `singletonKey: "purge:<oldVideoId>"`. A failed upload never changes the current video.
 4. `fast_start === false` is saved and shown as a warning; it never blocks (D96).
 
-**Replace.** Same flow on a lesson that already has a video. The lesson keeps its `id`, progress and entitlements. The new video becomes current at completion; the old one is purged 24 hours later so people mid-watch finish.
+**Replace.** Same flow on a lesson that already has a video. The lesson keeps its `id`, progress and entitlements. The new video becomes current at completion; the old one stays restorable for 7 days (Video history, see course-content.md) and is then purged; people mid-watch finish on their link.
 
 **Purge job.** `video.purge` payload `{ videoId }`: load the row; if missing, or `replaced_at` is null (it is current again), return. Else `video.remove(providerRef)`, then delete the row. Idempotent; the queue retries on a throw.
 
@@ -153,7 +153,7 @@ Add to `service.ts`: `getWatermarkId(userId: string): Promise<string>`. Creates 
 - Anonymous preview scripted for bandwidth: IP limit, plus the clip is a free preview. Per-process limiter, so it does not cap total spend; the budget alert (Phase B) is the backstop.
 - Upload `PUT` fails, tab closed, or file is not the declared size: row stays `uploading` or becomes `failed`; the lesson keeps its old video; admin retries. Orphan rows and objects are a follow-up sweep.
 - Two admins complete uploads for one lesson: the lesson row lock serialises them; the later one wins, the earlier one becomes `replaced` and is purged.
-- Admin replaces the video while a learner watches: the learner's URL still works for 24 h (purge delay), longer than the 2 h URL life.
+- Admin replaces the video while a learner watches: the learner's URL still works for its 2 h life; the file is kept 7 days.
 - Entitlement revoked or lesson unpublished mid-watch: playback continues until the URL expires, then the refresh returns `not_entitled` or `not_found`, and the player shows that state.
 - Progress save from a learner without access, or for a lesson that is not published: refused with the same codes.
 - User deleted: progress and entitlements cascade. Video rows and files are not tied to users.
@@ -174,7 +174,7 @@ Add to `service.ts`: `getWatermarkId(userId: string): Promise<string>`. Creates 
 
 **Integration tests (`*.int.test.ts`, test database, `npm run db:test:setup`):**
 - `startVideoUpload` → `completeVideoUpload` happy path; size mismatch → `failed` and the old video stays current.
-- Replace: old video gets `replaced_at`, `video.purge` is enqueued once with a 24 h delay; running the handler deletes the row and calls `remove`; running it twice is safe; running it for a video that became current again does nothing.
+- Replace: old video gets `replaced_at`, `video.purge` is enqueued once with a 7-day delay; running the handler calls `remove` and sets `purged_at` (row kept); running it twice is safe; running it for a video that became current again, or replaced again later, does nothing.
 - Concurrent `completeVideoUpload` on one lesson ends with exactly one current video.
 - `setPublished(true)` with no ready video refused.
 - Entitlement: grant twice is one row; revoke then `hasAccess` false; grant after revoke works (partial unique index).
