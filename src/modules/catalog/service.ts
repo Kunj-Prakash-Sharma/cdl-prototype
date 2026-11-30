@@ -31,6 +31,7 @@ export {
   startVideoUpload,
   updateLesson,
 } from "./lessons";
+export { getCourseContent, setCourseContent } from "./course-content";
 export { getPlayback, listProgress, saveProgress } from "./playback";
 export {
   completeResourceUpload,
@@ -44,6 +45,7 @@ export {
 export type {
   CatalogErrorCode,
   CatalogResult,
+  CourseContentView,
   LessonView,
   PlaybackResult,
   ProgressView,

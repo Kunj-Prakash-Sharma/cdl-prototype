@@ -3,6 +3,7 @@
 
 export const DESCRIPTION_MIN = 20;
 export const DESCRIPTION_MAX = 1000;
+export const COURSE_DESCRIPTION_MIN = 20;
 export const COURSE_DESCRIPTION_MAX = 2000;
 
 export const SKILL_MIN_LENGTH = 2;

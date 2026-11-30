@@ -42,6 +42,8 @@ export const renameResourceAction = async (input: unknown) =>
   adminAction("renameResource", () => catalog.renameResource(input));
 export const deleteResourceAction = async (input: unknown) =>
   adminAction("deleteResource", () => catalog.deleteResource(input));
+export const setCourseContentAction = async (input: unknown) =>
+  adminAction("setCourseContent", () => catalog.setCourseContent(input));
 export const moveLessonAction = async (input: unknown) => adminAction("moveLesson", () => catalog.moveLesson(input));
 export const setPublishedAction = async (input: unknown) =>
   adminAction("setPublished", () => catalog.setPublished(input));

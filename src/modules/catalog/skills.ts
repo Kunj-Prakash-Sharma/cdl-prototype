@@ -1,6 +1,15 @@
 // Skill labels on lessons and the suggestions shown while an admin writes a lesson (docs/specs/course-content.md).
 // Pure functions, no server code: the admin dialog runs them in the browser, the services run them again on save.
-import { MAX_SKILLS, MAX_SUGGESTIONS, SKILL_MAX_LENGTH, SKILL_MIN_LENGTH } from "./content-rules";
+import {
+  MAX_COURSE_SKILLS,
+  MAX_OUTCOMES,
+  MAX_SKILLS,
+  MAX_SUGGESTIONS,
+  OUTCOME_MAX_LENGTH,
+  OUTCOME_MIN_LENGTH,
+  SKILL_MAX_LENGTH,
+  SKILL_MIN_LENGTH,
+} from "./content-rules";
 
 export type SkillsResult = { ok: true; skills: string[] } | { ok: false; reason: "empty" | "too_many" | "too_short" | "too_long" };
 
@@ -112,4 +121,41 @@ export function buildVocabulary(used: readonly string[], courseSkills: readonly 
   for (const label of [...used, ...courseSkills]) add({ label });
   for (const entry of STARTER_SKILLS) add(entry);
   return out;
+}
+
+/**
+ * "Skills you'll build": the union of the skills of the given lessons (the caller passes only PUBLISHED, visible
+ * lessons, already in lesson order), de-duplicated case-insensitively, first spelling wins, at most 12.
+ */
+export function courseSkillsFromLessons(lessonSkills: readonly (readonly string[])[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const skills of lessonSkills) {
+    for (const raw of skills) {
+      const skill = cleanSkill(raw);
+      const key = skillKey(skill);
+      if (key === "" || seen.has(key)) continue;
+      seen.add(key);
+      out.push(skill);
+      if (out.length === MAX_COURSE_SKILLS) return out;
+    }
+  }
+  return out;
+}
+
+export type OutcomesResult = { ok: true; outcomes: string[] } | { ok: false; reason: "empty" | "too_many" | "too_short" | "too_long" };
+
+/** Cleans the "What you'll learn" lines: collapses spaces, drops empty lines, then checks 1 to 8 lines of 3 to 120 characters. Never cuts a line. */
+export function normalizeOutcomes(list: readonly string[]): OutcomesResult {
+  const outcomes: string[] = [];
+  for (const raw of list) {
+    const line = cleanSkill(raw);
+    if (line === "") continue;
+    if (line.length < OUTCOME_MIN_LENGTH) return { ok: false, reason: "too_short" };
+    if (line.length > OUTCOME_MAX_LENGTH) return { ok: false, reason: "too_long" };
+    outcomes.push(line);
+  }
+  if (outcomes.length === 0) return { ok: false, reason: "empty" };
+  if (outcomes.length > MAX_OUTCOMES) return { ok: false, reason: "too_many" };
+  return { ok: true, outcomes };
 }

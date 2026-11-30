@@ -81,3 +81,11 @@ export type ResourceDownloadResult =
   { ok: true; url: string; fileName: string } | { ok: false; code: PlaybackFailCode; retryAfterSec?: number };
 
 export type ProgressView = { positionSec: number; completed: boolean };
+
+/** The text of a course page. `skills` is computed (never typed); `customised` is false while the page still shows the courses.ts text. */
+export type CourseContentView = {
+  description: string;
+  outcomes: string[];
+  skills: string[];
+  customised: boolean;
+};

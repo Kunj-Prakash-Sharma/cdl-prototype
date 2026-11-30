@@ -2,7 +2,7 @@
 // multi-step writes that must be atomic (create, move, promote a video) are here as single transactions.
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { lessonProgress, lessonResources, lessons, videos } from "./schema";
+import { courseContent, lessonProgress, lessonResources, lessons, videos } from "./schema";
 import { reorder } from "./rules";
 
 export type LessonRow = typeof lessons.$inferSelect;
@@ -481,4 +481,23 @@ export async function listResourcesForCourse(courseSlug: string, admin: boolean)
     )
     .orderBy(asc(lessons.position), asc(lessons.id), asc(lessonResources.position));
   return rows.map((r) => r.resource);
+}
+
+export type CourseContentRow = typeof courseContent.$inferSelect;
+
+export async function getCourseContentRow(courseSlug: string): Promise<CourseContentRow | undefined> {
+  const [row] = await db.select().from(courseContent).where(eq(courseContent.courseSlug, courseSlug));
+  return row;
+}
+
+/** Creates or replaces the course page text (last save wins). */
+export async function upsertCourseContent(
+  courseSlug: string,
+  text: { description: string; outcomes: string[] },
+  now: Date,
+): Promise<void> {
+  await db
+    .insert(courseContent)
+    .values({ courseSlug, ...text, updatedAt: now })
+    .onConflictDoUpdate({ target: courseContent.courseSlug, set: { ...text, updatedAt: now } });
 }

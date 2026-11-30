@@ -2,7 +2,7 @@
 // the server actions, so the limits are written once.
 import { z } from "zod";
 import { getCourse } from "./courses";
-import { DESCRIPTION_MAX, DESCRIPTION_MIN, RESOURCE_TITLE_MAX } from "./content-rules";
+import { COURSE_DESCRIPTION_MAX, COURSE_DESCRIPTION_MIN, DESCRIPTION_MAX, DESCRIPTION_MIN, RESOURCE_TITLE_MAX } from "./content-rules";
 import { MAX_DURATION_SEC, MAX_TITLE_LENGTH, MAX_VIDEO_BYTES } from "./limits";
 
 export const lessonId = z.uuid();
@@ -54,3 +54,10 @@ export const completeVideoUploadInput = z.object({ videoId, durationSec });
 export const makeVideoLiveInput = z.object({ videoId });
 export const saveProgressInput = z.object({ lessonId, positionSec });
 export const getPlaybackInput = z.object({ lessonId, anonymousId: z.uuid().optional() });
+
+// The service cleans the lines with normalizeOutcomes (1 to 8 lines, 3 to 120 characters each); this only stops absurd input.
+export const setCourseContentInput = z.object({
+  courseSlug,
+  description: z.string().trim().min(COURSE_DESCRIPTION_MIN).max(COURSE_DESCRIPTION_MAX),
+  outcomes: z.array(z.string().max(500)).max(30),
+});
