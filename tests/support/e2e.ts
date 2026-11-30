@@ -94,6 +94,14 @@ export async function awayFromChat(nationalNumber: string, minutes: number): Pro
 }
 
 /**
+ * Pretends the helpline-stop cooldown has run out (every stop is moved back an hour), so "Start again" can be tested
+ * without waiting. The server measures the cooldown from the saved time, so this is the same as really waiting.
+ */
+export async function endStopCooldown(): Promise<void> {
+  await db().query(`update chat_attempts set stopped_at = now() - interval '1 hour' where stopped_at is not null`);
+}
+
+/**
  * Makes an email + password admin the way the team does: by running `npm run admin:create`, against the TEST database.
  * Returns the address (random, so tests never collide) and the password the script printed.
  */

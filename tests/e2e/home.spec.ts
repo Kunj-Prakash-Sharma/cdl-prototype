@@ -26,6 +26,33 @@ test.describe("home", () => {
     await expect(page.getByTestId("home-replies").getByRole("link")).toHaveCount(home.options.length);
   });
 
+  test("a visitor who taps a Home answer lands straight in the chat, with no Start screen", async ({ page }) => {
+    await page.goto("/");
+    const picked = home.options[1]!;
+    await page.getByTestId("home-replies").getByRole("link", { name: picked.label }).click();
+    await expect(page).toHaveURL(/\/discover$/);
+    await expect(page.getByTestId("home-answered")).toContainText(picked.label, { timeout: 30_000 });
+    await expect(page.getByTestId("name-input")).toBeVisible();
+    await expect(page.getByTestId("guest-start")).toHaveCount(0);
+  });
+
+  test("a returning learner sees the saved answer as an answered step with Change, and no warning", async ({
+    page,
+  }) => {
+    await loginToHome(page);
+    const first = home.options[1]!;
+    await page.getByTestId("home-replies").getByRole("link", { name: first.label }).click();
+    await expect(page.getByTestId("home-answered")).toContainText(first.label);
+
+    // Back on Home, a different tap: the quiz is under way, so the saved answer stays, shown the same way.
+    await page.goto("/");
+    await page.getByTestId("home-replies").getByRole("link", { name: home.options[2]!.label }).click();
+    await expect(page).toHaveURL(/\/discover$/);
+    await expect(page.getByTestId("home-answered")).toContainText(first.label);
+    await expect(page.getByTestId("name-input")).toBeVisible();
+    await expect(page.getByTestId("home-notice")).toHaveCount(0);
+  });
+
   test("a learner books a call from Home with no report, and the Home answer is not asked again", async ({ page }) => {
     const phone = await loginToHome(page);
 

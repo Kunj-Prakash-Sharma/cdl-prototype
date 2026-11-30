@@ -96,11 +96,25 @@ async function findLiveAttempt(userId: string): Promise<repo.AttemptRow | undefi
   return undefined;
 }
 
+/**
+ * Seconds left before the learner may start again after a helpline stop (0 when there is no cooldown). Enforced here,
+ * on the server, because a page refresh would otherwise open a fresh quiz straight away. Guests claimed by a verified
+ * learner bring their stop with them (the attempt rows move), so logging in does not reset it.
+ */
+export async function stopCooldownSec(userId: string, now = new Date()): Promise<number> {
+  await claimLinkedGuests(userId);
+  const stoppedAt = await repo.latestStop(userId);
+  if (!stoppedAt) return 0;
+  const leftMs = stoppedAt.getTime() + env.CHAT_STOP_COOLDOWN_MINUTES * 60_000 - now.getTime();
+  return leftMs > 0 ? Math.ceil(leftMs / 1000) : 0;
+}
+
 /** Resumes the learner's open attempt, or starts one. `resumed` says which. */
 export async function startOrResumeAttempt(
   learner: Learner,
-): Promise<ChatResult<{ attemptId: string; resumed: boolean; next: NextStep }>> {
-  await claimLinkedGuests(learner.userId);
+): Promise<ChatResult<{ attemptId: string; resumed: boolean; next: NextStep; home?: HomeAnswered }>> {
+  const waitSec = await stopCooldownSec(learner.userId);
+  if (waitSec > 0) return { ok: false, code: "cooldown", retryAfterSec: waitSec };
   let attempt = await findLiveAttempt(learner.userId);
   let resumed = true;
   if (!attempt) {
@@ -117,12 +131,20 @@ export async function startOrResumeAttempt(
   if (!set) return { ok: false, code: "unknown" };
   if (!resumed) trackChat(attempt.id, "chat_started", {});
   const answers = await repo.listAnswers(attempt.id);
-  return {
-    ok: true,
-    attemptId: attempt.id,
-    resumed,
-    next: computeNextStep(set, answers, { attemptId: attempt.id, hasName: hasName(learner) }),
-  };
+  const next = computeNextStep(set, answers, { attemptId: attempt.id, hasName: hasName(learner) });
+  return { ok: true, attemptId: attempt.id, resumed, next, home: savedHomeAnswer(set, answers, next) };
+}
+
+/**
+ * The home question's saved answer, shown as an answered step with a Change link above a tap question, so a returning
+ * learner sees the same chat as one who just answered it on Home. Not above the scored questions (a long list of
+ * answered steps), and not when the home question is the one being asked.
+ */
+function savedHomeAnswer(set: QuestionSet, answers: Record<string, number>, next: NextStep): HomeAnswered | undefined {
+  if (!set.homeQuestionId || (next.kind !== "name" && next.kind !== "basics")) return undefined;
+  if (next.kind === "basics" && next.id === set.homeQuestionId) return undefined;
+  const value = answers[set.homeQuestionId];
+  return value === undefined ? undefined : (homeAnsweredView(set, value, next.progress) ?? undefined);
 }
 
 /**
@@ -246,7 +268,11 @@ export async function applyHomeAnswer(
   learner: Learner,
   attemptId: string,
   optionId: unknown,
-): Promise<ChatResult<{ next: NextStep; applied: false } | { next: NextStep; applied: true; home: HomeAnswered }>> {
+): Promise<
+  ChatResult<
+    { next: NextStep; applied: false; reason: "has_answers" } | { next: NextStep; applied: true; home: HomeAnswered }
+  >
+> {
   const loaded = await loadOwned(learner, attemptId);
   if (loaded === null || loaded === "unknown_set") return failed(loaded);
   const { attempt, set } = loaded;
@@ -258,7 +284,7 @@ export async function applyHomeAnswer(
   const answers = await repo.listAnswers(attemptId);
   const context = { attemptId, hasName: hasName(learner) };
   if (Object.keys(answers).length > 0)
-    return { ok: true, applied: false, next: computeNextStep(set, answers, context) };
+    return { ok: true, applied: false, reason: "has_answers", next: computeNextStep(set, answers, context) };
 
   const now = new Date();
   await repo.saveAnswer({ attemptId, questionId: home.questionId, variantId: null, value: home.value }, now);
@@ -348,11 +374,11 @@ export async function submitName(
     if (checked.reason === "blocked") {
       // The learner must reach the stop screen even if closing the attempt fails: log (never the name) and answer.
       try {
-        await repo.setAttemptStatus(attemptId, "in_progress", "abandoned");
+        await repo.stopAttempt(attemptId, new Date());
       } catch (err) {
         logger.error("could not end the attempt after a blocked name", { error: err });
       }
-      return { ok: false, code: "name_blocked" };
+      return { ok: false, code: "name_blocked", retryAfterSec: env.CHAT_STOP_COOLDOWN_MINUTES * 60 };
     }
     // An abuse word (or anything else that is not a name) only asks again: no helpline, the attempt stays open.
     return { ok: false, code: "name_format" };

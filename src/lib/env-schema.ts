@@ -31,6 +31,9 @@ const schema = z
     // Chat: inactivity before a session counts as lost (decision D58)
     CHAT_INACTIVITY_MINUTES: z.coerce.number().int().positive().default(30),
 
+    // Chat: minutes before "Start again" is offered after a self-harm phrase ended the quiz (helpline stop)
+    CHAT_STOP_COOLDOWN_MINUTES: z.coerce.number().int().positive().default(30),
+
     // Chat: days without an answer before an unfinished attempt can no longer be continued (decision D75)
     CHAT_RESUME_DAYS: z.coerce.number().int().positive().default(30),
 

@@ -60,7 +60,12 @@ const homeAnswerSchema = attemptSchema.extend({ optionId: z.string().min(1).max(
 export async function applyHomeAnswer(input: unknown) {
   const parsed = homeAnswerSchema.safeParse(input);
   if (!parsed.success) return invalid;
-  return guarded(async () => chat.applyHomeAnswer(await currentLearner(), parsed.data.attemptId, parsed.data.optionId));
+  return guarded(async () => {
+    const learner = await currentLearner();
+    const limit = answerLimiter.hit(learner.userId, performance.now());
+    if (!limit.ok) return { ok: false, code: "rate_limited", retryAfterSec: limit.retryAfterSec } as const;
+    return chat.applyHomeAnswer(learner, parsed.data.attemptId, parsed.data.optionId);
+  });
 }
 
 export async function submitAnswer(input: unknown) {

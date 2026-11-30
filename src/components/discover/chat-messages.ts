@@ -13,6 +13,8 @@ export function chatMessage(code: ChatErrorCode, retryAfterSec?: number): string
   switch (code) {
     case "name_format":
       return "Please enter just your first name, using letters only.";
+    case "cooldown":
+      return `Please take a little time before starting again. You can try in ${waitText(retryAfterSec)}.`;
     case "rate_limited":
       return `You are going a little fast. Please wait ${waitText(retryAfterSec)} and try again.`;
     case "invalid_input":

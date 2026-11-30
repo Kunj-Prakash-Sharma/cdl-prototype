@@ -17,14 +17,9 @@ test.describe("guest quiz", () => {
   test("a guest finishes the quiz, meets the phone gate with a sample, verifies, and then sees the real report", async ({
     page,
   }) => {
-    // 1. No login: the Start screen, then the chat at its first question.
+    // 1. No login and no Start screen: the chat opens by itself at its first question.
     await page.goto("/discover");
-    await page.waitForFunction(() => "turnstile" in window);
-    await expect(page.getByTestId("guest-start")).toBeVisible();
-    await expect(async () => {
-      await page.getByRole("button", { name: "Start" }).click();
-      await expect(page.getByTestId("choice-0")).toBeVisible({ timeout: 8000 });
-    }).toPass({ timeout: 40_000 });
+    await expect(page.getByTestId("choice-0")).toBeVisible({ timeout: 40_000 });
     await answerStatus(page); // status first, then the name (D87)
 
     // 2. Finish the quiz as a guest (the name is typed here, before any account exists).

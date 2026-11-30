@@ -127,10 +127,13 @@ test.describe("login", () => {
 
 test.describe("guards", () => {
   // /discover is open to guests (D78): there is nothing to protect there, so it is not in the list below.
-  test("a visitor with no session can open /discover and sees the Start screen, not a login page", async ({ page }) => {
+  test("a visitor with no session can open /discover and is taken into the chat, not a login page or a Start screen", async ({
+    page,
+  }) => {
     await page.goto("/discover");
     await expect(page).toHaveURL(/\/discover$/);
-    await expect(page.getByTestId("guest-start")).toBeVisible();
+    await expect(page.getByTestId("choice-0")).toBeVisible({ timeout: 40_000 });
+    await expect(page.getByRole("button", { name: "Start" })).toHaveCount(0);
   });
 
   // The proxy only checks that a session cookie EXISTS. A forged one must still never reveal a protected page.

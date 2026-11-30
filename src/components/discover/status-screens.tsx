@@ -2,11 +2,15 @@
 
 import { motion } from "motion/react";
 import { Check } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { brand } from "@/config/brand";
+import { helpline } from "@/config/helpline";
+import { retake } from "@/modules/chat/actions";
+import { chatMessage } from "./chat-messages";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { GuideAvatar } from "./chat-bubbles";
 import type { ResultView } from "@/modules/chat/types";
-import { HelplineLink } from "./helpline-link";
 
 /** Shown while the answers are scored (the prototype's pulsing avatar). */
 export function FinishingScreen({
@@ -128,40 +132,103 @@ export function ResumeScreen({
   );
 }
 
-/** The name was a self-harm phrase (decision D70): the quiz stops, the helpline is shown, nothing was saved. */
+/** Seconds left until `waitSec` from now has passed, ticking once a second (0 when done). */
+function useCountdown(waitSec: number): number {
+  const [left, setLeft] = useState(waitSec);
+  useEffect(() => {
+    if (left <= 0) return;
+    const timer = setTimeout(() => setLeft((value) => Math.max(0, value - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [left]);
+  return left;
+}
+
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+
+/**
+ * The name was a self-harm phrase (decision D70): the quiz is over, a popup shows the helpline, nothing was saved.
+ * "Start again" appears only after the cooldown the server sent (`waitSec`); the server enforces it as well, so a
+ * refresh cannot skip it. Wording, number and link come from src/config/helpline.ts.
+ */
 export function StopScreen({
+  waitSec,
   pending,
   error,
   onRestart,
 }: {
+  waitSec: number;
   pending: boolean;
   error: string | null;
   onRestart: () => void;
 }) {
+  const left = useCountdown(waitSec);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+
   return (
-    <div className="space-y-6 text-center" data-testid="stop-screen">
-      <div className="rounded-[28px] border border-line bg-white p-8 shadow-glow sm:p-12">
-        <h1 className="font-display text-2xl font-normal tracking-[-0.5px] text-ink sm:text-[28px]">
-          Let&apos;s pause here
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-ink/60 p-4 backdrop-blur-sm"
+      data-testid="stop-screen"
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="stop-title"
+        aria-describedby="stop-body"
+        className="w-full max-w-lg rounded-[28px] border border-line bg-white p-8 text-center shadow-glow sm:p-10"
+      >
+        <h1
+          id="stop-title"
+          ref={heading}
+          tabIndex={-1}
+          className="font-display text-2xl font-normal tracking-[-0.5px] text-ink outline-none sm:text-[28px]"
+        >
+          {helpline.popupTitle}
         </h1>
-        <p className="mx-auto mt-2 max-w-md text-body">
-          If you are going through a hard time, please talk to someone you trust or to a helpline. You do not have to
-          handle it alone.
+        <p id="stop-body" className="mx-auto mt-2 max-w-md text-body">
+          {helpline.popupBody}
         </p>
-        <HelplineLink large className="mt-6" />
+        <div className="mt-6 flex flex-col items-stretch justify-center gap-3 sm:flex-row">
+          <ButtonLink href={`tel:${helpline.phone}`} data-testid="stop-call">
+            Call {helpline.phoneDisplay}
+          </ButtonLink>
+          <ButtonLink href={helpline.url} variant="secondary" target="_blank" rel="noopener noreferrer">
+            Visit {helpline.name}
+          </ButtonLink>
+        </div>
         {error && (
           <p role="alert" className="mt-4 text-sm font-medium text-danger">
             {error}
           </p>
         )}
-        <div className="mt-8 flex justify-center">
-          <Button variant="secondary" onClick={onRestart} disabled={pending} data-testid="restart-button">
-            Start again
-          </Button>
+        <div className="mt-8 flex flex-col items-center gap-2">
+          {left > 0 ? (
+            <p className="text-sm text-muted" data-testid="stop-wait" aria-live="polite">
+              Take a moment. You can start again in {clock(left)}.
+            </p>
+          ) : (
+            <Button variant="secondary" onClick={onRestart} disabled={pending} data-testid="restart-button">
+              Start again
+            </Button>
+          )}
         </div>
       </div>
     </div>
   );
+}
+
+/** What `/discover` shows while a stop cooldown is running (the learner came back or refreshed): the same popup. */
+export function StopCooldown({ waitSec }: { waitSec: number }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const start = () =>
+    startTransition(async () => {
+      const res = await retake();
+      if (!res.ok) return setError(chatMessage(res.code, "retryAfterSec" in res ? res.retryAfterSec : undefined));
+      router.refresh();
+    });
+  return <StopScreen waitSec={waitSec} pending={pending} error={error} onRestart={start} />;
 }
 
 /** Everything in a result except its bookkeeping fields, so this file never names the parts of the quiz. */

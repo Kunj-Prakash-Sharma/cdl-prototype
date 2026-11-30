@@ -142,7 +142,11 @@ describe("the quiz through the actions", () => {
   it("ends the attempt on a blocked name and saves nothing", async () => {
     const userId = await loginAs("");
     const { attemptId } = await started();
-    expect(await actions.submitName({ attemptId, name: "kill myself" })).toEqual({ ok: false, code: "name_blocked" });
+    expect(await actions.submitName({ attemptId, name: "kill myself" })).toEqual({
+      ok: false,
+      code: "name_blocked",
+      retryAfterSec: 1800,
+    });
     const [attempt] = await db.select().from(chatAttempts).where(eq(chatAttempts.id, attemptId));
     expect(attempt!.status).toBe("abandoned");
     const rows = await db.execute<{ name: string }>(sql`select name from auth_user where id = ${userId}`);
