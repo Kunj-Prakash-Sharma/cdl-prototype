@@ -6,6 +6,7 @@ import { Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { completeVideoUploadAction, startVideoUploadAction } from "@/modules/catalog/actions";
 import type { CatalogErrorCode } from "@/modules/catalog/types";
+import { putWithProgress } from "./upload-client";
 
 // Browser upload of one MP4 (docs/specs/video.md, D95): ask the server for a one-hour upload link, PUT the file straight
 // to storage (XHR, because fetch cannot report upload progress), then tell the server it is done so it can check the
@@ -36,20 +37,6 @@ function readDuration(file: File): Promise<number | null> {
       done(Number.isFinite(probe.duration) ? Math.max(1, Math.round(probe.duration)) : null);
     probe.onerror = () => done(null);
     probe.src = url;
-  });
-}
-
-function putWithProgress(url: string, file: File, onProgress: (fraction: number) => void, signal: AbortSignal) {
-  return new Promise<boolean>((resolve) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("PUT", url);
-    xhr.setRequestHeader("Content-Type", "video/mp4");
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    xhr.onload = () => resolve(xhr.status >= 200 && xhr.status < 300);
-    xhr.onerror = () => resolve(false);
-    xhr.onabort = () => resolve(false);
-    signal.addEventListener("abort", () => xhr.abort(), { once: true });
-    xhr.send(file);
   });
 }
 
@@ -92,6 +79,7 @@ export function VideoUploader({ lessonId, hasVideo }: { lessonId: string; hasVid
       sent = await putWithProgress(
         start.uploadUrl,
         file,
+        "video/mp4",
         (fraction) => setPhase({ kind: "working", step: "uploading", fraction, attempt }),
         controller.signal,
       );
