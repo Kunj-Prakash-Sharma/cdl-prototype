@@ -3,16 +3,19 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
-  S3Client,
+  type S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl as signCloudFrontUrl } from "@aws-sdk/cloudfront-signer";
 import { getSignedUrl as presign } from "@aws-sdk/s3-request-presigner";
+import { createS3Client, isS3NotFound } from "../aws";
 import { isFastStart } from "./mp4";
 import type { VideoProvider } from "./types";
 
 const UPLOAD_URL_TTL_SEC = 3600; // spec: the upload link lives 1 hour
 const FIRST_READ_BYTES = 64 * 1024; // enough for the moov/mdat order of almost every file
 const MAX_READ_BYTES = 1024 * 1024; // spec: look at up to 1 MB, then treat "unknown" as not fast-start
+
+export { createS3Client };
 
 export interface CdnConfig {
   /** CloudFront address, e.g. https://dxxxx.cloudfront.net (no trailing slash needed). */
@@ -29,33 +32,11 @@ export interface S3VideoConfig {
   cdn?: CdnConfig;
 }
 
-/**
- * The S3 client with checksum add-ons turned off unless S3 requires them. The SDK's default adds CRC32 checksum
- * parameters to presigned PUT URLs; a browser upload does not send them, so the upload would fail. No credentials here:
- * the SDK finds them itself (.env locally, the task role on ECS).
- */
-export function createS3Client(region: string): S3Client {
-  return new S3Client({
-    region,
-    requestChecksumCalculation: "WHEN_REQUIRED",
-    responseChecksumValidation: "WHEN_REQUIRED",
-  });
-}
-
 /** A PEM in one env line loses its line breaks: accept "\n"-escaped text or the whole PEM in base64. */
 export function normalizePrivateKey(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed.includes("BEGIN")) return trimmed.replace(/\\n/g, "\n").trim();
   return Buffer.from(trimmed, "base64").toString("utf8").trim();
-}
-
-function isNotFound(err: unknown): boolean {
-  const status = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
-  return (
-    status === 404 ||
-    (err as { name?: string })?.name === "NotFound" ||
-    (err as { name?: string })?.name === "NoSuchKey"
-  );
 }
 
 async function readRange(client: S3Client, bucket: string, key: string, lastByte: number): Promise<Uint8Array> {
@@ -86,7 +67,7 @@ export function createS3Video({ client, bucket, cdn }: S3VideoConfig): VideoProv
         const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: providerRef }));
         sizeBytes = head.ContentLength ?? 0;
       } catch (err) {
-        if (isNotFound(err)) return { ok: false, reason: "not_found" };
+        if (isS3NotFound(err)) return { ok: false, reason: "not_found" };
         throw err;
       }
       if (sizeBytes === 0) return { ok: false, reason: "empty" };
