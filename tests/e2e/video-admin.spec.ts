@@ -44,32 +44,80 @@ test.describe("video: catalog and admin lessons", () => {
     const stamp = `E2E ${Date.now()}`;
     const cards = page.getByTestId("admin-lesson");
     const before = await cards.count();
-    const addLesson = async (title: string) => {
-      await page.locator("#new-lesson-title").fill(title);
-      await page.locator("#new-lesson-description").fill("A description that is long enough to be saved.");
-      await page.locator("#new-lesson-skills").fill("Testing, End to end");
-      await page.getByRole("button", { name: "Add lesson" }).click();
-    };
-    await addLesson(`${stamp} one`);
-    await expect(cards).toHaveCount(before + 1); // wait for the add to finish: the form clears itself when it does
-    await addLesson(`${stamp} two`);
+    const addButton = page.getByRole("button", { name: "Add lesson", exact: true });
+    const addDialog = page.getByRole("dialog", { name: "Add lesson" });
+    const submitAdd = addDialog.getByRole("button", { name: "Add lesson", exact: true });
+
+    // An empty Save shows errors next to the fields and moves focus to the first one.
+    await addButton.click();
+    await expect(addDialog).toBeVisible();
+    await submitAdd.click();
+    await expect(addDialog.getByText("Enter a title.")).toBeVisible();
+    await expect(addDialog.getByText(/Write at least 20 characters/)).toBeVisible();
+    await expect(addDialog.getByText("Add at least one skill.")).toBeVisible();
+    await expect(addDialog.getByLabel("Title")).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    const box = await addDialog.boundingBox();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+
+    // Suggested skills start ticked. Unticking one is remembered while the text keeps changing; own skills can be added.
+    await addDialog.getByLabel("Title").fill(`${stamp} one`);
+    await addDialog.getByLabel("Description").fill("Practice answering interview questions with confident posture.");
+    const interview = addDialog.getByRole("button", { name: "Interview skills", exact: true });
+    const bodyLanguage = addDialog.getByRole("button", { name: "Body language", exact: true });
+    await expect(interview).toHaveAttribute("aria-pressed", "true");
+    await expect(bodyLanguage).toHaveAttribute("aria-pressed", "true");
+    await interview.click();
+    await expect(interview).toHaveAttribute("aria-pressed", "false");
+    await addDialog.getByLabel("Description").fill("Practice answering interview questions with confident posture and a calm voice.");
+    await expect(interview).toHaveAttribute("aria-pressed", "false"); // still off: the admin said no
+    await expect(bodyLanguage).toHaveAttribute("aria-pressed", "true");
+    await addDialog.getByLabel("Add a skill").fill("Poise");
+    await addDialog.getByLabel("Add a skill").press("Enter");
+    await expect(addDialog.getByRole("list", { name: "Chosen skills" })).toContainText("Poise");
+    await expect(addDialog).toBeVisible(); // Enter added a chip, it did not save the lesson
+    await submitAdd.click();
+    await expect(addDialog).toBeHidden();
+    await expect(addButton).toBeFocused();
+    await expect(cards).toHaveCount(before + 1);
+
+    // A second lesson with no suggestions: skills typed with Enter and a comma.
+    await addButton.click();
+    await addDialog.getByLabel("Title").fill(`${stamp} two`);
+    await addDialog.getByLabel("Description").fill("A description that is long enough to be saved.");
+    await addDialog.getByLabel("Add a skill").fill("Testing");
+    await addDialog.getByLabel("Add a skill").press("Enter");
+    await addDialog.getByLabel("Add a skill").fill("End to end,");
+    await submitAdd.click();
+    await expect(addDialog).toBeHidden();
     await expect(cards).toHaveCount(before + 2);
-    // The two new lessons are the last two cards. Address them by position: a card's text changes while it is renamed.
+
+    // The two new lessons are the last two cards. Address them by position: a card's text changes while it is edited.
     const first = cards.nth(before);
     const second = cards.nth(before + 1);
     await expect(first.getByTestId("admin-lesson-title")).toHaveText(`${stamp} one`);
     await expect(first.getByTestId("admin-lesson-published")).toHaveText("Draft");
     await expect(first.getByTestId("admin-lesson-video")).toHaveText("No video");
+    await expect(first.getByRole("list", { name: "Skills" })).toContainText("Body language");
+    await expect(first.getByRole("list", { name: "Skills" })).toContainText("Poise");
+    await expect(first.getByRole("list", { name: "Skills" })).not.toContainText("Interview skills");
+    await expect(first.getByTestId("admin-lesson-needs-content")).toHaveCount(0);
+    await expect(second.getByRole("list", { name: "Skills" })).toContainText("End to end");
 
     // Publishing needs a ready video.
     await first.getByTestId("admin-lesson-publish").click();
     await expect(first.getByTestId("admin-lesson-error")).toContainText("Upload a video first");
 
-    // Rename.
-    await first.getByRole("button", { name: /^Rename/ }).click();
-    await first.getByLabel("Lesson title").fill(`${stamp} renamed`);
-    await first.getByRole("button", { name: "Save title" }).click();
+    // Edit changes the title; the saved skills are ticked and nothing new is added on its own.
+    await first.getByRole("button", { name: /^Edit/ }).click();
+    const editDialog = page.getByRole("dialog", { name: "Edit lesson" });
+    await expect(editDialog.getByRole("list", { name: "Chosen skills" })).toContainText("Poise");
+    await editDialog.getByLabel("Title").fill(`${stamp} renamed`);
+    await editDialog.getByRole("button", { name: "Save changes" }).click();
+    await expect(editDialog).toBeHidden();
     await expect(first.getByTestId("admin-lesson-title")).toHaveText(`${stamp} renamed`);
+    await expect(first.getByRole("list", { name: "Skills" })).not.toContainText("Interview skills");
 
     // Move the second one up: it takes the first one's place.
     await second.getByRole("button", { name: /^Move .* up$/ }).click();
