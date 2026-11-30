@@ -1,0 +1,288 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Lock, RotateCw, VideoOff } from "lucide-react";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { getPlaybackAction, saveProgressAction } from "@/modules/catalog/actions";
+import type { LessonView, PlaybackFailCode } from "@/modules/catalog/types";
+
+/** A plain HTML5 video (native controls: seek, speed, volume, fullscreen) inside the V5 navy stage. Real files only. */
+
+const SAVE_EVERY_MS = 15_000; // position saves while playing (the server allows 10 a minute)
+const SAVE_MIN_GAP_MS = 3_000; // pause / end / tab-hidden saves still keep this gap
+const REFRESH_BEFORE_EXPIRY_MS = 60_000; // ask for a new link a minute before the old one dies
+const COMPLETE_FRACTION = 0.9; // same threshold the server uses to mark a lesson complete
+const WATERMARK_MOVE_MS = 25_000;
+const WATERMARK_SPOTS = ["top-3 left-3", "top-3 right-3", "bottom-14 right-3", "bottom-14 left-3"];
+
+type Playback = { url: string; expiresAt: string; resumeSec: number; watermarkId: string | null };
+type State =
+  | { kind: "loading" }
+  | { kind: "ready"; playback: Playback }
+  | { kind: "error"; code: PlaybackFailCode; retryAfterSec?: number };
+
+/** A random id the browser keeps, so anonymous preview plays can be counted (no personal data). */
+function anonymousId(): string | undefined {
+  try {
+    const key = "preview-anon-id";
+    let id = window.localStorage.getItem(key);
+    if (!id) {
+      id = crypto.randomUUID();
+      window.localStorage.setItem(key, id);
+    }
+    return id;
+  } catch {
+    return undefined; // storage blocked: the play still works, it is just not counted
+  }
+}
+
+type Props = {
+  lesson: LessonView;
+  label: string;
+  loggedIn: boolean;
+  owned: boolean;
+  loginHref: string;
+  onCompleted: (lessonId: string) => void;
+  onNext: (() => void) | null;
+  onWatchPreview: () => void;
+};
+
+const stage =
+  "relative isolate aspect-video min-h-64 w-full overflow-hidden rounded-[22px] bg-brand-950 text-white shadow-glow sm:rounded-[28px]";
+
+export function RealPlayer({ lesson, label, loggedIn, owned, loginHref, onCompleted, onNext, onWatchPreview }: Props) {
+  const locked = !owned && !lesson.isPreview;
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const [ended, setEnded] = useState(false);
+  const [spot, setSpot] = useState(0);
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const alive = useRef(false);
+  const requested = useRef(false);
+  const pendingSeek = useRef(0);
+  const resumePlaying = useRef(false);
+  const retriedOnError = useRef(false);
+  const lastSaved = useRef(0);
+  const completedSent = useRef(false);
+
+  const fetchPlayback = useCallback(async () => {
+    return getPlaybackAction({ lessonId: lesson.id, anonymousId: loggedIn ? undefined : anonymousId() });
+  }, [lesson.id, loggedIn]);
+
+  // First link, once per lesson (the parent keys this component by lesson id; the ref stops React's dev double-run).
+  useEffect(() => {
+    alive.current = true;
+    if (!locked && !requested.current) {
+      requested.current = true;
+      void fetchPlayback().then((res) => {
+        if (!alive.current) return;
+        if (res.ok) {
+          pendingSeek.current = res.resumeSec;
+          setState({ kind: "ready", playback: res });
+        } else setState({ kind: "error", code: res.code, retryAfterSec: res.retryAfterSec });
+      });
+    }
+    return () => {
+      alive.current = false;
+    };
+  }, [locked, fetchPlayback]);
+
+  /** A new link for the same lesson: keep the place and whether it was playing, swap the source. */
+  const refresh = useCallback(async () => {
+    const video = videoRef.current;
+    const res = await fetchPlayback();
+    if (!alive.current || !res.ok) return;
+    pendingSeek.current = video?.currentTime ?? res.resumeSec;
+    resumePlaying.current = video ? !video.paused && !video.ended : false;
+    setState({ kind: "ready", playback: res });
+  }, [fetchPlayback]);
+
+  // Refresh a minute before the link expires.
+  const expiresAt = state.kind === "ready" ? state.playback.expiresAt : null;
+  useEffect(() => {
+    if (!expiresAt) return;
+    const wait = Math.max(5_000, Date.parse(expiresAt) - Date.now() - REFRESH_BEFORE_EXPIRY_MS);
+    const id = setTimeout(() => void refresh(), wait);
+    return () => clearTimeout(id);
+  }, [expiresAt, refresh]);
+
+  const save = useCallback(
+    (force: boolean) => {
+      const video = videoRef.current;
+      if (!loggedIn || !video || !Number.isFinite(video.duration) || video.duration <= 0) return;
+      const now = Date.now();
+      if (now - lastSaved.current < (force ? SAVE_MIN_GAP_MS : SAVE_EVERY_MS)) return;
+      lastSaved.current = now;
+      void saveProgressAction({ lessonId: lesson.id, positionSec: Math.floor(video.currentTime) });
+      if (!completedSent.current && video.currentTime / video.duration >= COMPLETE_FRACTION) {
+        completedSent.current = true;
+        onCompleted(lesson.id);
+      }
+    },
+    [loggedIn, lesson.id, onCompleted],
+  );
+
+  // Save when the tab is hidden (the learner may not come back).
+  useEffect(() => {
+    const onHide = () => document.visibilityState === "hidden" && save(true);
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, [save]);
+
+  const watermarkId = state.kind === "ready" ? state.playback.watermarkId : null;
+  useEffect(() => {
+    if (!watermarkId) return;
+    const id = setInterval(() => setSpot((s) => (s + 1) % WATERMARK_SPOTS.length), WATERMARK_MOVE_MS);
+    return () => clearInterval(id);
+  }, [watermarkId]);
+
+  const retry = () => {
+    setState({ kind: "loading" });
+    void fetchPlayback().then((res) => {
+      if (!alive.current) return;
+      if (res.ok) {
+        pendingSeek.current = res.resumeSec;
+        setState({ kind: "ready", playback: res });
+      } else setState({ kind: "error", code: res.code, retryAfterSec: res.retryAfterSec });
+    });
+  };
+
+  if (locked || (state.kind === "error" && state.code === "not_entitled")) {
+    return (
+      <div className={stage} data-testid="player-locked">
+        <Overlay icon={<Lock className="size-6" aria-hidden />} title={lesson.title} label={label}>
+          <p className="max-w-md text-sm text-white/75">This lesson is part of the full course.</p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <Button variant="sun" disabled>
+              Payments coming soon
+            </Button>
+            <Button variant="light" onClick={onWatchPreview}>
+              Watch a free preview
+            </Button>
+          </div>
+        </Overlay>
+      </div>
+    );
+  }
+
+  if (state.kind === "error") {
+    const code = state.code;
+    return (
+      <div className={stage} data-testid="player-error" data-code={code}>
+        {code === "login_required" ? (
+          <Overlay icon={<Lock className="size-6" aria-hidden />} title="Log in to watch this lesson" label={label}>
+            <ButtonLink href={loginHref} variant="sun">
+              Log in
+            </ButtonLink>
+          </Overlay>
+        ) : code === "rate_limited" ? (
+          <Overlay icon={<RotateCw className="size-6" aria-hidden />} title="Too many plays just now" label={label}>
+            <p className="text-sm text-white/75">
+              Try again in about {Math.max(1, Math.ceil((state.retryAfterSec ?? 60) / 60))} min.
+            </p>
+            <Button variant="light" onClick={retry}>
+              Try again
+            </Button>
+          </Overlay>
+        ) : (
+          <Overlay
+            icon={<VideoOff className="size-6" aria-hidden />}
+            title="This video is unavailable right now"
+            label={label}
+          >
+            <Button variant="light" onClick={retry}>
+              Try again
+            </Button>
+          </Overlay>
+        )}
+      </div>
+    );
+  }
+
+  if (state.kind === "loading") {
+    return (
+      <div className={stage} data-testid="player-loading" aria-busy="true">
+        <div className="absolute inset-0 animate-pulse bg-brand-900/40 motion-reduce:animate-none" />
+        <p className="absolute bottom-4 left-5 text-sm text-white/70">{label}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className={stage} data-testid="real-player">
+      <video
+        ref={videoRef}
+        src={state.playback.url}
+        className="absolute inset-0 size-full bg-black object-contain"
+        controls
+        controlsList="nodownload"
+        playsInline
+        preload="metadata"
+        aria-label={lesson.title}
+        onContextMenu={(e) => e.preventDefault()}
+        onLoadedMetadata={(e) => {
+          retriedOnError.current = false;
+          const v = e.currentTarget;
+          if (pendingSeek.current > 0 && pendingSeek.current < v.duration) v.currentTime = pendingSeek.current;
+          pendingSeek.current = 0;
+          if (resumePlaying.current) {
+            resumePlaying.current = false;
+            void v.play().catch(() => {});
+          }
+        }}
+        onPlay={() => setEnded(false)}
+        onTimeUpdate={() => save(false)}
+        onPause={() => save(true)}
+        onEnded={() => {
+          setEnded(true);
+          save(true);
+        }}
+        onError={() => {
+          // An expired or broken link: get one new link and carry on from the same place (once, so no loop).
+          if (retriedOnError.current) return setState({ kind: "error", code: "unavailable" });
+          retriedOnError.current = true;
+          void refresh();
+        }}
+      />
+      {watermarkId && (
+        <span
+          aria-hidden
+          data-testid="watermark"
+          className={`pointer-events-none absolute z-10 font-mono text-xs tracking-wider text-white/30 select-none ${WATERMARK_SPOTS[spot]}`}
+        >
+          {watermarkId}
+        </span>
+      )}
+      {ended && onNext && (
+        <div className="absolute inset-x-0 top-3 z-10 flex justify-center">
+          <Button size="sm" variant="sun" onClick={onNext}>
+            Next lesson →
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Overlay({
+  icon,
+  title,
+  label,
+  children,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
+      <span aria-hidden className="grid size-14 place-items-center rounded-full bg-white/10">
+        {icon}
+      </span>
+      <p className="text-xs font-bold tracking-[1.4px] text-sun-300 uppercase">{label}</p>
+      <h2 className="font-display text-xl font-normal sm:text-2xl">{title}</h2>
+      {children}
+    </div>
+  );
+}
