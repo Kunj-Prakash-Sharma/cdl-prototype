@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Play } from "lucide-react";
 import { ProgressBar } from "@/components/ui/misc";
-import { getCourse, lessonCount, type CourseCategory } from "@/modules/catalog/courses";
+import { getCourse, isRealCourse, lessonCount, type CourseCategory } from "@/modules/catalog/courses";
 import { cn, formatPrice } from "@/lib/format";
 import { useAppState } from "@/lib/store";
 
@@ -23,7 +23,9 @@ export function CourseCard({ slug, reason, className }: { slug: string; reason?:
   const { purchases, progress } = useAppState();
   const course = getCourse(slug);
   if (!course) return null;
-  const owned = purchases.includes(slug);
+  // A real course never reads the browser-only demo store: its access and progress come from the server, on its page.
+  const real = isRealCourse(course);
+  const owned = !real && purchases.includes(slug);
   const total = lessonCount(course);
   const done = progress[slug]?.length ?? 0;
   const Icon = course.icon;
@@ -32,7 +34,8 @@ export function CourseCard({ slug, reason, className }: { slug: string; reason?:
     <Link
       href={`/learn/${slug}`}
       className={cn(
-        "group flex flex-col overflow-hidden rounded-[20px] border border-line bg-paper text-ink transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lift focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-brand-600",
+        "group flex flex-col overflow-hidden rounded-[20px] border bg-paper text-ink transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lift focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-brand-600",
+        real ? "border-line" : "border-dashed border-line-strong",
         className,
       )}
     >
@@ -40,11 +43,18 @@ export function CourseCard({ slug, reason, className }: { slug: string; reason?:
         className={cn(
           "relative isolate flex h-37.5 flex-col justify-between overflow-hidden p-3.5 sm:h-42",
           bandTone[course.category],
+          // Sample courses: the band is faded and grey so the real ones stand out. Text stays full strength (contrast).
+          !real && "opacity-60 grayscale",
         )}
       >
         <Icon className="absolute -right-3 -bottom-4 -z-10 size-36 text-brand-600/15" strokeWidth={1.2} aria-hidden />
         <span className="text-xs font-bold text-ink">
           <span className="rounded-md bg-white/90 px-2 py-1">{course.category}</span>
+          {!real && (
+            <span className="ml-1.5 rounded-md bg-ink/80 px-2 py-1 text-white" data-testid="sample-badge">
+              Sample
+            </span>
+          )}
         </span>
         <span aria-hidden className="grid size-14 place-items-center self-center rounded-full bg-white shadow-soft">
           <Play className="size-5.5 fill-brand-600 text-brand-600" />
@@ -86,7 +96,7 @@ export function CourseCard({ slug, reason, className }: { slug: string; reason?:
                 <span className="font-display text-[22px] font-medium text-ink">{formatPrice(course.price)}</span>
               </span>
               <span className="inline-flex min-h-11 items-center rounded-full border-[1.5px] border-brand-600 bg-brand-600 px-4 text-sm font-bold text-white transition-colors group-hover:border-brand-800 group-hover:bg-brand-800">
-                Buy now
+                {real ? "View course" : "Buy now"}
               </span>
             </div>
           )}

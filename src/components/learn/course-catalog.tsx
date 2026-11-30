@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ArrowRight, Lock, Search, Target, Users } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
 import { GuideAvatar } from "@/components/ui/misc";
-import { CATEGORIES, COURSES, type CourseCategory } from "@/modules/catalog/courses";
+import { CATEGORIES, COURSES, isRealCourse, type CourseCategory } from "@/modules/catalog/courses";
 import { cn } from "@/lib/format";
 import { CourseCard } from "./course-card";
 
@@ -18,7 +18,7 @@ export function CourseCatalog() {
       (c) =>
         (category === "All" || c.category === category) &&
         (!q || [c.title, c.tagline, c.category, ...c.skills].some((s) => s.toLowerCase().includes(q))),
-    );
+    ).sort((a, b) => Number(isRealCourse(b)) - Number(isRealCourse(a))); // real courses first; the sort is stable
   }, [category, query]);
 
   return (
