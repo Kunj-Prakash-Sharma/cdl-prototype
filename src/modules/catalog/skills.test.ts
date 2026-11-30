@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import { buildVocabulary, normalizeSkills, STARTER_SKILLS, suggestSkills, type VocabularyEntry } from "./skills";
+
+describe("normalizeSkills", () => {
+  it("trims, drops empty entries and collapses inner spaces", () => {
+    expect(normalizeSkills(["  Public   speaking ", "", "   ", "Teamwork"])).toEqual({
+      ok: true,
+      skills: ["Public speaking", "Teamwork"],
+    });
+  });
+
+  it("merges case-insensitive duplicates and keeps the first spelling", () => {
+    expect(normalizeSkills(["Resume Writing", "resume  writing", "RESUME WRITING", "Interviews"])).toEqual({
+      ok: true,
+      skills: ["Resume Writing", "Interviews"],
+    });
+  });
+
+  it("refuses an empty list, a label that is too short and one that is too long (never cuts)", () => {
+    expect(normalizeSkills([])).toEqual({ ok: false, reason: "empty" });
+    expect(normalizeSkills(["  ", ""])).toEqual({ ok: false, reason: "empty" });
+    expect(normalizeSkills(["A"])).toEqual({ ok: false, reason: "too_short" });
+    expect(normalizeSkills(["x".repeat(41)])).toEqual({ ok: false, reason: "too_long" });
+    expect(normalizeSkills(["x".repeat(40)])).toMatchObject({ ok: true });
+  });
+
+  it("allows 8 skills and refuses 9 (duplicates do not count)", () => {
+    const eight = Array.from({ length: 8 }, (_, i) => `Skill ${i}`);
+    expect(normalizeSkills(eight)).toMatchObject({ ok: true });
+    expect(normalizeSkills([...eight, "skill 0"])).toMatchObject({ ok: true });
+    expect(normalizeSkills([...eight, "Skill 8"])).toEqual({ ok: false, reason: "too_many" });
+  });
+});
+
+describe("suggestSkills", () => {
+  const vocabulary = buildVocabulary([], []);
+
+  it("suggests from the title, handling plurals", () => {
+    const out = suggestSkills({ title: "Chapter -2 Types of Interviews", description: "", vocabulary });
+    expect(out[0]).toBe("Interview skills");
+  });
+
+  it("suggests from the description and a keyword list", () => {
+    const out = suggestSkills({ title: "Chapter 1", description: "How to lay out your CV for recruiters.", vocabulary });
+    expect(out).toContain("Resume writing");
+  });
+
+  it("needs every word of a label when the entry has no keywords", () => {
+    const vocab: VocabularyEntry[] = [{ label: "Resume writing" }];
+    expect(suggestSkills({ title: "Resume basics", description: "", vocabulary: vocab })).toEqual([]);
+    expect(suggestSkills({ title: "Resume writing basics", description: "", vocabulary: vocab })).toEqual(["Resume writing"]);
+    expect(suggestSkills({ title: "Writing the resume", description: "", vocabulary: vocab })).toEqual(["Resume writing"]);
+  });
+
+  it("matches plural against singular in both directions", () => {
+    const vocab: VocabularyEntry[] = [{ label: "Interviews" }, { label: "Story" }];
+    expect(suggestSkills({ title: "An interview tip", description: "", vocabulary: vocab })).toEqual(["Interviews"]);
+    expect(suggestSkills({ title: "Great stories", description: "", vocabulary: vocab })).toEqual(["Story"]);
+  });
+
+  it("ranks a title match above a description-only match, and keeps vocabulary order on ties", () => {
+    const vocab: VocabularyEntry[] = [{ label: "Alpha" }, { label: "Beta" }, { label: "Gamma" }];
+    expect(suggestSkills({ title: "About beta", description: "alpha and gamma too", vocabulary: vocab })).toEqual([
+      "Beta",
+      "Alpha",
+      "Gamma",
+    ]);
+  });
+
+  it("leaves out skills already chosen (any capitalisation) and caps the list", () => {
+    const vocab: VocabularyEntry[] = Array.from({ length: 10 }, (_, i) => ({ label: `Topic${i}` }));
+    const text = vocab.map((v) => v.label).join(" ");
+    expect(suggestSkills({ title: text, description: "", vocabulary: vocab })).toHaveLength(6);
+    expect(suggestSkills({ title: text, description: "", vocabulary: vocab, limit: 3 })).toHaveLength(3);
+    expect(suggestSkills({ title: "topic1", description: "", vocabulary: vocab, chosen: ["TOPIC1"] })).toEqual([]);
+  });
+
+  it("returns nothing for unrelated text or an empty vocabulary", () => {
+    expect(suggestSkills({ title: "Weather report", description: "Sunny", vocabulary })).toEqual([]);
+    expect(suggestSkills({ title: "Interviews", description: "", vocabulary: [] })).toEqual([]);
+  });
+
+  it("does not offer the same skill twice", () => {
+    const vocab: VocabularyEntry[] = [{ label: "Leadership" }, { label: "leadership" }];
+    expect(suggestSkills({ title: "Leadership", description: "", vocabulary: vocab })).toEqual(["Leadership"]);
+  });
+});
+
+describe("buildVocabulary", () => {
+  it("puts skills already used first, then the course's own, then the starters, without duplicates", () => {
+    const vocab = buildVocabulary(["Interview skills", "Negotiation"], ["negotiation", "Etiquette"]);
+    const labels = vocab.map((v) => v.label);
+    expect(labels.slice(0, 3)).toEqual(["Interview skills", "Negotiation", "Etiquette"]);
+    expect(labels.filter((l) => l.toLowerCase() === "interview skills")).toHaveLength(1);
+    expect(labels.length).toBe(3 + STARTER_SKILLS.length - 1);
+  });
+});
