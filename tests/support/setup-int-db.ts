@@ -5,3 +5,17 @@ import { assertTestDbUrl, loadDotEnv } from "./test-db";
 
 loadDotEnv();
 process.env.DATABASE_URL = assertTestDbUrl(process.env.TEST_DATABASE_URL);
+
+// Video always runs on the fake adapter in tests, whatever the developer's .env says (a real bucket and AWS keys there
+// would make these tests touch real storage). Also drop the AWS settings, so a test cannot reach the real SDK by accident.
+process.env.VIDEO_PROVIDER = "fake";
+for (const key of [
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "VIDEO_BUCKET",
+  "VIDEO_CDN_BASE_URL",
+  "CLOUDFRONT_KEY_PAIR_ID",
+  "CLOUDFRONT_PRIVATE_KEY",
+]) {
+  delete process.env[key];
+}

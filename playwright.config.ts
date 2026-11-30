@@ -43,6 +43,8 @@ export default defineConfig({
       APP_URL: `http://localhost:${port}`,
       NEXT_DIST_DIR: ".next-test",
       ADMIN_PHONES: E2E_ADMIN_PHONES.join(","),
+      // Never the real video storage: `next dev` also reads .env, which may name a real bucket and key.
+      VIDEO_PROVIDER: "fake",
     },
   },
 });
