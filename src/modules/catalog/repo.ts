@@ -570,6 +570,20 @@ export async function publishCourseRow(slug: string, now: Date): Promise<Publish
   });
 }
 
+/**
+ * Sets (or clears, with null) a course's cover and returns the key it had before. The old key is read under a row lock,
+ * so two simultaneous replacements each get a different "previous" and no file is forgotten. Undefined when there is
+ * no such course.
+ */
+export async function setCourseCover(slug: string, coverKey: string | null, now: Date): Promise<{ previous: string | null } | undefined> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ coverKey: courses.coverKey }).from(courses).where(eq(courses.slug, slug)).for("update");
+    if (!row) return undefined;
+    await tx.update(courses).set({ coverKey, updatedAt: now }).where(eq(courses.slug, slug));
+    return { previous: row.coverKey };
+  });
+}
+
 /** Back to draft (idempotent). False when there is no such course. */
 export async function unpublishCourseRow(slug: string, now: Date): Promise<boolean> {
   const updated = await db

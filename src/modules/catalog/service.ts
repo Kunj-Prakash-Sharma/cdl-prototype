@@ -1,5 +1,6 @@
 // PUBLIC interface of modules/catalog. Other modules and pages import only this file.
 import { courseSlugExists } from "./course-admin";
+export { completeCoverUpload, removeCover, startCoverUpload } from "./course-cover";
 
 export { coursesForInterests } from "./course-suggestions";
 /** True when a course with this slug exists in any state: a sample course (courses.ts) or a real one (database). */

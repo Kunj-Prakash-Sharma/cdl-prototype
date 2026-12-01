@@ -15,6 +15,9 @@ export function createFakeStorage(): StorageProvider {
     async downloadUrl({ key, fileName, expiresInSec }) {
       return `/api/dev/fake-resource/${key}?name=${encodeURIComponent(fileName)}&exp=${Date.now() + expiresInSec * 1000}`;
     },
+    async viewUrl({ key, expiresInSec }) {
+      return `/api/dev/fake-resource/${key}?view=1&exp=${Date.now() + expiresInSec * 1000}`;
+    },
     async head(key) {
       const sizeBytes = sizes.get(key);
       return sizeBytes === undefined ? null : { sizeBytes };

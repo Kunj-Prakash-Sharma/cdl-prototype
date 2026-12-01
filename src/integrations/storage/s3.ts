@@ -31,6 +31,19 @@ export function createS3Storage({ client, bucket }: { client: S3Client; bucket: 
       );
     },
 
+    async viewUrl({ key, contentType, expiresInSec }) {
+      return presign(
+        client,
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          ResponseContentDisposition: "inline",
+          ResponseContentType: contentType,
+        }),
+        { expiresIn: expiresInSec },
+      );
+    },
+
     async head(key) {
       try {
         const res = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));

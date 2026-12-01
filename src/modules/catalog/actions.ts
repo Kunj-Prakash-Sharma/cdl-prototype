@@ -46,6 +46,11 @@ export const publishCourseAction = async (input: unknown) =>
   adminAction("publishCourse", () => catalog.publishCourse(input));
 export const unpublishCourseAction = async (input: unknown) =>
   adminAction("unpublishCourse", () => catalog.unpublishCourse(input));
+export const startCoverUploadAction = async (input: unknown) =>
+  adminAction("startCoverUpload", () => catalog.startCoverUpload(input));
+export const completeCoverUploadAction = async (input: unknown) =>
+  adminAction("completeCoverUpload", () => catalog.completeCoverUpload(input));
+export const removeCoverAction = async (input: unknown) => adminAction("removeCover", () => catalog.removeCover(input));
 export const createLessonAction = async (input: unknown) =>
   adminAction("createLesson", () => catalog.createLesson(input));
 export const updateLessonAction = async (input: unknown) =>

@@ -4,6 +4,7 @@
 import { COURSES } from "./courses";
 import { sampleSummaries, sampleSummaryFor } from "./course-summary";
 import { isValidSlug, roundHours, validateCourseDetails, type CourseLevel } from "./course-rules";
+import { coverViewUrl } from "./course-cover";
 import * as repo from "./repo";
 import { courseSkillsFromLessons } from "./skills";
 import * as s from "./schemas";
@@ -16,6 +17,7 @@ const fromRow = (
   seconds: number,
   lessonCount: number,
   lessonSkills: string[][],
+  coverUrl: string | null,
 ): CourseSummary => ({
   slug: row.slug,
   kind: "real",
@@ -31,7 +33,7 @@ const fromRow = (
   instructorName: row.instructorName,
   riasecTypes: row.riasecTypes as CourseSummary["riasecTypes"],
   skills: courseSkillsFromLessons(lessonSkills),
-  coverUrl: null, // signed cover links arrive with the cover image (step 5)
+  coverUrl,
 });
 
 /**
@@ -46,8 +48,11 @@ export async function listCourses(opts: { includeDrafts?: boolean } = {}): Promi
     repo.publishedLessonCountByCourse(slugs),
     repo.publishedLessonSkillsByCourse(slugs),
   ]);
+  const covers = await Promise.all(rows.map((r) => coverViewUrl(r.coverKey)));
   return [
-    ...rows.map((r) => fromRow(r, seconds.get(r.slug) ?? 0, counts.get(r.slug) ?? 0, skills.get(r.slug) ?? [])),
+    ...rows.map((r, i) =>
+      fromRow(r, seconds.get(r.slug) ?? 0, counts.get(r.slug) ?? 0, skills.get(r.slug) ?? [], covers[i] ?? null),
+    ),
     ...sampleSummaries(),
   ];
 }
@@ -63,7 +68,13 @@ export async function getCourseSummary(slug: string): Promise<CourseSummary | un
       repo.publishedLessonCountByCourse([slug]),
       repo.publishedLessonSkillsByCourse([slug]),
     ]);
-    return fromRow(row, seconds.get(slug) ?? 0, counts.get(slug) ?? 0, skills.get(slug) ?? []);
+    return fromRow(
+      row,
+      seconds.get(slug) ?? 0,
+      counts.get(slug) ?? 0,
+      skills.get(slug) ?? [],
+      await coverViewUrl(row.coverKey),
+    );
   }
   return undefined;
 }

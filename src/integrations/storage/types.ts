@@ -7,6 +7,8 @@ export interface StorageProvider {
   uploadUrl(input: { key: string; contentType: string; sizeBytes: number; expiresInSec: number }): Promise<string>;
   /** A signed link that downloads the file as an attachment named `fileName` (never shown inline in the browser). */
   downloadUrl(input: { key: string; fileName: string; contentType?: string; expiresInSec: number }): Promise<string>;
+  /** A signed link that shows the file inline (for an image in an `<img>`), never as a download. Short-lived. */
+  viewUrl(input: { key: string; contentType: string; expiresInSec: number }): Promise<string>;
   /** The stored size, or `null` when the key does not exist. */
   head(key: string): Promise<{ sizeBytes: number } | null>;
   /** Deletes the file. Idempotent: no error if it is already gone. */

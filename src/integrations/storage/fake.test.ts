@@ -59,3 +59,18 @@ describe("attachmentDisposition", () => {
     expect(attachmentDisposition("it's (1).pdf")).toContain("filename*=UTF-8''it%27s%20%281%29.pdf");
   });
 });
+
+describe("fake storage: viewUrl", () => {
+  it("points at the dev route in view mode with an expiry, and carries no download name", async () => {
+    const before = Date.now();
+    const url = new URL(
+      await createFakeStorage().viewUrl({ key: "covers/c/a.png", contentType: "image/png", expiresInSec: 3600 }),
+      "http://localhost",
+    );
+    expect(url.pathname).toBe("/api/dev/fake-resource/covers/c/a.png");
+    expect(url.searchParams.has("view")).toBe(true);
+    expect(url.searchParams.has("name")).toBe(false);
+    expect(Number(url.searchParams.get("exp"))).toBeGreaterThanOrEqual(before + 3600 * 1000);
+  });
+});
+

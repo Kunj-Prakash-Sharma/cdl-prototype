@@ -50,6 +50,18 @@ describe("s3 storage: downloadUrl", () => {
   });
 });
 
+describe("s3 storage: viewUrl", () => {
+  it("is a presigned GET that shows the file inline with its type, and expires", async () => {
+    const url = new URL(
+      await plain().viewUrl({ key: "covers/c/a.png", contentType: "image/png", expiresInSec: 3600 }),
+    );
+    expect(url.pathname).toBe("/covers/c/a.png");
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("3600");
+    expect(url.searchParams.get("response-content-disposition")).toBe("inline");
+    expect(url.searchParams.get("response-content-type")).toBe("image/png");
+  });
+});
+
 describe("s3 storage: head and remove", () => {
   it("head returns the size, or null when S3 answers 404", async () => {
     expect(await storageWith(() => ({ ContentLength: 4321 })).head("k")).toEqual({ sizeBytes: 4321 });

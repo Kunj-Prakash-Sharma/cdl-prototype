@@ -78,3 +78,11 @@ const courseSlugText = z.string().max(100);
 export const createCourseInput = z.object({ slug: courseSlugText, ...courseDetailsShape });
 export const updateCourseInput = z.object({ slug: courseSlugText, ...courseDetailsShape });
 export const courseSlugInput = z.object({ slug: courseSlugText });
+export const startCoverUploadInput = z.object({
+  slug: courseSlugText,
+  fileName: z.string().min(1).max(300),
+  contentType: z.string().max(200),
+  sizeBytes: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+});
+export const completeCoverUploadInput = z.object({ slug: courseSlugText, key: z.string().min(1).max(300) });
+
