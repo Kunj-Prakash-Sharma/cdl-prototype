@@ -2,6 +2,7 @@
 // the TEST database. Runs in the learner projects (after the other specs) because it publishes a course the catalog
 // tests would otherwise count. Lessons are seeded straight into the database (the test browser cannot decode an MP4).
 // Needs network access (Turnstile) for the admin login.
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { enterCode, requestCode } from "../support/chat-e2e";
 import { e2eAdminPhone, removeRealCourse, seedLearnerLessons } from "../support/e2e";
@@ -93,6 +94,51 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await expect(page.getByTestId("course-error")).toHaveCount(0);
       await visitorPage.goto(`/learn/${slug}`);
       await expect(visitorPage.getByRole("heading", { level: 1 })).toContainText(title);
+
+      // --- Cover image: a bad file is refused with a plain message and changes nothing.
+      const cover = page.getByTestId("cover-control");
+      // The course page must fit the screen (a phone is 375px wide): nothing may push it wider.
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+      ).toBe(true);
+      await expect(cover.getByTestId("cover-hint")).toContainText("No cover yet");
+      const input = cover.getByTestId("cover-input");
+      await input.setInputFiles({ name: "cover.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>") });
+      await expect(cover.getByTestId("cover-error")).toHaveText("Use a PNG, JPG or WebP image.");
+      await input.setInputFiles({ name: "big.png", mimeType: "image/png", buffer: Buffer.alloc(2 * 1024 * 1024 + 1) });
+      await expect(cover.getByTestId("cover-error")).toContainText("over 2 MB");
+      await expect(cover.getByTestId("cover-preview")).toHaveCount(0);
+
+      // A good image becomes the cover (shown through a signed link) and appears on the card for a visitor.
+      await input.setInputFiles(path.join(__dirname, "../fixtures/cover.png"));
+      const preview = cover.getByTestId("cover-preview");
+      await expect(preview).toBeVisible();
+      await expect(preview).toHaveAttribute("src", new RegExp(`/covers/${slug}/[^/]+/cover\\.png`));
+      await expect(cover.getByTestId("cover-error")).toHaveCount(0);
+      expect(await preview.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+      await visitorPage.goto("/learn");
+      const card = visitorPage
+        .getByRole("link", { name: /.+/ })
+        .filter({ has: visitorPage.locator("h3"), hasText: title });
+      await expect(card.getByTestId("course-cover")).toHaveAttribute("src", new RegExp(`/covers/${slug}/`));
+
+      // Replacing it swaps the image; removing it brings back the generated art.
+      await input.setInputFiles({
+        name: "second.jpg",
+        mimeType: "image/jpeg",
+        buffer: Buffer.from("not really a jpeg"),
+      });
+      await expect(preview).toHaveAttribute("src", /second\.jpg/);
+      await page.getByRole("button", { name: "Remove cover" }).click();
+      await page
+        .getByRole("dialog", { name: "Remove the cover?" })
+        .getByRole("button", { name: "Remove cover" })
+        .click();
+      await expect(cover.getByTestId("cover-preview")).toHaveCount(0);
+      await expect(cover.getByTestId("cover-hint")).toContainText("No cover yet");
+      await visitorPage.goto("/learn");
+      await expect(card.getByTestId("course-cover")).toHaveCount(0);
+      await expect(card).toBeVisible(); // still listed, now with the generated art
 
       // --- Edit details: the web address is shown but cannot be changed; the new values stick after a reload.
       await page.getByRole("button", { name: "Edit details" }).click();
