@@ -58,6 +58,77 @@ export async function seedVideoHistory(lessonTitle: string): Promise<void> {
   await db().query(`update lessons set current_video_id = $1 where id = $2`, [live, lessonId]);
 }
 
+/**
+ * Four published lessons for the learner-page test, each with a ready video and one ready file, in this order: free
+ * preview, free preview, paid, free preview (last). Titles carry a fixed prefix so `removeLearnerSeed` can clean up exactly these rows.
+ */
+export const LEARNER_SEED_PREFIX = "E2E learner ";
+export async function seedLearnerLessons(courseSlug: string): Promise<void> {
+  await removeLearnerSeed(courseSlug);
+  const lessonSpecs = [
+    {
+      title: `${LEARNER_SEED_PREFIX}free`,
+      preview: true,
+      description: "Line one of the free lesson.\nLine two of the free lesson, long enough.",
+      skills: ["Active listening", "Eye contact"],
+      file: "Free checklist",
+    },
+    {
+      title: `${LEARNER_SEED_PREFIX}free two`,
+      preview: true,
+      description: "The second free lesson, long enough to read.",
+      skills: ["Eye contact"],
+      file: "Second checklist",
+    },
+    {
+      title: `${LEARNER_SEED_PREFIX}paid`,
+      preview: false,
+      description: "The paid lesson text, long enough to read.",
+      skills: ["Negotiation"],
+      file: "Paid workbook",
+    },
+    {
+      title: `${LEARNER_SEED_PREFIX}last`,
+      preview: true,
+      description: "The last lesson of the course, long enough.",
+      skills: ["Follow-up"],
+      file: "Last notes",
+    },
+  ];
+  for (const [i, spec] of lessonSpecs.entries()) {
+    const { rows } = await db().query<{ id: string }>(
+      `insert into lessons (course_slug, title, position, is_preview, description, skills, published_at)
+       values ($1, $2, $3, $4, $5, $6, now()) returning id`,
+      [courseSlug, spec.title, 9000 + i, spec.preview, spec.description, spec.skills],
+    );
+    const lessonId = rows[0]!.id;
+    const { rows: video } = await db().query<{ id: string }>(
+      `insert into videos (lesson_id, provider, provider_ref, state, declared_size_bytes, size_bytes, duration_sec, fast_start, ready_at)
+       values ($1, 'fake', $2, 'ready', 5000000, 5000000, 120, true, now()) returning id`,
+      [lessonId, `e2e/${lessonId}/learner`],
+    );
+    await db().query(`update lessons set current_video_id = $1 where id = $2`, [video[0]!.id, lessonId]);
+    await db().query(
+      `insert into lesson_resources (lesson_id, title, file_name, content_type, declared_size_bytes, size_bytes, storage_key, state, position, ready_at)
+       values ($1, $2, 'notes.pdf', 'application/pdf', 2048, 2048, $3, 'ready', 0, now())`,
+      [lessonId, spec.file, `resources/e2e-${lessonId}/notes.pdf`],
+    );
+  }
+}
+
+/** Puts one seeded lesson in Trash (as the admin's Remove does), e.g. while a learner has the page open. */
+export async function trashLearnerLesson(courseSlug: string, suffix: string): Promise<void> {
+  await db().query(`update lessons set deleted_at = now() where course_slug = $1 and title = $2`, [
+    courseSlug,
+    `${LEARNER_SEED_PREFIX}${suffix}`,
+  ]);
+}
+
+/** Removes the lessons made by `seedLearnerLessons` (videos, files and progress go with them). */
+export async function removeLearnerSeed(courseSlug: string): Promise<void> {
+  await db().query(`delete from lessons where course_slug = $1 and title like $2`, [courseSlug, `${LEARNER_SEED_PREFIX}%`]);
+}
+
 /** A valid, random Indian mobile number (10 digits, first digit 6-9) that no other test is using. */
 export function newLearnerPhone(): string {
   return `9${String(randomInt(0, 1_000_000_000)).padStart(9, "0")}`;

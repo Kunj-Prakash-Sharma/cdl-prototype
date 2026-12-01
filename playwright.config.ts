@@ -11,6 +11,7 @@ const ci = !!process.env.CI;
 // (.github/workflows/ci.yml). It is a dev server, not `next start`: production refuses the fake SMS adapter, and
 // almost every test logs in with a code from it.
 const port = 3100;
+const LEARNER_SPEC = "**/learner-lesson-details.spec.ts";
 const testDbUrl = assertTestDbUrl(process.env.TEST_DATABASE_URL);
 
 export default defineConfig({
@@ -27,9 +28,24 @@ export default defineConfig({
   projects: [
     {
       name: "mobile",
+      testIgnore: LEARNER_SPEC,
       use: { ...devices["Desktop Chrome"], viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true },
     },
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    { name: "desktop", testIgnore: LEARNER_SPEC, use: { ...devices["Desktop Chrome"] } },
+    // The learner-page spec seeds published lessons into a real course that the admin specs also use, so it runs only
+    // after both projects above have finished (never at the same time as them).
+    {
+      name: "learner-desktop",
+      testMatch: LEARNER_SPEC,
+      dependencies: ["mobile", "desktop"],
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "learner-mobile",
+      testMatch: LEARNER_SPEC,
+      dependencies: ["learner-desktop"],
+      use: { ...devices["Desktop Chrome"], viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true },
+    },
   ],
   webServer: {
     command: `npx next dev -p ${port}`,

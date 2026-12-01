@@ -1,0 +1,158 @@
+// Learner page, step 5 (docs/specs/course-content.md section 7): lesson description, skills and files under the player;
+// Overview and Resources tabs; previous/next bar; "Up next" card; removed-lesson panel. Files are locked on a paid
+// lesson and need a login on a free one.
+// This file runs in its own Playwright projects AFTER the admin specs (see playwright.config.ts) because it seeds
+// published lessons into a real course that those specs also use. Fake providers, test database only.
+import { randomInt } from "node:crypto";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { removeLearnerSeed, seedLearnerLessons, trashLearnerLesson } from "../support/e2e";
+
+const COURSE = "interview-modules";
+
+test.describe("learner page: lesson description, skills and files", () => {
+  test.use({ actionTimeout: 15_000 });
+  test.describe.configure({ mode: "serial" });
+
+  // Anonymous plays are limited per IP (30 an hour, counted in the server's memory). Each test pretends to be a new
+  // visitor, the way a real proxy would, so repeated runs never use the limit up.
+  test.beforeEach(async ({ page }) => {
+    const ip = `10.${randomInt(1, 255)}.${randomInt(1, 255)}.${randomInt(1, 255)}`;
+    await page.context().setExtraHTTPHeaders({ "x-forwarded-for": ip });
+    // The test browser cannot decode the sample MP4 (no H.264), so the player would show "unavailable". Serve a tiny
+    // WebM it can play instead, so the real player, its "ended" event and the Up next card are exercised.
+    await page.route("**/sample/lecture.mp4*", (route) =>
+      route.fulfill({ path: path.join(__dirname, "../fixtures/tiny.webm"), contentType: "video/webm" }),
+    );
+  });
+  test.beforeAll(() => seedLearnerLessons(COURSE));
+  test.afterAll(() => removeLearnerSeed(COURSE));
+
+  test("a free lesson shows text, skills and files; a visitor must log in to download", async ({ page }) => {
+    await page.goto(`/learn/${COURSE}`);
+    const details = page.getByTestId("lesson-details");
+    await expect(details.getByTestId("lesson-description")).toContainText("Line two of the free lesson");
+    await expect(details.getByTestId("lesson-skills")).toContainText("Active listening");
+    await expect(details.getByTestId("lesson-skills")).toContainText("Eye contact");
+    const file = details.getByTestId("lesson-resource");
+    await expect(file).toContainText("Free checklist");
+    await expect(file).toContainText("notes.pdf");
+    await expect(file.getByRole("link", { name: "Log in to download" })).toHaveAttribute("href", /\/login\?next=/);
+    await expect(details.getByTestId("files-locked")).toHaveCount(0);
+  });
+
+  test("a paid lesson shows its text but locks the file", async ({ page }) => {
+    await page.goto(`/learn/${COURSE}`);
+    await page.getByTestId("lesson-row").filter({ hasText: "E2E learner paid" }).click();
+    const details = page.getByTestId("lesson-details");
+    await expect(details.getByTestId("lesson-description")).toContainText("The paid lesson text");
+    await expect(details.getByTestId("lesson-skills")).toContainText("Negotiation");
+    await expect(details.getByTestId("files-locked")).toContainText("Unlocks with the full course");
+    await expect(details.getByTestId("lesson-resource")).toContainText("Paid workbook");
+    await expect(details.getByRole("button", { name: /Download/ })).toHaveCount(0);
+    await expect(details.getByRole("link", { name: /Log in/ })).toHaveCount(0);
+    // No horizontal scroll on a phone.
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    expect(overflow).toBe(false);
+  });
+
+  // The fake video provider gives a URL the test browser cannot decode, so "the video ended" is sent by hand.
+  const endVideo = (page: import("@playwright/test").Page) =>
+    page.locator("video").evaluate((v) => v.dispatchEvent(new Event("ended")));
+  const row = (page: import("@playwright/test").Page, title: string) =>
+    page.getByTestId("lesson-row").filter({ hasText: title });
+
+  test("Overview shows the course text and computed skills; Resources groups files by lesson", async ({ page }) => {
+    await page.goto(`/learn/${COURSE}`);
+    const tabs = page.getByTestId("course-tabs");
+    await expect(tabs.getByTestId("course-description")).not.toBeEmpty();
+    await expect(tabs.getByTestId("course-outcomes").locator("li").first()).toBeVisible();
+    await expect(tabs.getByTestId("course-skills")).toContainText("Negotiation");
+    await expect(tabs.getByTestId("course-skills")).toContainText("Follow-up");
+
+    await tabs.getByRole("tab", { name: /Resources/ }).click();
+    const panel = tabs.getByTestId("course-resources");
+    await expect(panel.getByRole("region", { name: "E2E learner free", exact: true })).toContainText("Free checklist");
+    await expect(panel.getByRole("region", { name: "E2E learner paid" })).toContainText("Paid workbook");
+    await expect(panel.getByRole("region", { name: "E2E learner paid" }).getByText("Locked")).toBeVisible();
+    // Arrow keys move between tabs (focus follows).
+    await tabs.getByRole("tab", { name: /Resources/ }).press("ArrowLeft");
+    await expect(tabs.getByRole("tab", { name: "Overview" })).toBeFocused();
+    await expect(tabs.getByTestId("course-description")).toBeVisible();
+  });
+
+  test("the previous/next bar shows titles, dims the ends and marks a locked next lesson", async ({ page }) => {
+    await page.goto(`/learn/${COURSE}`);
+    const nav = page.getByTestId("lesson-nav");
+    await expect(nav.getByTestId("nav-previous")).toBeDisabled();
+    await expect(nav.getByTestId("nav-next")).toContainText("E2E learner free two");
+    await nav.getByTestId("nav-next").click();
+    await expect(row(page, "E2E learner free two")).toHaveAttribute("aria-current", "true");
+    // Next of "free two" is the paid lesson: lock icon.
+    await expect(nav.getByTestId("nav-next")).toContainText("E2E learner paid");
+    await expect(nav.getByTestId("nav-next").getByLabel("Locked")).toBeVisible();
+    await expect(nav.getByTestId("nav-previous")).toContainText("E2E learner free");
+    const box = await nav.getByTestId("nav-next").boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test("Up next: Cancel stops the countdown; otherwise the next lesson starts by itself", async ({ page }) => {
+    await page.goto(`/learn/${COURSE}`);
+    await expect(page.getByTestId("real-player")).toBeVisible();
+    await endVideo(page);
+    await expect(page.getByTestId("up-next")).toContainText("E2E learner free two");
+    await expect(page.getByTestId("up-next-countdown")).toBeVisible();
+    await page.getByTestId("up-next").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByTestId("up-next-countdown")).toHaveCount(0);
+    await expect(page.getByTestId("up-next").getByRole("button", { name: "Next lesson" })).toBeVisible();
+    await page.waitForTimeout(6500); // longer than the countdown: it must NOT have moved on
+    await expect(row(page, "E2E learner free").first()).toHaveAttribute("aria-current", "true");
+    await expect(page.getByTestId("up-next")).toBeVisible();
+
+    // Replay hides the card; ending again and waiting moves to the next lesson.
+    await page.getByTestId("up-next").getByRole("button", { name: "Replay" }).click();
+    await expect(page.getByTestId("up-next")).toHaveCount(0);
+    await endVideo(page);
+    await expect(row(page, "E2E learner free two")).toHaveAttribute("aria-current", "true", { timeout: 10_000 });
+    // The new lesson starts by itself (the earlier click on Replay counts as the tap that allows it).
+    await expect.poll(() => page.locator("video").evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true);
+  });
+
+  test("Up next with a locked next lesson has no countdown and a disabled Buy button", async ({ page }) => {
+    await page.goto(`/learn/${COURSE}`);
+    await row(page, "E2E learner free two").click();
+    await expect(page.getByTestId("real-player")).toBeVisible();
+    await endVideo(page);
+    const card = page.getByTestId("up-next");
+    await expect(card).toContainText("E2E learner paid");
+    await expect(card.getByTestId("up-next-buy")).toBeDisabled();
+    await expect(card.getByTestId("up-next-buy")).toContainText("Buy to unlock — coming soon");
+    await expect(page.getByTestId("up-next-countdown")).toHaveCount(0);
+    await page.waitForTimeout(6500);
+    await expect(row(page, "E2E learner free two")).toHaveAttribute("aria-current", "true");
+  });
+
+  test("Up next on the last lesson says the course is complete", async ({ page }) => {
+    await page.goto(`/learn/${COURSE}`);
+    await row(page, "E2E learner last").click();
+    await expect(page.getByTestId("real-player")).toBeVisible();
+    await endVideo(page);
+    await expect(page.getByTestId("up-next")).toContainText("Course complete");
+    await expect(page.getByTestId("up-next").getByRole("button", { name: "Replay" })).toBeVisible();
+  });
+
+  test("a lesson removed while the page is open shows a friendly panel with Next lesson", async ({ page }) => {
+    await page.goto(`/learn/${COURSE}`);
+    await expect(page.getByTestId("real-player")).toBeVisible();
+    await trashLearnerLesson(COURSE, "free two");
+    await row(page, "E2E learner free two").click();
+    const panel = page.getByTestId("player-removed");
+    await expect(panel).toContainText("This lesson was removed");
+    await panel.getByRole("button", { name: /Next lesson/ }).click();
+    await expect(row(page, "E2E learner paid")).toHaveAttribute("aria-current", "true");
+    await expect(page.getByTestId("player-locked")).toBeVisible();
+    // After a reload the removed lesson is gone from the list.
+    await page.reload();
+    await expect(row(page, "E2E learner free two")).toHaveCount(0);
+  });
+});
