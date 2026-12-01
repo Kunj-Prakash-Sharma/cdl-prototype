@@ -1,0 +1,79 @@
+# Spec: Add course (admin creates and runs real courses)
+
+- **Status:** approved by the owner on 2026-12-01 (decision D98). Interest-type chips are IN the dialog (optional). Build progress: see the end of this file.
+- **Owner:** Vijay (with Claude)
+- **Related decisions:** D67 (sample courses), D83 (entitlements), D96 (lessons live under a course slug), D97 (course content), D86 (instructors table: not now)
+- **Builds on:** [course-content.md](course-content.md), [video.md](video.md). Resolved with the owner on 2026-12-01 (handoff section 18): minimal fields, draft state, cover image, no whole-course delete (unpublish only).
+
+## Goal
+An admin can create a real course, fill in its basic details, add lessons, and publish it, without a developer editing `courses.ts`. Today a course is a code entry; only the two real courses (Interview Modules, Resume Masterclass) exist, and their price, tagline and instructor are placeholders that only a code change can fix.
+
+## The core idea (one picture)
+- **Sample courses (9)** stay exactly as they are in `courses.ts`. Nothing about them changes (D67).
+- **Real courses** move into a new database table `courses`. The two existing ones are copied into it by a migration with the same slug, so their lessons, buyers and progress keep working.
+- One read layer in `modules/catalog` answers "list the courses" and "get this course" for both kinds, so pages do not care where a course lives.
+
+## Scope
+
+### 1. The `courses` table (real courses only)
+| Column | Rules |
+|---|---|
+| `slug` | primary key, 3 to 60 chars, lowercase letters, digits and hyphens, **locked after creation** (lessons, entitlements and progress point at it by text, with no foreign key: a rename would orphan them). Must not collide with a sample course slug. |
+| `title` | required, 3 to 80 |
+| `tagline` | required, 10 to 160: the short text on course cards |
+| `category` | one of the 8 existing categories |
+| `level` | Beginner or Intermediate |
+| `price`, `list_price` | whole rupees, 0 to 100,000; `list_price` >= `price` (list price is the struck-through price) |
+| `instructor_name` | required, 2 to 60 (no instructors table yet, D86 later); initials are computed |
+| `riasec_types` | optional list of Holland letters (R I A S E C), strongest first, max 3; empty means "never suggested by the chat" |
+| `cover_key` | optional: storage key of the cover image |
+| `state` | `draft` (default) or `published` |
+| `created_at`, `updated_at`, `published_at` | |
+
+- **Hours** are not typed: shown as the sum of the lengths of the published lessons' live videos (rounded to 0.5 hour, "Under 1 hr" if less).
+- **Full description and "What you'll learn"** stay in `course_content` (D97, "Edit course page"); a new course starts with no row and the learner page shows only what exists (no placeholder text).
+- Ratings, reviews and learner counts are not shown for real courses (Phase 1 excludes them).
+
+### 2. Create, edit, publish
+- **Add course** (button on `/admin/courses`) opens a dialog: title, slug (suggested from the title, editable until Create), tagline, category, level, price, list price, instructor name. Creates a **draft**; the admin lands on the course's admin page to add lessons.
+- **Edit details** dialog on the course admin page: everything above except the slug (shown read-only with a one-line reason). Edits are visible to learners at once (same as lessons, D97).
+- **Publish gate:** a course can be published only with at least one **published lesson** (code `no_lessons`). Everything else is already required at creation.
+- **Unpublish** returns it to draft: hidden from the catalog and from learner pages at once. **Buyers keep their entitlement** and, if they open the link, see "This course is not available right now" (not a 404 that looks like a lost purchase); My Learning still lists it dimmed. Nothing is deleted.
+- **No delete course** in this feature (decided 2026-12-01). A draft with no lessons and no buyers can be deleted later if needed.
+- Every admin action starts with `requireAdmin()`; inputs are zod-validated with constants shared with the dialogs (same pattern as `content-rules.ts`).
+
+### 3. Cover image (optional)
+- PNG, JPG or WebP, up to 2 MB, one per course. Same private bucket, key `covers/<courseId>/<safe name>`, same direct-upload flow as lesson files (presigned PUT with signed type and size, then a "complete" call that checks the object). Replacing a cover queues the old file for the delayed erase (7 days).
+- Shown on cards, the course page header and the admin list through a **short-lived signed link** created on the server at render. Without a cover the generated gradient art is used (as today).
+- Minimum size not enforced; shown cropped to 16:9 (`object-cover`).
+
+### 4. Readers switch to the unified read layer
+- New async functions in `modules/catalog` (public through `service.ts`): `listCourses({ includeDrafts })`, `getCourse(slug)`, `courseExists(slug)`. They return a **plain** `CourseSummary` (no icon component, so it can cross from server to client): slug, title, tagline, category, level, hours, price, listPrice, instructorName, coverUrl, riasecTypes, kind (`sample` or `real`), state.
+- Switch: the catalog page, course cards and thumbnails (they receive a summary instead of looking up by slug), the home page shop strip, chat suggestions (`coursesForInterests` also ranks published real courses with riasec types), the learn page and generated metadata, the admin pages, `real-course.tsx`, commerce `courseExists`, and the zod `courseSlug` check in catalog schemas (becomes an async check).
+- Public listing shows only `published` real courses plus the samples; real courses stay first (as today).
+- `generateStaticParams` no longer lists real courses (they are request-time).
+
+### 5. Learner-side states for a draft or hidden course
+- Anonymous or non-admin visitor on a draft course: standard not found. Admin on a draft course: the page works, with a "Draft: only admins see this" strip.
+- Entitled learner on an unpublished course: the "not available right now" panel above.
+
+## Build order (each step green and committed on its own)
+1. **Migration `0011`** (table, enum, the two existing real courses copied with their current placeholder values and `published` state) + pure rules (`course-rules.ts`: slug, price, field limits; slug suggestion from a title) + unit tests.
+2. **Server:** repo, service (`createCourse`, `updateCourse`, `publishCourse`, `unpublishCourse`, summaries, async `courseExists`), admin actions, integration tests (slug locked, collision with sample slug, publish gate, draft hidden, unpublish keeps entitlement).
+3. **Readers switch** to the unified layer (item 4), the two real courses removed from `courses.ts`, the existing e2e and integration tests updated (they use these slugs).
+4. **Admin UI:** Add course dialog, Edit details dialog, Publish/Unpublish with one-line hints, status chips on the list.
+5. **Cover image:** upload, signed display, fallback art, replace.
+6. **Learner states** (draft strip, "not available" panel) + e2e (desktop and 375px) + docs, memory and handoff.
+
+## Out of scope
+- Deleting a course; instructors table or photos; bundles; coupons; ratings and reviews; reordering the catalog by hand (real courses sort by `published_at`, newest first, after the samples' rule stays "real first"); categories and levels editable by admin; moving the 9 sample courses to the database; payments.
+
+## Risks and things to recheck
+- Many readers change at once: the catalog, cards, home, chat result and checkout all touch courses. Step 3 is the risky one; run the whole unit, integration and Playwright suites after it.
+- `lessons.course_slug` and entitlements still have no foreign key. A DB check at write time (course exists) is the only guard; consider a real foreign key as a later hardening item.
+- Signed cover links are created per render: do not cache a page that embeds one beyond its expiry.
+- A new course with no `riasec_types` is never suggested by the chat: tell the admin in the dialog hint.
+
+## Build progress
+- **Step 1 DONE (2026-12-01, uncommitted):** migration `0011` (table `courses`, enum `course_state`; copies the two real courses and keeps/creates their `course_content` rows, safe to run twice), `catalog/schema.ts` table, `catalog/course-rules.ts` (+ 25 unit tests, mutation-checked). Applied to the TEST database only; the dev database needs `npm run db:migrate` before step 3 lands.
+- Steps 2 to 6: not started.
