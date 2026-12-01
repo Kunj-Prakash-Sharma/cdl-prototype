@@ -9,7 +9,7 @@ import { guardAction } from "@/lib/guard-action";
 import { getSession, requireAdmin } from "@/modules/auth/service";
 import * as catalog from "./service";
 import * as s from "./schemas";
-import type { CatalogResult, PlaybackResult, ResourceDownloadResult } from "./types";
+import type { CatalogResult, CourseFormResult, PlaybackResult, ResourceDownloadResult } from "./types";
 
 const unexpected = { ok: false, code: "unavailable" } as const; // fixed fallback code for an unexpected failure
 
@@ -24,6 +24,28 @@ async function adminAction<T extends object>(name: string, run: () => Promise<Ca
   );
 }
 
+export const createCourseAction = async (input: unknown) =>
+  guardAction<CourseFormResult<{ slug: string }>>(
+    "createCourse",
+    async () => {
+      await requireAdmin();
+      return catalog.createCourse(input);
+    },
+    unexpected,
+  );
+export const updateCourseAction = async (input: unknown) =>
+  guardAction<CourseFormResult>(
+    "updateCourse",
+    async () => {
+      await requireAdmin();
+      return catalog.updateCourse(input);
+    },
+    unexpected,
+  );
+export const publishCourseAction = async (input: unknown) =>
+  adminAction("publishCourse", () => catalog.publishCourse(input));
+export const unpublishCourseAction = async (input: unknown) =>
+  adminAction("unpublishCourse", () => catalog.unpublishCourse(input));
 export const createLessonAction = async (input: unknown) =>
   adminAction("createLesson", () => catalog.createLesson(input));
 export const updateLessonAction = async (input: unknown) =>

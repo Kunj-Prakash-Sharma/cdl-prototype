@@ -1,5 +1,7 @@
 // Safe to import from client components: types and constants only, no server code.
 import type { ActionResult } from "@/lib/action-result";
+import type { CourseDetailsField, CourseFieldError, CourseLevel } from "./course-rules";
+import type { CourseCategory, RiasecType } from "./courses";
 
 /** The UI owns all wording. Codes are the contract (docs/specs/video.md). */
 export type CatalogErrorCode =
@@ -10,6 +12,8 @@ export type CatalogErrorCode =
   | "invalid_state" // e.g. completing an upload that is not "uploading"
   | "file_removed" // the chosen previous video's file was already erased
   | "incomplete" // publish needs a description and at least one skill
+  | "slug_taken" // a course with this slug already exists (real or sample)
+  | "no_lessons" // a course can be published only with at least one published lesson
   | "too_many_resources" // a lesson holds at most 10 resource files
   | "file_type_not_allowed" // not one of the allowed resource types, or the declared type does not match
   | "file_too_large" // over the resource size limit
@@ -89,3 +93,31 @@ export type CourseContentView = {
   skills: string[];
   customised: boolean;
 };
+
+/** Where a course lives: `sample` = demo course in courses.ts (D67), `real` = a row in the `courses` table (D98). */
+export type CourseKind = "sample" | "real";
+
+/**
+ * One course as the pages see it, for both kinds. Plain data only (no icon component, no storage key), so it can go
+ * from a server page to a client component. `hours` is computed for a real course (0 = no video yet).
+ */
+export type CourseSummary = {
+  slug: string;
+  kind: CourseKind;
+  state: "draft" | "published"; // a sample course is always published
+  title: string;
+  tagline: string;
+  category: CourseCategory;
+  level: CourseLevel;
+  hours: number;
+  price: number;
+  listPrice: number;
+  instructorName: string;
+  riasecTypes: RiasecType[];
+  coverUrl: string | null; // a short-lived signed link (step 5); null until the cover feature exists or when there is none
+};
+
+/** A course form's result: like a catalog result, plus the field errors when the input was not valid. */
+export type CourseFormResult<T extends object = object> =
+  | ({ ok: true } & T)
+  | { ok: false; code: CatalogErrorCode; fields?: Partial<Record<CourseDetailsField, CourseFieldError>> };

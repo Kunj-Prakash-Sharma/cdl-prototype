@@ -2,7 +2,7 @@
 // multi-step writes that must be atomic (create, move, promote a video) are here as single transactions.
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { courseContent, lessonProgress, lessonResources, lessons, videos } from "./schema";
+import { courseContent, courses, lessonProgress, lessonResources, lessons, videos } from "./schema";
 import { reorder } from "./rules";
 
 export type LessonRow = typeof lessons.$inferSelect;
@@ -500,4 +500,94 @@ export async function upsertCourseContent(
     .insert(courseContent)
     .values({ courseSlug, ...text, updatedAt: now })
     .onConflictDoUpdate({ target: courseContent.courseSlug, set: { ...text, updatedAt: now } });
+}
+
+// ---- Real courses (docs/specs/add-course.md) ----
+
+export type CourseRow = typeof courses.$inferSelect;
+export type CourseDetailsFields = Pick<
+  typeof courses.$inferInsert,
+  "title" | "tagline" | "category" | "level" | "price" | "listPrice" | "instructorName" | "riasecTypes"
+>;
+
+export async function getCourseRow(slug: string): Promise<CourseRow | undefined> {
+  const [row] = await db.select().from(courses).where(eq(courses.slug, slug));
+  return row;
+}
+
+/** Real courses, newest published first (drafts last, newest created first). */
+export async function listCourseRows(includeDrafts: boolean): Promise<CourseRow[]> {
+  return db
+    .select()
+    .from(courses)
+    .where(includeDrafts ? undefined : eq(courses.state, "published"))
+    .orderBy(sql`${courses.publishedAt} desc nulls last`, desc(courses.createdAt), asc(courses.slug));
+}
+
+/** Adds a draft course. False when the slug is already taken (the primary key decides, so two admins cannot both win). */
+export async function insertCourseRow(slug: string, fields: CourseDetailsFields, now: Date): Promise<boolean> {
+  const inserted = await db
+    .insert(courses)
+    .values({ slug, ...fields, state: "draft", createdAt: now, updatedAt: now })
+    .onConflictDoNothing()
+    .returning({ slug: courses.slug });
+  return inserted.length > 0;
+}
+
+/** Edits the details of a course. The slug is the key and never changes. False when there is no such course. */
+export async function updateCourseRow(slug: string, fields: CourseDetailsFields, now: Date): Promise<boolean> {
+  const updated = await db
+    .update(courses)
+    .set({ ...fields, updatedAt: now })
+    .where(eq(courses.slug, slug))
+    .returning({ slug: courses.slug });
+  return updated.length > 0;
+}
+
+export type PublishOutcome = "ok" | "not_found" | "no_lessons";
+
+/**
+ * Publishes a course (idempotent), only if it has a published lesson that is not in Trash. The check and the change
+ * happen under the course lock, the same one lesson writes take, so a lesson cannot be removed in between.
+ */
+export async function publishCourseRow(slug: string, now: Date): Promise<PublishOutcome> {
+  return db.transaction(async (tx) => {
+    await lockCourse(tx, slug);
+    const [course] = await tx.select({ state: courses.state }).from(courses).where(eq(courses.slug, slug));
+    if (!course) return "not_found";
+    if (course.state === "published") return "ok";
+    const [visible] = await tx
+      .select({ id: lessons.id })
+      .from(lessons)
+      .where(and(eq(lessons.courseSlug, slug), isNull(lessons.deletedAt), isNotNull(lessons.publishedAt)))
+      .limit(1);
+    if (!visible) return "no_lessons";
+    await tx
+      .update(courses)
+      .set({ state: "published", publishedAt: now, updatedAt: now })
+      .where(eq(courses.slug, slug));
+    return "ok";
+  });
+}
+
+/** Back to draft (idempotent). False when there is no such course. */
+export async function unpublishCourseRow(slug: string, now: Date): Promise<boolean> {
+  const updated = await db
+    .update(courses)
+    .set({ state: "draft", publishedAt: null, updatedAt: now })
+    .where(eq(courses.slug, slug))
+    .returning({ slug: courses.slug });
+  return updated.length > 0;
+}
+
+/** Seconds of live video in the published, visible lessons of each course (a course with none is absent). */
+export async function videoSecondsByCourse(slugs: string[]): Promise<Map<string, number>> {
+  if (slugs.length === 0) return new Map();
+  const rows = await db
+    .select({ slug: lessons.courseSlug, seconds: sql<number>`coalesce(sum(${videos.durationSec}), 0)::int` })
+    .from(lessons)
+    .innerJoin(videos, eq(videos.id, lessons.currentVideoId))
+    .where(and(inArray(lessons.courseSlug, slugs), isNull(lessons.deletedAt), isNotNull(lessons.publishedAt)))
+    .groupBy(lessons.courseSlug);
+  return new Map(rows.map((r) => [r.slug, r.seconds]));
 }

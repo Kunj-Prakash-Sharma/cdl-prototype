@@ -32,6 +32,17 @@ export {
   updateLesson,
 } from "./lessons";
 export { getCourseContent, setCourseContent } from "./course-content";
+// Real courses and the read layer for both kinds (docs/specs/add-course.md). `courseExists` above stays for the static
+// list until the readers switch over.
+export {
+  courseSlugExists,
+  createCourse,
+  getCourseSummary,
+  listCourses,
+  publishCourse,
+  unpublishCourse,
+  updateCourse,
+} from "./course-admin";
 export { getPlayback, listProgress, saveProgress } from "./playback";
 export {
   completeResourceUpload,
@@ -46,6 +57,9 @@ export type {
   CatalogErrorCode,
   CatalogResult,
   CourseContentView,
+  CourseFormResult,
+  CourseKind,
+  CourseSummary,
   LessonView,
   PlaybackResult,
   ProgressView,

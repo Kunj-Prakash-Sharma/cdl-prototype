@@ -61,3 +61,20 @@ export const setCourseContentInput = z.object({
   description: z.string().trim().min(COURSE_DESCRIPTION_MIN).max(COURSE_DESCRIPTION_MAX),
   outcomes: z.array(z.string().max(500)).max(30),
 });
+
+// Course details. Loose on purpose: validateCourseDetails (course-rules.ts) does the real checks and reports every field;
+// this only stops absurd input and wrong types.
+const courseDetailsShape = {
+  title: z.string().max(500),
+  tagline: z.string().max(1000),
+  category: z.string().max(50),
+  level: z.string().max(20),
+  price: z.number(),
+  listPrice: z.number(),
+  instructorName: z.string().max(500),
+  riasecTypes: z.array(z.string().max(5)).max(10).optional(),
+};
+const courseSlugText = z.string().max(100);
+export const createCourseInput = z.object({ slug: courseSlugText, ...courseDetailsShape });
+export const updateCourseInput = z.object({ slug: courseSlugText, ...courseDetailsShape });
+export const courseSlugInput = z.object({ slug: courseSlugText });
