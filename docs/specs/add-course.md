@@ -76,4 +76,7 @@ An admin can create a real course, fill in its basic details, add lessons, and p
 
 ## Build progress
 - **Step 1 DONE (2026-12-01, uncommitted):** migration `0011` (table `courses`, enum `course_state`; copies the two real courses and keeps/creates their `course_content` rows, safe to run twice), `catalog/schema.ts` table, `catalog/course-rules.ts` (+ 25 unit tests, mutation-checked). Applied to the TEST database only; the dev database needs `npm run db:migrate` before step 3 lands.
-- Steps 2 to 6: not started.
+- **Step 1 committed** (0186c1b, 28f1e5c, 0fa7cc3).
+- **Step 2 DONE (2026-12-01, uncommitted):** `catalog/course-admin.ts` (`createCourse`, `updateCourse`, `publishCourse`, `unpublishCourse`, `listCourses`, `getCourseSummary`, `courseSlugExists`), repo functions (`insertCourseRow` uses the primary key so 8 simultaneous creates give 1 winner; `publishCourseRow` checks for a published, non-Trash lesson under the course lock; `videoSecondsByCourse`), zod schemas, types (`CourseSummary`, `CourseFormResult`, codes `slug_taken` and `no_lessons`), four admin actions. `course-admin.int.test.ts` 16 tests, mutation-checked (sample-slug guard, Trash filter, hours filter, publish repeat, conflict guard). The read layer already lists each course once: code entries flagged `real` are skipped because the database owns them.
+- **Known gap to close in step 3:** the zod `courseSlug` check in `schemas.ts` (used by `createLesson`, `setCourseContent` and others) and `courseExists` in `service.ts` still look only at the static list, so a NEW database course cannot get lessons or course text until step 3 makes them async and database-aware. `getCourseContent` and `lessons.ts` also use the static `getCourse`.
+- Steps 3 to 6: not started.
