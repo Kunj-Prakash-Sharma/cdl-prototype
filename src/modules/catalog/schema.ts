@@ -20,6 +20,7 @@ import { authUser } from "@/modules/auth/schema";
 
 export const videoState = pgEnum("video_state", ["uploading", "ready", "failed"]);
 export const resourceState = pgEnum("resource_state", ["uploading", "ready", "failed"]);
+export const courseState = pgEnum("course_state", ["draft", "published"]);
 
 export const lessons = pgTable(
   "lessons",
@@ -114,5 +115,27 @@ export const courseContent = pgTable("course_content", {
   courseSlug: text("course_slug").primaryKey(), // checked against courses.ts in the service, like lessons.course_slug
   description: text("description").notNull(),
   outcomes: text("outcomes").array().notNull().default(sql`'{}'::text[]`), // the "What you'll learn" lines
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A REAL course (docs/specs/add-course.md, D98). The nine sample courses stay in courses.ts. `slug` never changes after
+ * creation: lessons, entitlements and progress point at it by text, with no foreign key.
+ * Hours are not stored: they are computed from the published lessons' videos.
+ */
+export const courses = pgTable("courses", {
+  slug: text("slug").primaryKey(),
+  title: text("title").notNull(),
+  tagline: text("tagline").notNull(), // the short text on course cards
+  category: text("category").notNull(), // one of CATEGORIES (checked by the service)
+  level: text("level").notNull(), // Beginner or Intermediate (checked by the service)
+  price: integer("price").notNull(), // whole rupees
+  listPrice: integer("list_price").notNull(), // the struck-through price, never below `price`
+  instructorName: text("instructor_name").notNull(), // a person's name (PII), shown publicly on the course by design
+  riasecTypes: text("riasec_types").array().notNull().default(sql`'{}'::text[]`), // strongest first, max 3; empty = never suggested
+  coverKey: text("cover_key"), // storage key of the optional cover image
+  state: courseState("state").notNull().default("draft"),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
