@@ -1,6 +1,6 @@
 # Spec: Course content management (admin)
 
-- **Status:** approved by the owner on 2026-11-30 (decisions below). **Build progress (2026-11-30):** steps 1, 2, 3a, 3b and 3c built and committed; 3d (course page text) built and committed. Server side complete. Step 4 (admin UI) built: modal focus, confirm dialog, Add/Edit lesson dialog with skill chips, resource files with retry, Trash tab, Video history, course page dialog. Not yet in the dialog: the optional video (the lesson card uploads it). Remaining: 5 (learner page), 6 (custom player), 7 (wrap-up). Resume point and details: [handoff.md](../handoff.md) section 16.
+- **Status:** approved by the owner on 2026-11-30 (decisions below). **Build progress (2026-11-30):** steps 1, 2, 3a, 3b and 3c built and committed; 3d (course page text) built and committed. Server side complete. Step 4 (admin UI) built: modal focus, confirm dialog, Add/Edit lesson dialog with skill chips, resource files with retry, Trash tab, Video history, course page dialog. Not yet in the dialog: the optional video (the lesson card uploads it). Step 5 (learner page: files, tabs, previous/next bar, Up next, removed panel) built 2026-12-01. Remaining: 6 (custom player), 7 (wrap-up). Resume point and details: [handoff.md](../handoff.md) section 16.
 - **Owner:** Vijay (with Claude)
 - **Related decisions:** D95, D96 (video), D97 (this spec), D40 (watermark, no DRM), D66 (free previews), D83 (entitlements)
 - **Builds on:** [video.md](video.md) (lessons, videos, admin Courses pages, S3 adapter). Read its "Phase B status" first.
