@@ -11,7 +11,8 @@ const ci = !!process.env.CI;
 // (.github/workflows/ci.yml). It is a dev server, not `next start`: production refuses the fake SMS adapter, and
 // almost every test logs in with a code from it.
 const port = 3100;
-const LEARNER_SPEC = "**/learner-lesson-details.spec.ts";
+// Specs that seed or publish courses the other specs also look at: they run in their own projects, after the others.
+const LEARNER_SPEC = ["**/learner-lesson-details.spec.ts", "**/admin-courses.spec.ts"];
 const testDbUrl = assertTestDbUrl(process.env.TEST_DATABASE_URL);
 
 export default defineConfig({

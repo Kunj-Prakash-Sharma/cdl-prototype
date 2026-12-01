@@ -11,7 +11,7 @@ import { assertTestDbUrl } from "./test-db";
 export const E2E_ADMIN_PHONES = Array.from({ length: 8 }, (_, i) => `900000000${i + 1}`);
 
 export function e2eAdminPhone(projectName: string, repeatEachIndex: number): string {
-  const projectIndex = projectName === "mobile" ? 0 : 1;
+  const projectIndex = projectName === "mobile" || projectName === "learner-mobile" ? 0 : 1;
   const phone = E2E_ADMIN_PHONES[projectIndex * 4 + repeatEachIndex];
   if (!phone) throw new Error("--repeat-each is limited to 4 rounds; add more numbers to E2E_ADMIN_PHONES");
   return phone;
