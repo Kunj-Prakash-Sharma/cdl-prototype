@@ -17,6 +17,7 @@ async function Courses() {
         slug: c.slug,
         title: c.title,
         state: c.state,
+        coverUrl: c.coverUrl,
         lessons: lessons.length,
         published: lessons.filter((l) => l.published).length,
         withVideo: lessons.filter((l) => l.videoState === "ready").length,

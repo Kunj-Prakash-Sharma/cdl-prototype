@@ -10,6 +10,7 @@ import type {
 } from "@/modules/catalog/types";
 import { AdminTabs } from "./admin-tabs";
 import { CourseControls } from "./course-controls";
+import { CoverControl } from "./cover-control";
 import { CourseTextButton } from "./course-text-button";
 import { AddLessonButton, LessonCard } from "./lesson-controls";
 import { TrashView } from "./trash-view";
@@ -51,6 +52,7 @@ export function CourseLessonsView({
         </p>
       </div>
       <CourseControls course={course} />
+      <CoverControl course={course} />
       <CourseTextButton courseSlug={slug} content={content} />
       <AdminTabs
         label="Course content"

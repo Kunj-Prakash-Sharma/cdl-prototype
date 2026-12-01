@@ -69,7 +69,17 @@ export function CourseCard({
           !real && "opacity-60 grayscale",
         )}
       >
-        <Icon className="absolute -right-3 -bottom-4 -z-10 size-36 text-brand-600/15" strokeWidth={1.2} aria-hidden />
+        {course.coverUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- a short-lived signed storage link: not an optimizable static asset
+          <img
+            src={course.coverUrl}
+            alt=""
+            className="absolute inset-0 -z-10 size-full object-cover"
+            data-testid="course-cover"
+          />
+        ) : (
+          <Icon className="absolute -right-3 -bottom-4 -z-10 size-36 text-brand-600/15" strokeWidth={1.2} aria-hidden />
+        )}
         <span className="text-xs font-bold text-ink">
           <span className="rounded-md bg-white/90 px-2 py-1">{course.category}</span>
           {!real && (

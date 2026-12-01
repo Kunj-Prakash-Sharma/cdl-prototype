@@ -11,6 +11,7 @@ export type CourseListItem = {
   lessons: number;
   published: number;
   withVideo: number;
+  coverUrl: string | null;
 };
 
 const card = "rounded-3xl bg-white shadow-soft ring-1 ring-slate-200/80";
@@ -32,7 +33,16 @@ export function CoursesView({ courses }: { courses: CourseListItem[] }) {
               href={`/admin/courses/${c.slug}`}
               className={`${card} flex items-center justify-between gap-4 p-6 transition-shadow hover:shadow-lift focus-visible:outline-2 focus-visible:outline-brand-600`}
             >
-              <span className="min-w-0">
+              {c.coverUrl && (
+                // eslint-disable-next-line @next/next/no-img-element -- a short-lived signed storage link
+                <img
+                  src={c.coverUrl}
+                  alt=""
+                  className="aspect-video w-24 shrink-0 rounded-xl object-cover"
+                  data-testid="admin-course-cover"
+                />
+              )}
+              <span className="min-w-0 flex-1">
                 <span className="block text-xl font-bold text-ink">{c.title}</span>
                 {c.state === "draft" && (
                   <span className="mt-1 inline-block rounded-full bg-sun-100 px-2.5 py-0.5 text-xs font-bold text-sun-700">
