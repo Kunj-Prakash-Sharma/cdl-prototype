@@ -471,7 +471,7 @@ export async function getLatestReport(
     logger.error("report wording version is missing", { reportVersion: stored.result.reportVersion });
     return { ok: false, code: "unknown" };
   }
-  const { courses, fallback } = coursesForInterests(built.report.hollandLetters);
+  const { courses, fallback } = await coursesForInterests(built.report.hollandLetters);
   return {
     ok: true,
     latest: { report: { ...built.report, courses, coursesAreFallback: fallback }, attemptId: stored.attempt.id },
@@ -498,7 +498,7 @@ export async function getReportForVisitor(visitor: {
   }
   const stored = await repo.latestCompleted(visitor.userId);
   if (stored) trackChat(stored.attempt.id, "report_gate_shown", {});
-  const { courses, fallback } = coursesForInterests(SAMPLE_REPORT.hollandLetters);
+  const { courses, fallback } = await coursesForInterests(SAMPLE_REPORT.hollandLetters);
   return {
     ok: true,
     gated: true,

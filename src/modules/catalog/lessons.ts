@@ -6,6 +6,7 @@ import { queue } from "@/integrations/queue";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { getCourse } from "./courses";
+import { courseSlugExists } from "./course-admin";
 import { FILE_PURGE_DELAY_SEC, TRASH_RETENTION_SEC } from "./limits";
 import { LESSON_PURGE_JOB, queueFilePurge, queueVideoPurge } from "./jobs";
 import * as repo from "./repo";
@@ -53,6 +54,7 @@ export async function createLesson(input: unknown): Promise<CatalogResult<{ less
   if (!parsed.success) return { ok: false, code: "invalid_input" };
   const skills = cleanSkills(parsed.data.skills);
   if (!skills) return { ok: false, code: "invalid_input" };
+  if (!(await courseSlugExists(parsed.data.courseSlug))) return { ok: false, code: "invalid_input" };
   const lessonId = await repo.insertLessonAtEnd(parsed.data.courseSlug, {
     title: parsed.data.title,
     description: parsed.data.description,

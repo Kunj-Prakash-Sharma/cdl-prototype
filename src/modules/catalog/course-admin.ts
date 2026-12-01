@@ -1,33 +1,22 @@
 // Real courses: create, edit, publish, and the read layer that answers for BOTH kinds of course (docs/specs/add-course.md,
 // D98). Sample courses stay in courses.ts; real ones are rows in `courses`. Admin functions assume the caller already ran
 // requireAdmin(). Readers get a plain `CourseSummary`, never an icon component or a storage key.
-import { COURSES, type Course } from "./courses";
+import { COURSES } from "./courses";
+import { sampleSummaries, sampleSummaryFor } from "./course-summary";
 import { isValidSlug, roundHours, validateCourseDetails, type CourseLevel } from "./course-rules";
 import * as repo from "./repo";
+import { courseSkillsFromLessons } from "./skills";
 import * as s from "./schemas";
 import type { CatalogResult, CourseFormResult, CourseSummary } from "./types";
 
-/** Sample courses only: a code entry flagged `real` is a leftover that already lives in the database. */
-const samples = (): Course[] => COURSES.filter((c) => !c.real);
 const isSampleSlug = (slug: string): boolean => COURSES.some((c) => c.slug === slug);
 
-const fromSample = (c: Course): CourseSummary => ({
-  slug: c.slug,
-  kind: "sample",
-  state: "published",
-  title: c.title,
-  tagline: c.tagline,
-  category: c.category,
-  level: c.level,
-  hours: c.hours,
-  price: c.price,
-  listPrice: c.listPrice,
-  instructorName: c.instructor.name,
-  riasecTypes: c.riasecTypes,
-  coverUrl: null,
-});
-
-const fromRow = (row: repo.CourseRow, seconds: number): CourseSummary => ({
+const fromRow = (
+  row: repo.CourseRow,
+  seconds: number,
+  lessonCount: number,
+  lessonSkills: string[][],
+): CourseSummary => ({
   slug: row.slug,
   kind: "real",
   state: row.state,
@@ -36,10 +25,12 @@ const fromRow = (row: repo.CourseRow, seconds: number): CourseSummary => ({
   category: row.category as CourseSummary["category"],
   level: row.level as CourseLevel,
   hours: roundHours(seconds),
+  lessonCount,
   price: row.price,
   listPrice: row.listPrice,
   instructorName: row.instructorName,
   riasecTypes: row.riasecTypes as CourseSummary["riasecTypes"],
+  skills: courseSkillsFromLessons(lessonSkills),
   coverUrl: null, // signed cover links arrive with the cover image (step 5)
 });
 
@@ -49,16 +40,32 @@ const fromRow = (row: repo.CourseRow, seconds: number): CourseSummary => ({
  */
 export async function listCourses(opts: { includeDrafts?: boolean } = {}): Promise<CourseSummary[]> {
   const rows = await repo.listCourseRows(opts.includeDrafts ?? false);
-  const seconds = await repo.videoSecondsByCourse(rows.map((r) => r.slug));
-  return [...rows.map((r) => fromRow(r, seconds.get(r.slug) ?? 0)), ...samples().map(fromSample)];
+  const slugs = rows.map((r) => r.slug);
+  const [seconds, counts, skills] = await Promise.all([
+    repo.videoSecondsByCourse(slugs),
+    repo.publishedLessonCountByCourse(slugs),
+    repo.publishedLessonSkillsByCourse(slugs),
+  ]);
+  return [
+    ...rows.map((r) => fromRow(r, seconds.get(r.slug) ?? 0, counts.get(r.slug) ?? 0, skills.get(r.slug) ?? [])),
+    ...sampleSummaries(),
+  ];
 }
 
 /** One course by slug, drafts included (the caller decides who may see a draft), or undefined. */
 export async function getCourseSummary(slug: string): Promise<CourseSummary | undefined> {
+  const sample = sampleSummaryFor(slug); // static: no database call for a sample course
+  if (sample) return sample;
   const row = await repo.getCourseRow(slug);
-  if (row) return fromRow(row, (await repo.videoSecondsByCourse([slug])).get(slug) ?? 0);
-  const sample = samples().find((c) => c.slug === slug);
-  return sample ? fromSample(sample) : undefined;
+  if (row) {
+    const [seconds, counts, skills] = await Promise.all([
+      repo.videoSecondsByCourse([slug]),
+      repo.publishedLessonCountByCourse([slug]),
+      repo.publishedLessonSkillsByCourse([slug]),
+    ]);
+    return fromRow(row, seconds.get(slug) ?? 0, counts.get(slug) ?? 0, skills.get(slug) ?? []);
+  }
+  return undefined;
 }
 
 /** True for any course that exists, in any state. */

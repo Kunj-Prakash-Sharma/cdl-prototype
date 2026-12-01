@@ -1,9 +1,9 @@
 // PUBLIC interface of modules/catalog. Other modules and pages import only this file.
-import { getCourse } from "./courses";
+import { courseSlugExists } from "./course-admin";
 
-export { coursesForInterests } from "./suggestions";
-/** True when the slug is in the course list (courses are still static data, D67). */
-export const courseExists = (slug: string): boolean => getCourse(slug) !== undefined;
+export { coursesForInterests } from "./course-suggestions";
+/** True when a course with this slug exists in any state: a sample course (courses.ts) or a real one (database). */
+export const courseExists = (slug: string): Promise<boolean> => courseSlugExists(slug);
 export type { CourseSuggestion, RiasecType } from "./suggestions";
 
 // Video lessons (docs/specs/video.md). Admin functions assume the caller already ran requireAdmin().
@@ -32,8 +32,7 @@ export {
   updateLesson,
 } from "./lessons";
 export { getCourseContent, setCourseContent } from "./course-content";
-// Real courses and the read layer for both kinds (docs/specs/add-course.md). `courseExists` above stays for the static
-// list until the readers switch over.
+// Real courses and the read layer for both kinds (docs/specs/add-course.md).
 export {
   courseSlugExists,
   createCourse,

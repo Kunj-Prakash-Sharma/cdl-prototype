@@ -580,6 +580,30 @@ export async function unpublishCourseRow(slug: string, now: Date): Promise<boole
   return updated.length > 0;
 }
 
+/** Published, visible lessons per course (a course with none is absent). */
+export async function publishedLessonCountByCourse(slugs: string[]): Promise<Map<string, number>> {
+  if (slugs.length === 0) return new Map();
+  const rows = await db
+    .select({ slug: lessons.courseSlug, count: sql<number>`count(*)::int` })
+    .from(lessons)
+    .where(and(inArray(lessons.courseSlug, slugs), isNull(lessons.deletedAt), isNotNull(lessons.publishedAt)))
+    .groupBy(lessons.courseSlug);
+  return new Map(rows.map((r) => [r.slug, r.count]));
+}
+
+/** The skill lists of the published, visible lessons of each course, in lesson order (for the computed course skills). */
+export async function publishedLessonSkillsByCourse(slugs: string[]): Promise<Map<string, string[][]>> {
+  const out = new Map<string, string[][]>();
+  if (slugs.length === 0) return out;
+  const rows = await db
+    .select({ slug: lessons.courseSlug, skills: lessons.skills })
+    .from(lessons)
+    .where(and(inArray(lessons.courseSlug, slugs), isNull(lessons.deletedAt), isNotNull(lessons.publishedAt)))
+    .orderBy(asc(lessons.courseSlug), asc(lessons.position), asc(lessons.id));
+  for (const row of rows) out.set(row.slug, [...(out.get(row.slug) ?? []), row.skills]);
+  return out;
+}
+
 /** Seconds of live video in the published, visible lessons of each course (a course with none is absent). */
 export async function videoSecondsByCourse(slugs: string[]): Promise<Map<string, number>> {
   if (slugs.length === 0) return new Map();

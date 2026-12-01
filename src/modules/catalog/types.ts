@@ -110,10 +110,14 @@ export type CourseSummary = {
   category: CourseCategory;
   level: CourseLevel;
   hours: number;
+  /** Published lessons (a sample course: its demo lessons). */
+  lessonCount: number;
   price: number;
   listPrice: number;
   instructorName: string;
   riasecTypes: RiasecType[];
+  /** For catalog search: a sample course's own skills, or a real course's computed skills (published lessons, max 12). */
+  skills: string[];
   coverUrl: string | null; // a short-lived signed link (step 5); null until the cover feature exists or when there is none
 };
 
