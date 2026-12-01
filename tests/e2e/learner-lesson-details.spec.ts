@@ -6,7 +6,10 @@
 import { randomInt } from "node:crypto";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { enterCode, requestCode } from "../support/chat-e2e";
 import {
+  grantAccessByPhone,
+  newLearnerPhone,
   removeLearnerSeed,
   removeRealCourse,
   seedLearnerLessons,
@@ -226,5 +229,30 @@ test.describe("a database course on the public pages", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "E2E Live Course" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "E2E Draft Course" })).toHaveCount(0);
+  });
+
+  test("a learner who bought a course that is now unpublished sees 'not available right now', not a lost page", async ({
+    page,
+  }) => {
+    const phone = newLearnerPhone();
+    await page.goto("/login?next=%2Flearn");
+    await enterCode(page, await requestCode(page, phone));
+    await expect(page).not.toHaveURL(/\/login/);
+
+    // Logged in but without access: still just "not found" (a draft is not a secret to leak).
+    await page.goto(`/learn/${DRAFT}`);
+    await expect(page.getByTestId("course-unavailable")).toHaveCount(0);
+    await expect(page.getByText(/could not be found|not found/i).first()).toBeVisible();
+
+    // With access: a calm panel with the course name, no lessons, and a way on.
+    await grantAccessByPhone(phone, DRAFT);
+    await page.goto(`/learn/${DRAFT}`);
+    const panel = page.getByTestId("course-unavailable");
+    await expect(panel).toContainText("E2E Draft Course");
+    await expect(panel).toContainText("not available right now");
+    await expect(panel).toContainText("Your access is safe");
+    await expect(page.getByTestId("lesson-row")).toHaveCount(0);
+    await expect(page.getByTestId("draft-strip")).toHaveCount(0); // that strip is for admins only
+    await expect(panel.getByRole("link", { name: "Browse other courses" })).toHaveAttribute("href", "/learn");
   });
 });

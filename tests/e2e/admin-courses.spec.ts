@@ -79,6 +79,12 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await expect(page.getByTestId("course-error")).toContainText("Publish at least one lesson first");
       await expect(page.getByTestId("course-state")).toHaveText("Draft");
 
+      // --- The admin can open the draft as learners will see it, with a Draft strip.
+      await page.goto(`/learn/${slug}`);
+      await expect(page.getByTestId("draft-strip")).toContainText("Draft: only admins can see this course.");
+      await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
+      await page.goto(`/admin/courses/${slug}`);
+
       // --- A visitor cannot see the draft.
       const visitor = await browser.newContext();
       const visitorPage = await visitor.newPage();
@@ -94,6 +100,11 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await expect(page.getByTestId("course-error")).toHaveCount(0);
       await visitorPage.goto(`/learn/${slug}`);
       await expect(visitorPage.getByRole("heading", { level: 1 })).toContainText(title);
+      // A published course carries no Draft strip, not even for an admin.
+      await page.goto(`/learn/${slug}`);
+      await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
+      await expect(page.getByTestId("draft-strip")).toHaveCount(0);
+      await page.goto(`/admin/courses/${slug}`);
 
       // --- Cover image: a bad file is refused with a plain message and changes nothing.
       const cover = page.getByTestId("cover-control");
@@ -103,8 +114,11 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       ).toBe(true);
       await expect(cover.getByTestId("cover-hint")).toContainText("No cover yet");
       const input = cover.getByTestId("cover-input");
-      await input.setInputFiles({ name: "cover.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>") });
-      await expect(cover.getByTestId("cover-error")).toHaveText("Use a PNG, JPG or WebP image.");
+      // The page was just loaded: until React has attached its handlers a chosen file is ignored, so retry until it counts.
+      await expect(async () => {
+        await input.setInputFiles({ name: "cover.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>") });
+        await expect(cover.getByTestId("cover-error")).toHaveText("Use a PNG, JPG or WebP image.", { timeout: 1500 });
+      }).toPass({ timeout: 15_000 });
       await input.setInputFiles({ name: "big.png", mimeType: "image/png", buffer: Buffer.alloc(2 * 1024 * 1024 + 1) });
       await expect(cover.getByTestId("cover-error")).toContainText("over 2 MB");
       await expect(cover.getByTestId("cover-preview")).toHaveCount(0);
@@ -175,6 +189,9 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await expect(page.getByTestId("course-state")).toHaveText("Draft");
       await visitorPage.goto(`/learn/${slug}`);
       await expect(visitorPage.getByText("E2E Admin Course Renamed")).toHaveCount(0);
+      // The admin sees the strip again now that it is a draft.
+      await page.goto(`/learn/${slug}`);
+      await expect(page.getByTestId("draft-strip")).toBeVisible();
 
       // --- The course list shows it as a draft; no horizontal scroll on a phone.
       await page.goto("/admin/courses");

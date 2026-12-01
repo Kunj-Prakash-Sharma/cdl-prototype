@@ -132,9 +132,22 @@ export async function seedRealCourse(slug: string, title: string, state: "draft"
 
 export async function removeRealCourse(slug: string): Promise<void> {
   if (!slug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  await db().query(`delete from entitlements where course_slug = $1`, [slug]);
   await db().query(`delete from lessons where course_slug = $1`, [slug]);
   await db().query(`delete from course_content where course_slug = $1`, [slug]);
   await db().query(`delete from courses where slug = $1`, [slug]);
+}
+
+/** Gives the learner with this national number (as the e2e login made them) access to an e2e course. */
+export async function grantAccessByPhone(nationalNumber: string, slug: string): Promise<void> {
+  if (!slug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  const { rows } = await db().query<{ id: string }>(`select id from auth_user where "phoneNumber" = $1`, [`+91${nationalNumber}`]);
+  const userId = rows[0]?.id;
+  if (!userId) throw new Error(`no user with phone ${nationalNumber}`);
+  await db().query(
+    `insert into entitlements (user_id, course_slug, source, granted_by) values ($1, $2, 'manual', $1) on conflict do nothing`,
+    [userId, slug],
+  );
 }
 
 /** Puts one seeded lesson in Trash (as the admin's Remove does), e.g. while a learner has the page open. */
