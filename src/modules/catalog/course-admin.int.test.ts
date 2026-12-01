@@ -1,0 +1,274 @@
+// Integration test: real courses (create, edit, publish, read layer) on real Postgres (docs/specs/add-course.md).
+// Queue and analytics are stubbed. Every course made here has a slug starting "int-course-" and is removed up front.
+// Run with: npm run test:int
+import { eq, like } from "drizzle-orm";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/integrations/queue", () => ({ queue: { enqueue: vi.fn(async () => {}) } }));
+vi.mock("@/integrations/analytics", () => ({ analytics: { track: vi.fn() } }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({}) }));
+vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("@/modules/auth/auth", () => ({ auth: {} }));
+
+import { db } from "@/lib/db";
+import { COURSES } from "./courses";
+import { courses, lessons, videos } from "./schema";
+import {
+  courseSlugExists,
+  createCourse,
+  getCourseSummary,
+  listCourses,
+  publishCourse,
+  unpublishCourse,
+  updateCourse,
+} from "./service";
+
+const SAMPLE = COURSES.find((c) => !c.real)!.slug;
+const details = {
+  title: "Public Speaking Basics",
+  tagline: "Speak clearly and calmly in front of any group.",
+  category: "Communication",
+  level: "Beginner",
+  price: 999,
+  listPrice: 1999,
+  instructorName: "Priya Sharma",
+  riasecTypes: ["E", "S"],
+};
+
+beforeAll(async () => {
+  const old = await db.select({ slug: courses.slug }).from(courses).where(like(courses.slug, "int-course-%"));
+  for (const { slug } of old) await db.delete(lessons).where(eq(lessons.courseSlug, slug));
+  await db.delete(courses).where(like(courses.slug, "int-course-%"));
+  await db.delete(courses).where(eq(courses.slug, SAMPLE)); // a sample slug must never be a database row (left behind if the guard is ever broken)
+});
+
+let n = 0;
+const newSlug = () => `int-course-${Date.now()}-${n++}`;
+
+/** A published lesson with a live video of `durationSec`, put straight into the table (no upload needed). */
+async function seedPublishedLesson(courseSlug: string, durationSec: number | null, opts: { trashed?: boolean } = {}) {
+  const [lesson] = await db
+    .insert(lessons)
+    .values({
+      courseSlug,
+      title: "Seeded",
+      position: ++n,
+      description: "A seeded lesson for the tests.",
+      skills: ["Seeds"],
+      publishedAt: new Date(),
+      deletedAt: opts.trashed ? new Date() : null,
+    })
+    .returning({ id: lessons.id });
+  if (durationSec !== null) {
+    const [video] = await db
+      .insert(videos)
+      .values({
+        lessonId: lesson!.id,
+        provider: "fake",
+        providerRef: `int/${lesson!.id}`,
+        state: "ready",
+        declaredSizeBytes: 1000,
+        sizeBytes: 1000,
+        durationSec,
+      })
+      .returning({ id: videos.id });
+    await db.update(lessons).set({ currentVideoId: video!.id }).where(eq(lessons.id, lesson!.id));
+  }
+}
+
+describe("createCourse", () => {
+  it("creates a draft with cleaned details and returns the slug", async () => {
+    const slug = newSlug();
+    const res = await createCourse({ slug, ...details, title: "  Public   Speaking Basics " });
+    expect(res).toEqual({ ok: true, slug });
+    const summary = await getCourseSummary(slug);
+    expect(summary).toMatchObject({
+      slug,
+      kind: "real",
+      state: "draft",
+      title: "Public Speaking Basics",
+      category: "Communication",
+      price: 999,
+      listPrice: 1999,
+      instructorName: "Priya Sharma",
+      riasecTypes: ["E", "S"],
+      hours: 0,
+      coverUrl: null,
+    });
+  });
+
+  it("reports every bad field at once and creates nothing", async () => {
+    const slug = newSlug();
+    const res = await createCourse({ slug, ...details, title: "ab", tagline: "", price: 2000, listPrice: 1000 });
+    expect(res).toEqual({
+      ok: false,
+      code: "invalid_input",
+      fields: { title: "too_short", tagline: "required", listPrice: "list_below_price" },
+    });
+    expect(await courseSlugExists(slug)).toBe(false);
+  });
+
+  it("refuses a badly formed slug", async () => {
+    for (const slug of ["Bad Slug", "ab", "-x-", "UPPER", "a_b_c"]) {
+      expect(await createCourse({ slug, ...details })).toMatchObject({ ok: false, code: "invalid_input" });
+    }
+  });
+
+  it("refuses a slug that a sample course or another real course already uses", async () => {
+    expect(await createCourse({ slug: SAMPLE, ...details })).toEqual({ ok: false, code: "slug_taken" });
+    const slug = newSlug();
+    expect((await createCourse({ slug, ...details })).ok).toBe(true);
+    expect(await createCourse({ slug, ...details, title: "Another title" })).toEqual({ ok: false, code: "slug_taken" });
+    expect((await getCourseSummary(slug))?.title).toBe("Public Speaking Basics"); // the first one was not touched
+  });
+
+  it("lets only one of eight simultaneous creates win", async () => {
+    const slug = newSlug();
+    const results = await Promise.all(Array.from({ length: 8 }, () => createCourse({ slug, ...details })));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok).every((r) => !r.ok && r.code === "slug_taken")).toBe(true);
+  });
+
+  it("rejects input of the wrong type", async () => {
+    expect(await createCourse(null)).toEqual({ ok: false, code: "invalid_input" });
+    expect(await createCourse({ slug: newSlug(), ...details, price: "999" })).toEqual({
+      ok: false,
+      code: "invalid_input",
+    });
+  });
+});
+
+describe("updateCourse", () => {
+  it("changes the details and never the slug", async () => {
+    const slug = newSlug();
+    await createCourse({ slug, ...details });
+    const res = await updateCourse({
+      slug,
+      ...details,
+      title: "Public Speaking Pro",
+      price: 1499,
+      listPrice: 2499,
+      riasecTypes: [],
+    });
+    expect(res).toEqual({ ok: true });
+    expect(await getCourseSummary(slug)).toMatchObject({
+      slug,
+      title: "Public Speaking Pro",
+      price: 1499,
+      listPrice: 2499,
+      riasecTypes: [],
+    });
+  });
+
+  it("returns field errors and keeps the old values", async () => {
+    const slug = newSlug();
+    await createCourse({ slug, ...details });
+    const res = await updateCourse({ slug, ...details, instructorName: "x", level: "Expert" });
+    expect(res).toEqual({
+      ok: false,
+      code: "invalid_input",
+      fields: { level: "invalid", instructorName: "too_short" },
+    });
+    expect((await getCourseSummary(slug))?.instructorName).toBe("Priya Sharma");
+  });
+
+  it("cannot edit a sample course or an unknown one", async () => {
+    expect(await updateCourse({ slug: SAMPLE, ...details })).toEqual({ ok: false, code: "not_found" });
+    expect(await updateCourse({ slug: "int-course-missing", ...details })).toEqual({ ok: false, code: "not_found" });
+  });
+});
+
+describe("publish and unpublish", () => {
+  it("needs a published lesson that is not in Trash", async () => {
+    const slug = newSlug();
+    await createCourse({ slug, ...details });
+    expect(await publishCourse({ slug })).toEqual({ ok: false, code: "no_lessons" });
+    await seedPublishedLesson(slug, 600, { trashed: true });
+    expect(await publishCourse({ slug })).toEqual({ ok: false, code: "no_lessons" });
+    // a draft lesson does not count either
+    await db.insert(lessons).values({ courseSlug: slug, title: "Draft", position: ++n });
+    expect(await publishCourse({ slug })).toEqual({ ok: false, code: "no_lessons" });
+    await seedPublishedLesson(slug, 600);
+    expect(await publishCourse({ slug })).toEqual({ ok: true });
+    expect((await getCourseSummary(slug))?.state).toBe("published");
+  });
+
+  it("is safe to repeat, and unpublish hides the course without deleting anything", async () => {
+    const slug = newSlug();
+    await createCourse({ slug, ...details });
+    await seedPublishedLesson(slug, 600);
+    expect(await publishCourse({ slug })).toEqual({ ok: true });
+    const [first] = await db.select({ at: courses.publishedAt }).from(courses).where(eq(courses.slug, slug));
+    expect(await publishCourse({ slug })).toEqual({ ok: true });
+    const [second] = await db.select({ at: courses.publishedAt }).from(courses).where(eq(courses.slug, slug));
+    expect(second!.at).toEqual(first!.at); // a repeat does not move the publish date
+
+    expect(await unpublishCourse({ slug })).toEqual({ ok: true });
+    expect(await unpublishCourse({ slug })).toEqual({ ok: true });
+    expect((await getCourseSummary(slug))?.state).toBe("draft");
+    expect(await db.select().from(lessons).where(eq(lessons.courseSlug, slug))).toHaveLength(1); // lessons kept
+  });
+
+  it("answers not_found for unknown or sample courses", async () => {
+    expect(await publishCourse({ slug: "int-course-missing" })).toEqual({ ok: false, code: "not_found" });
+    expect(await publishCourse({ slug: SAMPLE })).toEqual({ ok: false, code: "not_found" });
+    expect(await unpublishCourse({ slug: SAMPLE })).toEqual({ ok: false, code: "not_found" });
+    expect(await publishCourse({ slug: 5 })).toEqual({ ok: false, code: "invalid_input" });
+  });
+});
+
+describe("the read layer", () => {
+  it("lists published real courses before the samples and hides drafts unless asked", async () => {
+    const draft = newSlug();
+    const live = newSlug();
+    await createCourse({ slug: draft, ...details });
+    await createCourse({ slug: live, ...details });
+    await seedPublishedLesson(live, 600);
+    await publishCourse({ slug: live });
+
+    const publicList = await listCourses();
+    const slugs = publicList.map((c) => c.slug);
+    expect(slugs).toContain(live);
+    expect(slugs).not.toContain(draft);
+    const firstSample = publicList.findIndex((c) => c.kind === "sample");
+    expect(publicList.slice(0, firstSample).every((c) => c.kind === "real")).toBe(true); // real first
+    expect(publicList.slice(firstSample).every((c) => c.kind === "sample")).toBe(true);
+
+    const adminList = await listCourses({ includeDrafts: true });
+    expect(adminList.map((c) => c.slug)).toContain(draft);
+    expect(adminList.find((c) => c.slug === draft)?.state).toBe("draft");
+  });
+
+  it("shows each course once, even the two that moved out of courses.ts", async () => {
+    const list = await listCourses({ includeDrafts: true });
+    const slugs = list.map((c) => c.slug);
+    expect(new Set(slugs).size).toBe(slugs.length);
+    expect(list.find((c) => c.slug === "interview-modules")?.kind).toBe("real");
+  });
+
+  it("returns samples as published, kind sample, with their own numbers", async () => {
+    const sample = COURSES.find((c) => c.slug === SAMPLE)!;
+    expect(await getCourseSummary(SAMPLE)).toMatchObject({
+      kind: "sample",
+      state: "published",
+      hours: sample.hours,
+      price: sample.price,
+      instructorName: sample.instructor.name,
+    });
+    expect(await getCourseSummary("nope-nope")).toBeUndefined();
+    expect(await courseSlugExists(SAMPLE)).toBe(true);
+  });
+
+  it("computes hours from the live videos of published lessons only", async () => {
+    const slug = newSlug();
+    await createCourse({ slug, ...details });
+    expect((await getCourseSummary(slug))?.hours).toBe(0);
+    await seedPublishedLesson(slug, 3600); // counts
+    await seedPublishedLesson(slug, 3600, { trashed: true }); // in Trash: does not count
+    await seedPublishedLesson(slug, null); // no video: does not count
+    await db.insert(lessons).values({ courseSlug: slug, title: "Draft", position: ++n }); // draft: does not count
+    expect((await getCourseSummary(slug))?.hours).toBe(1);
+    await seedPublishedLesson(slug, 1800);
+    expect((await getCourseSummary(slug))?.hours).toBe(1.5);
+  });
+});
