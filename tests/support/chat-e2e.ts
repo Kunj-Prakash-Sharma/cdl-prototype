@@ -4,6 +4,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { CURRENT_QUESTION_SET } from "../../src/modules/chat/question-set";
 import { latestOtp, newLearnerPhone } from "./e2e";
+import { streamSettled } from "./fixtures";
 
 const items = CURRENT_QUESTION_SET.items;
 export const scoredCount = items.length;
@@ -57,6 +58,7 @@ export async function openChat(page: Page, phone: string = newLearnerPhone()): P
   const code = await requestCode(page, phone);
   await enterCode(page, code);
   await expect(page).toHaveURL(/\/discover$/, { timeout: 15_000 });
+  await streamSettled(page); // the login ends with a full page load, which the fixture's goto does not cover
   await answerStatus(page);
   // The guide says what it is before asking anything (E4-S1: a virtual guide, not a human).
   await expect(page.getByText("virtual guide, not a human")).toBeVisible();

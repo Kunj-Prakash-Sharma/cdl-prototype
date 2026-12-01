@@ -25,9 +25,11 @@ async function MyLearningWithCourses() {
   return <MyLearning ownedSlugs={await ownedCourseSlugs(session.userId)} report={report} siteKey={SITE_KEY} />;
 }
 
+// The fallback has no report card: putting `report` in both the fallback and the content rendered (and queried) the
+// card twice, and streamed two copies of it into the HTML.
 export default function MyLearningPage() {
   return (
-    <Suspense fallback={<MyLearning ownedSlugs={null} report={report} siteKey={SITE_KEY} />}>
+    <Suspense fallback={<MyLearning ownedSlugs={null} siteKey={SITE_KEY} />}>
       <MyLearningWithCourses />
     </Suspense>
   );

@@ -1,7 +1,7 @@
 // Buying courses and bundles in a real browser (375px "mobile" and "desktop" projects), against the TEST database, with
 // the fake payments adapter: the hosted checkout "succeeds" at once and the server confirms it like a real one.
 // Needs network access: the invisible Cloudflare Turnstile widget (dummy keys) loads from Cloudflare.
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "../support/fixtures";
 import { BUNDLES, getCourse } from "../../src/modules/catalog/courses";
 import { enterCode, requestCode } from "../support/chat-e2e";
 import { e2eAdminPhone, latestOtp, newLearnerPhone } from "../support/e2e";

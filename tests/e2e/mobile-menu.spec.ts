@@ -1,5 +1,5 @@
 // The phone menu: it dims and locks the page behind it, and closes on Escape, on a tap outside, and on navigation.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../support/fixtures";
 
 test.beforeEach(({}, testInfo) => {
   test.skip(testInfo.project.name !== "mobile", "the hamburger menu only exists in the phone layout");

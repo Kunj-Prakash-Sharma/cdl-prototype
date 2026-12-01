@@ -2,7 +2,7 @@
 // TEST database. A learner asks for a callback, then an admin (a second browser context) finds it, changes its status
 // and downloads the CSV. Needs network access (Turnstile).
 import { readFileSync } from "node:fs";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "../support/fixtures";
 import { finishQuiz, openChat } from "../support/chat-e2e";
 import { e2eAdminPhone, leadsFor } from "../support/e2e";
 
