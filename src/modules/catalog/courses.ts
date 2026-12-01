@@ -12,6 +12,10 @@ export type CourseCategory =
 /** The six Holland interest types, by letter. Same letters as chat's RIASEC dimensions (catalog does not import chat). */
 export type RiasecType = "R" | "I" | "A" | "S" | "E" | "C";
 
+/**
+ * A SAMPLE course (D67): demo lessons, a simulated player and browser-only purchases, shown faded in the catalog. Real
+ * courses are rows in the `courses` table (D98) and never appear in this file.
+ */
 export type Course = {
   slug: string;
   title: string;
@@ -38,11 +42,6 @@ export type Course = {
   careers: string[];
   modules: Module[];
   resources: Resource[];
-  /**
-   * A real course: its lessons, access and progress come from the database and the video service. Everything else is
-   * a SAMPLE (D67): demo lessons, a simulated player and browser-only purchases. Shown faded in the catalog.
-   */
-  real?: boolean;
 };
 
 export const CATEGORIES: CourseCategory[] = [
@@ -738,98 +737,7 @@ export const COURSES: Course[] = [
       ["Case study pack", "PDF", "2.9 MB"],
     ]),
   },
-  // The client's first two real courses (video content from their playlists). Titles and lesson names are the real ones;
-  // everything else (prices, text, instructor, ratings) is a PLACEHOLDER until the client sends the real details (E7).
-  {
-    slug: "interview-modules",
-    real: true,
-    title: "Interview Modules",
-    tagline: "Placeholder tagline: the client will provide this.",
-    description: "Placeholder description: the client will provide the real course text.",
-    category: "Communication",
-    riasecTypes: ["E", "S"],
-    level: "Beginner",
-    hours: 3,
-    price: 999,
-    listPrice: 1999,
-    rating: 0,
-    reviews: 0,
-    learners: 0,
-    instructor: {
-      name: "Instructor TBC",
-      role: "To be confirmed",
-      initials: "TBC",
-      bio: "Placeholder: the client will provide this.",
-    },
-    theme: { from: "var(--color-brand-500)", to: "var(--color-sun-400)" },
-    icon: MessageCircle,
-    outcomes: ["Placeholder outcome: the client will provide these"],
-    skills: ["Interviews"],
-    careers: ["hr-people-partner", "content-strategist"],
-    modules: curriculum([
-      [
-        "Course videos",
-        [
-          ["Introduction", 4],
-          ["Chapter -1 Introduction Deep Understanding", 31],
-          ["Chapter -2 Types of Interviews", 34],
-          ["Chapter -3 Implicit Elements", 20],
-          ["Chapter -4 Types of Interview Questions", 43],
-          ["Chapter 5 Checklist", 20],
-          ["Chapter -6 Takeaways and Autobiography", 13],
-          ["Chapter -7 Conclusion", 10],
-          ["Interview Assignment", 18],
-        ],
-      ],
-    ]),
-    resources: [],
-  },
-  {
-    slug: "resume-masterclass-modules",
-    real: true,
-    title: "Resume Masterclass Modules",
-    tagline: "Placeholder tagline: the client will provide this.",
-    description: "Placeholder description: the client will provide the real course text.",
-    category: "Communication",
-    riasecTypes: ["C", "E"],
-    level: "Beginner",
-    hours: 2,
-    price: 999,
-    listPrice: 1999,
-    rating: 0,
-    reviews: 0,
-    learners: 0,
-    instructor: {
-      name: "Instructor TBC",
-      role: "To be confirmed",
-      initials: "TBC",
-      bio: "Placeholder: the client will provide this.",
-    },
-    theme: { from: "var(--color-brand-500)", to: "var(--color-sun-400)" },
-    icon: PenTool,
-    outcomes: ["Placeholder outcome: the client will provide these"],
-    skills: ["Resume writing"],
-    careers: ["hr-people-partner", "content-strategist"],
-    modules: curriculum([
-      [
-        "Course videos",
-        [
-          ["The Beginning - Right Mindset | Resume Masterclass", 3],
-          ["Chapter:1 RESUME MASTERCLASS", 22],
-          ["Chapter: 2 RESUME MASTERCLASS", 31],
-          ["Chapter: 3 RESUME MASTERCLASS", 15],
-          ["Chapter: 4 RESUME MASTERCLASS", 10],
-          ["Chapter:5 RESUME MASTERCLASS", 12],
-          ["Chapter:6 RESUME MASTERCLASS", 23],
-          ["Resume Assignment", 22],
-        ],
-      ],
-    ]),
-    resources: [],
-  },
 ];
-
-export const isRealCourse = (course: Course) => course.real === true;
 
 export function getCourse(slug: string) {
   return COURSES.find((c) => c.slug === slug);

@@ -3,11 +3,18 @@ import { ChevronRight } from "lucide-react";
 
 // The admin course list (video, docs/specs/video.md). Only real courses are managed here; the sample courses keep demo content.
 
-export type CourseSummary = { slug: string; title: string; lessons: number; published: number; withVideo: number };
+export type CourseListItem = {
+  slug: string;
+  title: string;
+  state: "draft" | "published";
+  lessons: number;
+  published: number;
+  withVideo: number;
+};
 
 const card = "rounded-3xl bg-white shadow-soft ring-1 ring-slate-200/80";
 
-export function CoursesView({ courses }: { courses: CourseSummary[] }) {
+export function CoursesView({ courses }: { courses: CourseListItem[] }) {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
       <div>
@@ -23,6 +30,11 @@ export function CoursesView({ courses }: { courses: CourseSummary[] }) {
             >
               <span className="min-w-0">
                 <span className="block text-xl font-bold text-ink">{c.title}</span>
+                {c.state === "draft" && (
+                  <span className="mt-1 inline-block rounded-full bg-sun-100 px-2.5 py-0.5 text-xs font-bold text-sun-700">
+                    Draft
+                  </span>
+                )}
                 <span className="mt-1 block text-sm text-slate-600">
                   {c.lessons} lessons · {c.published} published · {c.withVideo} with video
                 </span>

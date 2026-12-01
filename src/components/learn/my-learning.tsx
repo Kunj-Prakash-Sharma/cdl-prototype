@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/misc";
 import { allLessons, COURSES, getCourse, type Course } from "@/modules/catalog/courses";
+import { sampleSummary } from "@/modules/catalog/course-summary";
 import { useAppState, useHydrated } from "@/lib/store";
 import { CourseCard } from "./course-card";
 
@@ -87,7 +88,7 @@ export function MyLearning({ report }: { report?: ReactNode }) {
           ) : (
             <div className="grid gap-4.5 sm:grid-cols-[repeat(auto-fill,minmax(270px,1fr))]">
               {courses.map((c) => (
-                <CourseCard key={c.slug} slug={c.slug} />
+                <CourseCard key={c.slug} course={sampleSummary(c)} />
               ))}
             </div>
           )}
@@ -110,7 +111,7 @@ export function MyLearning({ report }: { report?: ReactNode }) {
             </div>
             <div className="grid gap-4.5 sm:grid-cols-[repeat(auto-fill,minmax(270px,1fr))]">
               {more.map((c) => (
-                <CourseCard key={c.slug} slug={c.slug} />
+                <CourseCard key={c.slug} course={sampleSummary(c)} />
               ))}
             </div>
           </div>

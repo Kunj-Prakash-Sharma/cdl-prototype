@@ -4,22 +4,24 @@ import { useMemo, useState } from "react";
 import { ArrowRight, Lock, Search, Target, Users } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
 import { GuideAvatar } from "@/components/ui/misc";
-import { CATEGORIES, COURSES, isRealCourse, type CourseCategory } from "@/modules/catalog/courses";
+import { CATEGORIES, type CourseCategory } from "@/modules/catalog/courses";
+import type { CourseSummary } from "@/modules/catalog/types";
 import { cn } from "@/lib/format";
 import { CourseCard } from "./course-card";
 
-export function CourseCatalog() {
+/** `all` arrives from the server already in catalog order (published real courses first, then the samples). */
+export function CourseCatalog({ all }: { all: CourseSummary[] }) {
   const [category, setCategory] = useState<CourseCategory | "All">("All");
   const [query, setQuery] = useState("");
 
   const courses = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return COURSES.filter(
+    return all.filter(
       (c) =>
         (category === "All" || c.category === category) &&
         (!q || [c.title, c.tagline, c.category, ...c.skills].some((s) => s.toLowerCase().includes(q))),
-    ).sort((a, b) => Number(isRealCourse(b)) - Number(isRealCourse(a))); // real courses first; the sort is stable
-  }, [category, query]);
+    );
+  }, [all, category, query]);
 
   return (
     <div>
@@ -97,7 +99,7 @@ export function CourseCatalog() {
           </p>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-4.5">
             {courses.map((c) => (
-              <CourseCard key={c.slug} slug={c.slug} className="h-full" />
+              <CourseCard key={c.slug} course={c} className="h-full" />
             ))}
           </div>
           {courses.length === 0 && (

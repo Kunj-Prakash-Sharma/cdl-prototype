@@ -9,7 +9,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Eyebrow, LogoMark } from "@/components/ui/misc";
 import { brand } from "@/config/brand";
 import { sampleChatPreview, sampleCoach, sampleLaunchOffer, sampleOffer, sampleStories } from "@/content/samples";
-import { COURSES } from "@/modules/catalog/courses";
+import { listCourses } from "@/modules/catalog/service";
 import { getHomeQuestion } from "@/modules/chat/service";
 
 // V5 home (D91). Sections: hero + guide preview, courses, student stories, career coach, FAQ, closing CTA.
@@ -62,8 +62,19 @@ const COACH_POINTS = [
   { icon: Route, title: "Plan your next step", body: "Leave with a simple plan for the months ahead." },
 ];
 
+/** The first courses on the home page: published real courses first, then the samples (same order as the catalog). */
+async function ShopCourses() {
+  const courses = (await listCourses()).slice(0, SHOP_COURSE_COUNT);
+  return courses.map((c) => <CourseCard key={c.slug} course={c} className="h-full" />);
+}
+
+function ShopCoursesSkeleton() {
+  return Array.from({ length: SHOP_COURSE_COUNT }, (_, i) => (
+    <div key={i} className="h-80 animate-pulse rounded-[20px] bg-mist motion-reduce:animate-none" aria-hidden />
+  ));
+}
+
 export default function HomePage() {
-  const shopCourses = COURSES.slice(0, SHOP_COURSE_COUNT);
   const homeQuestion = getHomeQuestion();
 
   return (
@@ -148,9 +159,9 @@ export default function HomePage() {
             </p>
           </div>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-4.5">
-            {shopCourses.map((c) => (
-              <CourseCard key={c.slug} slug={c.slug} className="h-full" />
-            ))}
+            <Suspense fallback={<ShopCoursesSkeleton />}>
+              <ShopCourses />
+            </Suspense>
           </div>
           <div className="mt-8 flex justify-center">
             <ButtonLink href="/learn" variant="secondary">

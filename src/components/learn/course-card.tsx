@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { Play } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { Brain, ChartColumn, Code, Landmark, Leaf, Megaphone, MessageCircle, PenTool, Play } from "lucide-react";
 import { ProgressBar } from "@/components/ui/misc";
-import { getCourse, isRealCourse, lessonCount, type CourseCategory } from "@/modules/catalog/courses";
-import { cn, formatPrice } from "@/lib/format";
+import { getCourse, type CourseCategory } from "@/modules/catalog/courses";
+import type { CourseSummary } from "@/modules/catalog/types";
+import { cn, formatHours, formatPrice } from "@/lib/format";
 import { useAppState } from "@/lib/store";
 
 /** Pastel band colour per category (V5 course card). Tokens only. */
@@ -19,16 +21,36 @@ const bandTone: Record<CourseCategory, string> = {
   Sustainability: "bg-sun-100",
 };
 
-export function CourseCard({ slug, reason, className }: { slug: string; reason?: string; className?: string }) {
+/** A real course has no icon of its own: it takes one from its category. A sample course keeps its own (courses.ts). */
+const categoryIcon: Record<CourseCategory, LucideIcon> = {
+  Data: ChartColumn,
+  Design: PenTool,
+  Technology: Code,
+  Business: Brain,
+  Marketing: Megaphone,
+  Finance: Landmark,
+  Communication: MessageCircle,
+  Sustainability: Leaf,
+};
+
+export function CourseCard({
+  course,
+  reason,
+  className,
+}: {
+  course: CourseSummary;
+  reason?: string;
+  className?: string;
+}) {
   const { purchases, progress } = useAppState();
-  const course = getCourse(slug);
-  if (!course) return null;
+  const slug = course.slug;
   // A real course never reads the browser-only demo store: its access and progress come from the server, on its page.
-  const real = isRealCourse(course);
+  const real = course.kind === "real";
   const owned = !real && purchases.includes(slug);
-  const total = lessonCount(course);
+  const total = course.lessonCount;
   const done = progress[slug]?.length ?? 0;
-  const Icon = course.icon;
+  const Icon = getCourse(slug)?.icon ?? categoryIcon[course.category];
+  const hours = formatHours(course.hours);
 
   return (
     <Link
@@ -62,7 +84,8 @@ export function CourseCard({ slug, reason, className }: { slug: string; reason?:
         <div className="flex items-center justify-between gap-2 text-xs font-bold">
           <span className="rounded-md bg-white/90 px-2 py-1 text-ink">{owned ? "Enrolled" : "Free preview"}</span>
           <span className="rounded-md bg-ink/80 px-2 py-1 text-white">
-            {total} lessons · {course.hours} hrs
+            {total} {total === 1 ? "lesson" : "lessons"}
+            {hours && ` · ${hours}`}
           </span>
         </div>
       </div>

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Check, Lock, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/misc";
-import { cn, formatClock, formatPrice } from "@/lib/format";
+import { cn, formatClock, formatHours, formatPrice } from "@/lib/format";
 import type { CourseContentView, LessonView, ProgressView, ResourceView } from "@/modules/catalog/types";
 import { CourseTabs } from "./course-tabs";
 import { LessonDetails } from "./lesson-details";
@@ -101,7 +101,9 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
               {titleHead} <span className="text-brand-600">{titleTail}</span>
             </h1>
             <p className="text-[15px] text-muted">
-              {lessons.length} lessons · {course.hours} hrs · {course.level} · Video course, watch anytime
+              {[`${lessons.length} lessons`, formatHours(course.hours), course.level, "Video course, watch anytime"]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           </div>
 

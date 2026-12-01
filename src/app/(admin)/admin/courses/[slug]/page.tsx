@@ -3,9 +3,9 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CourseLessonsView } from "@/components/admin/course-lessons-view";
 import { requireAdmin } from "@/modules/auth/service";
-import { getCourse, isRealCourse } from "@/modules/catalog/courses";
 import {
   getCourseContent,
+  getCourseSummary,
   getSkillVocabulary,
   listCourseResources,
   listLessons,
@@ -18,8 +18,8 @@ export const metadata: Metadata = { title: "Course lessons" };
 async function Lessons({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   await requireAdmin(`/admin/courses/${slug}`);
-  const course = getCourse(slug);
-  if (!course || !isRealCourse(course)) notFound();
+  const course = await getCourseSummary(slug);
+  if (!course || course.kind !== "real") notFound(); // drafts are managed here too
   const [lessons, vocabulary, resources, trashed, content] = await Promise.all([
     listLessons(slug, { includeDraft: true }),
     getSkillVocabulary(slug),

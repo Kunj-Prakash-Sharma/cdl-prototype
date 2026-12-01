@@ -1,26 +1,34 @@
 import { getSession } from "@/modules/auth/service";
-import { getCourse } from "@/modules/catalog/courses";
-import { getCourseContent, listCourseResourcesForLearners, listLessons, listProgress } from "@/modules/catalog/service";
+import { notFound } from "next/navigation";
+import {
+  getCourseContent,
+  getCourseSummary,
+  listCourseResourcesForLearners,
+  listLessons,
+  listProgress,
+} from "@/modules/catalog/service";
 import { hasAccess } from "@/modules/commerce/service";
 import { RealCourseExperience } from "./real-course-experience";
 
 /**
  * Course page for a REAL course (docs/specs/video.md): published lessons, the learner's access and saved progress come
  * from the database. All of it is request-time work, so the page wraps this component in <Suspense>.
+ * A course that is not published is not found for anyone but an admin (the "draft" strip and the "not available right
+ * now" panel for a buyer are step 6 of docs/specs/add-course.md).
  * The course text comes from `getCourseContent` (the admin's text, or courses.ts until one is saved); the course object
  * itself holds an icon component, so only plain data is passed down.
  */
 export async function RealCourse({ slug }: { slug: string }) {
-  const course = getCourse(slug);
-  if (!course) return null;
+  const [course, session] = await Promise.all([getCourseSummary(slug), getSession()]);
+  if (!course || course.kind !== "real") notFound();
+  if (course.state !== "published" && session?.role !== "admin") notFound();
 
-  const [lessons, session, resources, content] = await Promise.all([
+  const [lessons, resources, content] = await Promise.all([
     listLessons(slug),
-    getSession(),
     listCourseResourcesForLearners(slug),
     getCourseContent(slug),
   ]);
-  if (!content) return null;
+  if (!content) notFound();
   const owned = session ? await hasAccess(session.userId, slug) : false;
   const progress = session ? await listProgress(session.userId, slug) : new Map();
 

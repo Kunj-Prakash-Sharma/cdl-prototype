@@ -1,7 +1,8 @@
 // Seeds local/dev data. Never run against production. Safe to run twice: a course that already has lessons is skipped.
 //
-// Video (docs/specs/video.md, "Dev data"): one published lesson per static course lesson, each with one ready FAKE video
-// (the fake adapter plays public/sample/lecture.mp4), and every admin account gets access to every course.
+// Video (docs/specs/video.md, "Dev data"): one published lesson per SAMPLE course lesson (courses.ts), each with one ready
+// FAKE video (the fake adapter plays public/sample/lecture.mp4), and every admin account gets access to every course,
+// sample and real. Real courses (database rows, D98) get their lessons through the admin screens, not from this script.
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { parseEnv } from "@/lib/env-schema";
@@ -17,6 +18,7 @@ async function main() {
   const { db } = await import("@/lib/db");
   const { authUser } = await import("@/modules/auth/schema");
   const { COURSES } = await import("@/modules/catalog/courses");
+  const { courses: realCourses } = await import("@/modules/catalog/schema");
   const { seedLessonsFor } = await import("@/modules/catalog/seed-data");
   const { lessons, videos } = await import("@/modules/catalog/schema");
   const { entitlements } = await import("@/modules/commerce/schema");
@@ -61,12 +63,16 @@ async function main() {
   }
 
   const admins = await db.select({ id: authUser.id }).from(authUser).where(eq(authUser.role, "admin"));
+  const courseSlugs = [
+    ...COURSES.map((c) => c.slug),
+    ...(await db.select({ slug: realCourses.slug }).from(realCourses)).map((c) => c.slug),
+  ];
   for (const admin of admins) {
-    for (const course of COURSES) {
+    for (const slug of courseSlugs) {
       // The partial unique index keeps one active row per user and course, so re-running adds nothing.
       await db
         .insert(entitlements)
-        .values({ userId: admin.id, courseSlug: course.slug, source: "manual", grantedBy: admin.id })
+        .values({ userId: admin.id, courseSlug: slug, source: "manual", grantedBy: admin.id })
         .onConflictDoNothing();
     }
   }

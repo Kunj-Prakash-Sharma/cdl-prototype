@@ -113,7 +113,7 @@ function CourseTextForm({
       <h2 className="text-xl font-extrabold text-ink">Course page</h2>
       {!content.customised && (
         <p className="rounded-2xl bg-sun-100 px-4 py-3 text-sm text-sun-700">
-          Learners currently see the placeholder text below. Saving replaces it.
+          Learners do not see any course text yet. Add it here and save.
         </p>
       )}
 

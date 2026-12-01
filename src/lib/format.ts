@@ -21,6 +21,12 @@ export function formatClock(totalSeconds: number) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** Course length in plain words: "1 hr", "2.5 hrs". Empty for no length, so a course with no video shows no hours. */
+export function formatHours(hours: number) {
+  if (!(hours > 0)) return "";
+  return `${hours} ${hours === 1 ? "hr" : "hrs"}`;
+}
+
 export function cn(...classes: (string | false | null | undefined)[]) {
   return classes.filter(Boolean).join(" ");
 }
