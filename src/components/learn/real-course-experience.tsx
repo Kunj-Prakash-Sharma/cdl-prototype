@@ -6,7 +6,10 @@ import { Check, Lock, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/misc";
 import { cn, formatClock, formatPrice } from "@/lib/format";
-import type { LessonView, ProgressView } from "@/modules/catalog/types";
+import type { CourseContentView, LessonView, ProgressView, ResourceView } from "@/modules/catalog/types";
+import { CourseTabs } from "./course-tabs";
+import { LessonDetails } from "./lesson-details";
+import { LessonNav, type NavTarget } from "./lesson-nav";
 import { RealPlayer } from "./real-player";
 
 export type RealCourseInfo = {
@@ -17,14 +20,13 @@ export type RealCourseInfo = {
   hours: number;
   price: number;
   listPrice: number;
-  description: string;
-  outcomes: string[];
-  skills: string[];
 };
 
 type Props = {
   course: RealCourseInfo;
+  content: CourseContentView;
   lessons: LessonView[];
+  resources: ResourceView[];
   loggedIn: boolean;
   owned: boolean;
   progress: Record<string, ProgressView>;
@@ -34,7 +36,7 @@ type Props = {
  * V5 course page for a REAL course. Lessons, access and progress arrive from the server (nothing here reads the
  * browser-only demo store). "Buy now" is a disabled placeholder until payments exist.
  */
-export function RealCourseExperience({ course, lessons, loggedIn, owned, progress }: Props) {
+export function RealCourseExperience({ course, content, lessons, resources, loggedIn, owned, progress }: Props) {
   const [completed, setCompleted] = useState<Set<string>>(
     () =>
       new Set(
@@ -45,10 +47,20 @@ export function RealCourseExperience({ course, lessons, loggedIn, owned, progres
   );
   // Opens on the first lesson not finished yet (an owner resumes there); everyone else starts at lesson 1.
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // True only when the "Up next" countdown (or Play now) moved us here: the new lesson then starts by itself.
+  const [autoPlay, setAutoPlay] = useState(false);
+  const go = useCallback((id: string, auto = false) => {
+    setAutoPlay(auto);
+    setSelectedId(id);
+  }, []);
   const resume = (owned && lessons.find((l) => !completed.has(l.id))) || lessons[0];
   const lesson = lessons.find((l) => l.id === selectedId) ?? resume;
   const index = lesson ? lessons.indexOf(lesson) : -1;
   const firstPreview = lessons.find((l) => l.isPreview) ?? lessons[0];
+  const target = (l: LessonView | undefined): NavTarget =>
+    l ? { title: l.title, locked: !owned && !l.isPreview } : null;
+  const previousLesson = index > 0 ? lessons[index - 1] : undefined;
+  const nextLesson = index >= 0 && index < lessons.length - 1 ? lessons[index + 1] : undefined;
 
   const onCompleted = useCallback((id: string) => setCompleted((prev) => new Set(prev).add(id)), []);
 
@@ -128,68 +140,41 @@ export function RealCourseExperience({ course, lessons, loggedIn, owned, progres
               owned={owned}
               loginHref={loginHref}
               onCompleted={onCompleted}
-              onNext={index < lessons.length - 1 ? () => setSelectedId(lessons[index + 1].id) : null}
-              onWatchPreview={() => setSelectedId(firstPreview.id)}
+              next={target(nextLesson)}
+              onNext={(auto) => nextLesson && go(nextLesson.id, auto)}
+              autoPlay={autoPlay}
+              onWatchPreview={() => go(firstPreview.id)}
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex gap-3">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={index === 0}
-                  onClick={() => setSelectedId(lessons[index - 1].id)}
-                  className="shadow-soft sm:text-base"
-                >
-                  ← Previous
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={index === lessons.length - 1}
-                  onClick={() => setSelectedId(lessons[index + 1].id)}
-                  className="shadow-soft sm:text-base"
-                >
-                  Next →
-                </Button>
-              </div>
-              {completed.has(lesson.id) && (
-                <span className="inline-flex min-h-11 items-center gap-2 rounded-full bg-success-50 px-4 text-sm font-bold text-success sm:text-base">
-                  <Check className="size-4" strokeWidth={3} aria-hidden /> Completed
-                </span>
-              )}
-            </div>
+            <LessonNav
+              previous={target(previousLesson)}
+              next={target(nextLesson)}
+              onPrevious={() => previousLesson && go(previousLesson.id)}
+              onNext={() => nextLesson && go(nextLesson.id)}
+            />
+            {completed.has(lesson.id) && (
+              <span className="inline-flex min-h-11 items-center gap-2 self-start rounded-full bg-success-50 px-4 text-sm font-bold text-success sm:text-base">
+                <Check className="size-4" strokeWidth={3} aria-hidden /> Completed
+              </span>
+            )}
 
-            <div className="grid items-start gap-8 pt-3.5 md:grid-cols-[minmax(0,1.75fr)_minmax(240px,1fr)]">
-              <div>
-                <h2 className="text-2xl leading-tight font-bold tracking-[-0.02em] text-ink">About this course</h2>
-                <p className="mt-3.5 text-[17px] leading-relaxed text-body">{course.description}</p>
-                <h3 className="mt-8.5 text-lg font-bold tracking-[-0.01em] text-ink">What you&apos;ll learn</h3>
-                <ul className="mt-3 flex flex-col gap-2.5">
-                  {course.outcomes.map((o) => (
-                    <li key={o} className="flex items-start gap-3 text-base leading-normal text-body sm:text-[17px]">
-                      <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-brand-100 text-brand-700">
-                        <Check className="size-3.5" strokeWidth={3} aria-hidden />
-                      </span>
-                      {o}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="rounded-3xl border border-line bg-white px-5 py-5.5">
-                <p className="text-[13px] font-bold tracking-[1.2px] text-muted uppercase">Skills you&apos;ll build</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {course.skills.map((s) => (
-                    <span
-                      key={s}
-                      className="rounded-full bg-brand-100 px-3.5 py-2 text-sm font-semibold text-brand-700"
-                    >
-                      {s}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <LessonDetails
+              key={`details-${lesson.id}`}
+              lesson={lesson}
+              resources={resources.filter((r) => r.lessonId === lesson.id)}
+              loggedIn={loggedIn}
+              owned={owned}
+              loginHref={loginHref}
+            />
+
+            <CourseTabs
+              content={content}
+              lessons={lessons}
+              resources={resources}
+              loggedIn={loggedIn}
+              owned={owned}
+              loginHref={loginHref}
+            />
           </div>
 
           <aside aria-label="Course content" className="lg:sticky lg:top-24">
@@ -212,7 +197,7 @@ export function RealCourseExperience({ course, lessons, loggedIn, owned, progres
                     <li key={l.id}>
                       <button
                         type="button"
-                        onClick={() => setSelectedId(l.id)}
+                        onClick={() => go(l.id)}
                         aria-current={isCurrent ? "true" : undefined}
                         data-testid="lesson-row"
                         data-locked={isLocked}

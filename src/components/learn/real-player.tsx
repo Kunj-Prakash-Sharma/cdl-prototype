@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Lock, RotateCw, VideoOff } from "lucide-react";
+import { Lock, RotateCw, Trash2, VideoOff } from "lucide-react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { getPlaybackAction, saveProgressAction } from "@/modules/catalog/actions";
 import type { LessonView, PlaybackFailCode } from "@/modules/catalog/types";
+import type { NavTarget } from "./lesson-nav";
+import { UpNext } from "./up-next";
 
 /** A plain HTML5 video (native controls: seek, speed, volume, fullscreen) inside the V5 navy stage. Real files only. */
 
@@ -43,14 +45,30 @@ type Props = {
   owned: boolean;
   loginHref: string;
   onCompleted: (lessonId: string) => void;
-  onNext: (() => void) | null;
+  /** The lesson after this one (null on the last lesson). */
+  next: NavTarget;
+  /** Go to the next lesson; `autoplay` is true when the countdown moved on, so the new lesson starts by itself. */
+  onNext: (autoplay: boolean) => void;
+  /** This lesson was opened by the "Up next" countdown: start playing when it loads (stays paused if the browser blocks it). */
+  autoPlay: boolean;
   onWatchPreview: () => void;
 };
 
 const stage =
   "relative isolate aspect-video min-h-64 w-full overflow-hidden rounded-[22px] bg-brand-950 text-white shadow-glow sm:rounded-[28px]";
 
-export function RealPlayer({ lesson, label, loggedIn, owned, loginHref, onCompleted, onNext, onWatchPreview }: Props) {
+export function RealPlayer({
+  lesson,
+  label,
+  loggedIn,
+  owned,
+  loginHref,
+  onCompleted,
+  next,
+  onNext,
+  autoPlay,
+  onWatchPreview,
+}: Props) {
   const locked = !owned && !lesson.isPreview;
   const [state, setState] = useState<State>({ kind: "loading" });
   const [ended, setEnded] = useState(false);
@@ -154,12 +172,29 @@ export function RealPlayer({ lesson, label, loggedIn, owned, loginHref, onComple
           <p className="max-w-md text-sm text-white/75">This lesson is part of the full course.</p>
           <div className="flex flex-wrap justify-center gap-3">
             <Button variant="sun" disabled>
-              Payments coming soon
+              Buy to unlock — coming soon
             </Button>
             <Button variant="light" onClick={onWatchPreview}>
               Watch a free preview
             </Button>
           </div>
+        </Overlay>
+      </div>
+    );
+  }
+
+  if (state.kind === "error" && state.code === "not_found") {
+    // The lesson was removed (or unpublished) after this page loaded.
+    return (
+      <div className={stage} data-testid="player-removed">
+        <Overlay icon={<Trash2 className="size-6" aria-hidden />} title="This lesson was removed" label={label}>
+          {next ? (
+            <Button variant="sun" onClick={() => onNext(false)}>
+              Next lesson →
+            </Button>
+          ) : (
+            <p className="text-sm text-white/75">There are no more lessons after this one.</p>
+          )}
         </Overlay>
       </div>
     );
@@ -225,8 +260,9 @@ export function RealPlayer({ lesson, label, loggedIn, owned, loginHref, onComple
           const v = e.currentTarget;
           if (pendingSeek.current > 0 && pendingSeek.current < v.duration) v.currentTime = pendingSeek.current;
           pendingSeek.current = 0;
-          if (resumePlaying.current) {
+          if (resumePlaying.current || autoPlay) {
             resumePlaying.current = false;
+            // A browser may refuse to start a video without a tap: then the lesson simply waits, paused.
             void v.play().catch(() => {});
           }
         }}
@@ -253,12 +289,17 @@ export function RealPlayer({ lesson, label, loggedIn, owned, loginHref, onComple
           {watermarkId}
         </span>
       )}
-      {ended && onNext && (
-        <div className="absolute inset-x-0 top-3 z-10 flex justify-center">
-          <Button size="sm" variant="sun" onClick={onNext}>
-            Next lesson →
-          </Button>
-        </div>
+      {ended && (
+        <UpNext
+          next={next}
+          onPlayNow={() => onNext(true)}
+          onReplay={() => {
+            const v = videoRef.current;
+            if (!v) return;
+            v.currentTime = 0;
+            void v.play().catch(() => {});
+          }}
+        />
       )}
     </div>
   );
