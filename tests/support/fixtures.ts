@@ -1,33 +1,37 @@
-// The Playwright `test` every e2e spec imports (instead of "@playwright/test"): the same API, plus a `page` that waits
-// for React's streamed HTML to settle after each goto and reload.
+// The Playwright `test` every e2e spec imports (instead of "@playwright/test"): the same API, but each page reveals
+// React's streamed HTML at once instead of after React's batching delay.
 //
-// Why: a streamed Suspense boundary arrives in a hidden <div id="S:n"> that React reveals a little later (React 19.2
-// batches reveals, up to ~300ms). If hydration reaches the boundary first, React renders it into the page itself and
-// the hidden copy stays until the reveal timer removes it. Users never see it (it is hidden), but in that window every
-// test id inside the boundary matches twice and a strict-mode locator fails at once.
-import { test as base, type Page } from "@playwright/test";
+// Why: a streamed Suspense boundary arrives in a hidden <div id="S:n">. React 19.2 does not move it into the page
+// straight away: `$RC` queues it and `$RV` reveals the queue up to ~300ms later (to batch reveals). If hydration reaches
+// the boundary in that window, React renders it into the page itself and the hidden copy stays until the timer fires.
+// Users never see that copy (it is hidden), but every test id inside it matches twice, and a strict-mode locator fails
+// at once. This happens after any full page load (goto, reload, the login redirect, a form submit), so it is fixed
+// here for every page rather than in each test. Only the timing changes: the page ends up the same as without it.
+import { test as base } from "@playwright/test";
 
 export * from "@playwright/test";
 
-/** Waits until no streamed Suspense segment is still waiting to be revealed. */
-export async function streamSettled(page: Page): Promise<void> {
-  await page.waitForFunction(() => !document.querySelector("div[hidden][id^='S:']"), undefined, { timeout: 10_000 });
+/** The init script. A test that makes its own context (`browser.newContext()`) adds it with `context.addInitScript`. */
+export function revealStreamedBoundariesAtOnce() {
+  type ReactStreamGlobals = { $RB?: unknown[]; $RV?: (queue: unknown[]) => void };
+  const w = window as unknown as ReactStreamGlobals;
+  let completeBoundary: ((...args: unknown[]) => void) | undefined;
+  Object.defineProperty(window, "$RC", {
+    configurable: true,
+    get: () => completeBoundary,
+    // React's inline script assigns `$RC = function (...)`: wrap it so the queue it fills is revealed straight away.
+    set(fn: (...args: unknown[]) => void) {
+      completeBoundary = (...args: unknown[]) => {
+        fn(...args);
+        if (w.$RB?.length && typeof w.$RV === "function") w.$RV(w.$RB);
+      };
+    },
+  });
 }
 
 export const test = base.extend({
-  page: async ({ page }, provide) => {
-    const goto = page.goto.bind(page);
-    const reload = page.reload.bind(page);
-    page.goto = async (...args) => {
-      const response = await goto(...args);
-      await streamSettled(page);
-      return response;
-    };
-    page.reload = async (...args) => {
-      const response = await reload(...args);
-      await streamSettled(page);
-      return response;
-    };
-    await provide(page);
+  context: async ({ context }, provide) => {
+    await context.addInitScript(revealStreamedBoundariesAtOnce);
+    await provide(context);
   },
 });

@@ -1,7 +1,7 @@
 // The chat screens at /discover in a real browser (375px "mobile" and "desktop" projects), against the TEST database.
 // Needs network access: the invisible Cloudflare Turnstile widget (dummy keys) loads from Cloudflare.
 // Counts and stages are derived from CURRENT_QUESTION_SET, never hardcoded.
-import { expect, streamSettled, test, type Locator, type Page } from "../support/fixtures";
+import { expect, test, type Locator, type Page } from "../support/fixtures";
 import { CURRENT_QUESTION_SET } from "../../src/modules/chat/question-set";
 import { awayFromChat, latestOtp, newLearnerPhone } from "../support/e2e";
 import { enterCode } from "../support/chat-e2e";
@@ -40,7 +40,6 @@ async function openChat(page: Page): Promise<string> {
   const code = await requestCode(page, phone);
   await enterCode(page, code);
   await expect(page).toHaveURL(/\/discover$/, { timeout: 15_000 });
-  await streamSettled(page); // the login ends with a full page load, which the fixture's goto does not cover
   await answerStatus(page);
   // The guide says what it is before asking anything (E4-S1: a virtual guide, not a human).
   await expect(page.getByText("virtual guide, not a human")).toBeVisible();

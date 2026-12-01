@@ -1,7 +1,7 @@
 // Buying courses and bundles in a real browser (375px "mobile" and "desktop" projects), against the TEST database, with
 // the fake payments adapter: the hosted checkout "succeeds" at once and the server confirms it like a real one.
 // Needs network access: the invisible Cloudflare Turnstile widget (dummy keys) loads from Cloudflare.
-import { expect, test, type Browser, type Page } from "../support/fixtures";
+import { expect, revealStreamedBoundariesAtOnce, test, type Browser, type Page } from "../support/fixtures";
 import { BUNDLES, getCourse } from "../../src/modules/catalog/courses";
 import { enterCode, requestCode } from "../support/chat-e2e";
 import { e2eAdminPhone, latestOtp, newLearnerPhone } from "../support/e2e";
@@ -34,10 +34,12 @@ async function fillDetails(page: Page, name = "Asha Verma", email = "asha@exampl
 }
 
 async function openCheckout(page: Page) {
-  // A click before hydration does nothing: retry until the dialog shows.
+  // A click before hydration does nothing: retry until the dialog shows. Click only while it is not open yet: the
+  // dialog's code loads on demand and can take over 2s, and a second click would land on its backdrop.
+  const dialog = page.getByRole("dialog");
   await expect(async () => {
-    await unlockButton(page).click({ timeout: 2000 });
-    await expect(page.getByRole("dialog")).toBeVisible({ timeout: 2000 });
+    if (!(await dialog.isVisible())) await unlockButton(page).click({ timeout: 2000 });
+    await expect(dialog).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 20_000 });
   await expect(page.getByTestId("checkout-pay")).toBeVisible({ timeout: 15_000 });
   if (await page.getByTestId("checkout-buyer").getByLabel("Full name").isVisible()) await fillDetails(page);
@@ -225,6 +227,7 @@ test.describe("checkout", () => {
 
 async function adminPage(browser: Browser, projectName: string): Promise<Page> {
   const context = await browser.newContext();
+  await context.addInitScript(revealStreamedBoundariesAtOnce);
   const page = await context.newPage();
   // Index 0 is the auth tests', 1–2 the callbacks tests'; this spec takes the last one.
   await signIn(page, "/admin/coupons", e2eAdminPhone(projectName, 3));
