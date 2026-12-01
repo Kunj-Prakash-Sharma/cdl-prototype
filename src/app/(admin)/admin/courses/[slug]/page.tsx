@@ -30,8 +30,7 @@ async function Lessons({ params }: { params: Promise<{ slug: string }> }) {
   if (!content) notFound();
   return (
     <CourseLessonsView
-      slug={slug}
-      title={course.title}
+      course={course}
       lessons={lessons}
       vocabulary={vocabulary}
       resources={resources}

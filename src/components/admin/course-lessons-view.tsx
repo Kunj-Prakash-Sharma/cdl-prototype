@@ -1,8 +1,15 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { VocabularyEntry } from "@/modules/catalog/skills";
-import type { CourseContentView, LessonView, ResourceView, TrashedLessonView } from "@/modules/catalog/types";
+import type {
+  CourseContentView,
+  CourseSummary,
+  LessonView,
+  ResourceView,
+  TrashedLessonView,
+} from "@/modules/catalog/types";
 import { AdminTabs } from "./admin-tabs";
+import { CourseControls } from "./course-controls";
 import { CourseTextButton } from "./course-text-button";
 import { AddLessonButton, LessonCard } from "./lesson-controls";
 import { TrashView } from "./trash-view";
@@ -11,22 +18,21 @@ import { TrashView } from "./trash-view";
 // client components that reload this page's data after every change.
 
 export function CourseLessonsView({
-  slug,
-  title,
+  course,
   lessons,
   vocabulary,
   resources,
   trashed,
   content,
 }: {
-  slug: string;
-  title: string;
+  course: CourseSummary;
   lessons: LessonView[];
   vocabulary: VocabularyEntry[];
   resources: ResourceView[];
   trashed: TrashedLessonView[];
   content: CourseContentView;
 }) {
+  const { slug, title } = course;
   const published = lessons.filter((l) => l.published).length;
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
@@ -44,6 +50,7 @@ export function CourseLessonsView({
           {lessons.length} lessons · {published} published. A lesson can be published only when its video is ready.
         </p>
       </div>
+      <CourseControls course={course} />
       <CourseTextButton courseSlug={slug} content={content} />
       <AdminTabs
         label="Course content"

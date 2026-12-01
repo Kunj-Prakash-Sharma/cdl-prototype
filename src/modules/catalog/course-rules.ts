@@ -16,6 +16,15 @@ export const MAX_RIASEC_TYPES = 3;
 export const COURSE_LEVELS = ["Beginner", "Intermediate"] as const;
 export type CourseLevel = (typeof COURSE_LEVELS)[number];
 export const RIASEC_TYPES: readonly RiasecType[] = ["R", "I", "A", "S", "E", "C"];
+/** The standard names of Holland's six interest types, for the admin's "suits these interests" chips. */
+export const RIASEC_LABELS: Record<RiasecType, string> = {
+  R: "Realistic",
+  I: "Investigative",
+  A: "Artistic",
+  S: "Social",
+  E: "Enterprising",
+  C: "Conventional",
+};
 
 const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 

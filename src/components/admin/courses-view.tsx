@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { AddCourseButton } from "./course-controls";
 
 // The admin course list (video, docs/specs/video.md). Only real courses are managed here; the sample courses keep demo content.
 
@@ -17,9 +18,12 @@ const card = "rounded-3xl bg-white shadow-soft ring-1 ring-slate-200/80";
 export function CoursesView({ courses }: { courses: CourseListItem[] }) {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
-      <div>
-        <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Courses</h1>
-        <p className="mt-2 text-slate-600">Add lessons, upload their videos and publish them.</p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Courses</h1>
+          <p className="mt-2 text-slate-600">Add a course, then its lessons and videos, and publish it.</p>
+        </div>
+        <AddCourseButton />
       </div>
       <ul className="grid gap-4 sm:grid-cols-2" aria-label="Courses" data-testid="admin-courses">
         {courses.map((c) => (
@@ -44,7 +48,7 @@ export function CoursesView({ courses }: { courses: CourseListItem[] }) {
           </li>
         ))}
       </ul>
-      {courses.length === 0 && <p className="text-slate-600">No courses to manage yet.</p>}
+      {courses.length === 0 && <p className="text-slate-600">No courses yet. Add the first one.</p>}
     </div>
   );
 }
