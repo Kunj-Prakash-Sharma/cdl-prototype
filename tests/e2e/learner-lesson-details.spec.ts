@@ -6,7 +6,13 @@
 import { randomInt } from "node:crypto";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { removeLearnerSeed, seedLearnerLessons, trashLearnerLesson } from "../support/e2e";
+import {
+  removeLearnerSeed,
+  removeRealCourse,
+  seedLearnerLessons,
+  seedRealCourse,
+  trashLearnerLesson,
+} from "../support/e2e";
 
 const COURSE = "interview-modules";
 
@@ -154,5 +160,71 @@ test.describe("learner page: lesson description, skills and files", () => {
     // After a reload the removed lesson is gone from the list.
     await page.reload();
     await expect(row(page, "E2E learner free two")).toHaveCount(0);
+  });
+});
+
+// Real courses live in the database (D98): a page made on the first request, hidden while it is a draft, listed in the
+// catalog and on the home page once published.
+test.describe("a database course on the public pages", () => {
+  test.use({ actionTimeout: 15_000 });
+  test.describe.configure({ mode: "serial" });
+  const LIVE = "e2e-live-course";
+  const DRAFT = "e2e-draft-course";
+
+  test.beforeAll(async () => {
+    await seedRealCourse(LIVE, "E2E Live Course", "published");
+    await seedRealCourse(DRAFT, "E2E Draft Course", "draft");
+    await seedLearnerLessons(LIVE);
+  });
+  test.afterAll(async () => {
+    await removeRealCourse(LIVE);
+    await removeRealCourse(DRAFT);
+  });
+
+  test("a published database course opens, shows its lessons and no placeholder text", async ({ page }) => {
+    await page.goto(`/learn/${LIVE}`);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("E2E Live Course");
+    await expect(page.getByTestId("lesson-row")).toHaveCount(4);
+    // No course text was saved: nothing is invented, and the computed skills come from the lessons.
+    await expect(page.getByTestId("course-description")).toHaveText("");
+    await expect(page.getByTestId("course-skills")).toContainText("Negotiation");
+    await expect(page.getByText(/Placeholder/)).toHaveCount(0);
+  });
+
+  test("a draft course is not found for a visitor, and its name is not in the page title", async ({ page }) => {
+    const response = await page.goto(`/learn/${DRAFT}`);
+    await expect(page.getByText("E2E Draft Course")).toHaveCount(0);
+    await expect(page.getByTestId("lesson-row")).toHaveCount(0);
+    await expect(page.getByText(/could not be found|not found/i).first()).toBeVisible();
+    expect(await page.title()).not.toContain("E2E Draft Course");
+    expect(response).not.toBeNull();
+  });
+
+  test("an unknown slug is not found", async ({ page }) => {
+    await page.goto("/learn/e2e-no-such-course");
+    await expect(page.getByText(/could not be found|not found/i).first()).toBeVisible();
+  });
+
+  test("the catalog and the home page list the published course, never the draft, real ones before samples", async ({
+    page,
+  }) => {
+    await page.goto("/learn");
+    const cards = page.getByRole("link", { name: /.+/ }).filter({ has: page.locator("h3") });
+    await expect(cards.filter({ hasText: "E2E Live Course" })).toHaveCount(1);
+    await expect(cards.filter({ hasText: "E2E Draft Course" })).toHaveCount(0);
+    const firstSample = await cards.evaluateAll((els) =>
+      els.findIndex((el) => el.querySelector('[data-testid="sample-badge"]')),
+    );
+    const live = await cards.evaluateAll((els) => els.findIndex((el) => el.textContent?.includes("E2E Live Course")));
+    expect(live).toBeGreaterThanOrEqual(0);
+    expect(live).toBeLessThan(firstSample); // real before samples
+    await expect(page.getByTestId("sample-badge")).toHaveCount(9);
+    // Search finds a database course by its computed skill.
+    await page.getByRole("searchbox", { name: "Search courses" }).fill("negotiation");
+    await expect(cards.filter({ hasText: "E2E Live Course" })).toHaveCount(1);
+
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "E2E Live Course" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "E2E Draft Course" })).toHaveCount(0);
   });
 });

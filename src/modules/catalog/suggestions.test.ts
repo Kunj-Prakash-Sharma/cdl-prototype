@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { COURSES } from "./courses";
-import { coursesForInterests } from "./suggestions";
+import { rankCourses, type RankableCourse } from "./suggestions";
 
-describe("coursesForInterests", () => {
+const candidates: RankableCourse[] = COURSES;
+const coursesForInterests = (types: Parameters<typeof rankCourses>[1], limit?: number) =>
+  rankCourses(candidates, types, limit);
+
+describe("rankCourses", () => {
   it("puts the course that matches the learner's first interest on top", () => {
     const { courses, fallback } = coursesForInterests(["I", "C", "R"]);
     expect(fallback).toBe(false);
@@ -20,7 +24,7 @@ describe("coursesForInterests", () => {
     const { courses } = coursesForInterests(["R", "I", "A"], 2);
     expect(courses).toHaveLength(2);
     const matching = new Set(
-      COURSES.filter((c) => c.riasecTypes.some((t) => ["R", "I", "A"].includes(t))).map((c) => c.slug),
+      candidates.filter((c) => c.riasecTypes.some((t) => ["R", "I", "A"].includes(t))).map((c) => c.slug),
     );
     for (const course of courses) expect(matching.has(course.slug)).toBe(true);
   });
@@ -28,7 +32,7 @@ describe("coursesForInterests", () => {
   it("falls back to the most popular courses for a flat profile (no code), and says so", () => {
     const { courses, fallback } = coursesForInterests([]);
     expect(fallback).toBe(true);
-    const popular = [...COURSES]
+    const popular = [...candidates]
       .sort((a, b) => b.learners - a.learners)
       .slice(0, 3)
       .map((c) => c.slug);
@@ -42,6 +46,6 @@ describe("coursesForInterests", () => {
   });
 
   it("gives every sample course at least one interest type", () => {
-    for (const course of COURSES) expect(course.riasecTypes.length).toBeGreaterThan(0);
+    for (const course of candidates) expect(course.riasecTypes.length).toBeGreaterThan(0);
   });
 });

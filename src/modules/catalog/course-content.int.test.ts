@@ -17,6 +17,7 @@ import {
   completeVideoUpload,
   createLesson,
   getCourseContent,
+  getCourseSummary,
   removeLesson,
   setCourseContent,
   setPublished,
@@ -30,7 +31,7 @@ const DESCRIPTION = "A clear description of the whole course, at least twenty ch
 const OUTCOMES = ["Write a one-page resume", "Pick the right format"];
 
 beforeAll(async () => {
-  expect(getCourse(REAL)?.real).toBe(true);
+  expect((await getCourseSummary(REAL))?.kind).toBe("real"); // a database course (D98)
   await db.delete(lessons).where(eq(lessons.courseSlug, REAL));
   await db.delete(courseContent).where(inArray(courseContent.courseSlug, [REAL, SAMPLE]));
 });
@@ -55,14 +56,8 @@ async function lesson(skills: string[], opts: { publish?: boolean } = {}) {
 }
 
 describe("getCourseContent", () => {
-  it("falls back to the courses.ts text while there is no row, with no skills yet", async () => {
-    const course = getCourse(REAL)!;
-    expect(await getCourseContent(REAL)).toEqual({
-      description: course.description,
-      outcomes: course.outcomes,
-      skills: [],
-      customised: false,
-    });
+  it("shows nothing (never placeholder text) for a real course with no saved text, and no skills yet", async () => {
+    expect(await getCourseContent(REAL)).toEqual({ description: "", outcomes: [], skills: [], customised: false });
   });
 
   it("shows a sample course exactly as courses.ts has it, and nothing for an unknown slug", async () => {

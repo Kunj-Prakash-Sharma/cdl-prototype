@@ -116,6 +116,27 @@ export async function seedLearnerLessons(courseSlug: string): Promise<void> {
   }
 }
 
+/**
+ * A real course (database row) for the learner-page tests, with the given state, an optional interest list and no
+ * lessons. `removeRealCourse` deletes it with its lessons. Slugs start with "e2e-" so nothing else is touched.
+ */
+export async function seedRealCourse(slug: string, title: string, state: "draft" | "published"): Promise<void> {
+  if (!slug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  await removeRealCourse(slug);
+  await db().query(
+    `insert into courses (slug, title, tagline, category, level, price, list_price, instructor_name, state, published_at)
+     values ($1, $2, 'A course made by the browser tests.', 'Communication', 'Beginner', 499, 999, 'Test Teacher', $3::course_state, case when $3::course_state = 'published' then now() else null end)`,
+    [slug, title, state],
+  );
+}
+
+export async function removeRealCourse(slug: string): Promise<void> {
+  if (!slug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  await db().query(`delete from lessons where course_slug = $1`, [slug]);
+  await db().query(`delete from course_content where course_slug = $1`, [slug]);
+  await db().query(`delete from courses where slug = $1`, [slug]);
+}
+
 /** Puts one seeded lesson in Trash (as the admin's Remove does), e.g. while a learner has the page open. */
 export async function trashLearnerLesson(courseSlug: string, suffix: string): Promise<void> {
   await db().query(`update lessons set deleted_at = now() where course_slug = $1 and title = $2`, [

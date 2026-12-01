@@ -2,7 +2,7 @@
 // Queue and analytics are stubbed. Every course made here has a slug starting "int-course-" and is removed up front.
 // Run with: npm run test:int
 import { eq, like } from "drizzle-orm";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integrations/queue", () => ({ queue: { enqueue: vi.fn(async () => {}) } }));
 vi.mock("@/integrations/analytics", () => ({ analytics: { track: vi.fn() } }));
@@ -14,7 +14,12 @@ import { db } from "@/lib/db";
 import { COURSES } from "./courses";
 import { courses, lessons, videos } from "./schema";
 import {
+  courseExists,
+  coursesForInterests,
   courseSlugExists,
+  createLesson,
+  getCourseContent,
+  setCourseContent,
   createCourse,
   getCourseSummary,
   listCourses,
@@ -23,7 +28,7 @@ import {
   updateCourse,
 } from "./service";
 
-const SAMPLE = COURSES.find((c) => !c.real)!.slug;
+const SAMPLE = COURSES[0]!.slug;
 const details = {
   title: "Public Speaking Basics",
   tagline: "Speak clearly and calmly in front of any group.",
@@ -35,12 +40,16 @@ const details = {
   riasecTypes: ["E", "S"],
 };
 
-beforeAll(async () => {
+/** Removes every course this file made and their lessons: a published one would show up in the catalog the browser tests count. */
+async function cleanUp() {
   const old = await db.select({ slug: courses.slug }).from(courses).where(like(courses.slug, "int-course-%"));
   for (const { slug } of old) await db.delete(lessons).where(eq(lessons.courseSlug, slug));
   await db.delete(courses).where(like(courses.slug, "int-course-%"));
   await db.delete(courses).where(eq(courses.slug, SAMPLE)); // a sample slug must never be a database row (left behind if the guard is ever broken)
-});
+}
+
+beforeAll(cleanUp);
+afterAll(cleanUp);
 
 let n = 0;
 const newSlug = () => `int-course-${Date.now()}-${n++}`;
@@ -93,6 +102,7 @@ describe("createCourse", () => {
       instructorName: "Priya Sharma",
       riasecTypes: ["E", "S"],
       hours: 0,
+      lessonCount: 0,
       coverUrl: null,
     });
   });
@@ -252,6 +262,7 @@ describe("the read layer", () => {
       kind: "sample",
       state: "published",
       hours: sample.hours,
+      lessonCount: sample.modules.flatMap((m) => m.lessons).length,
       price: sample.price,
       instructorName: sample.instructor.name,
     });
@@ -270,5 +281,66 @@ describe("the read layer", () => {
     expect((await getCourseSummary(slug))?.hours).toBe(1);
     await seedPublishedLesson(slug, 1800);
     expect((await getCourseSummary(slug))?.hours).toBe(1.5);
+    expect((await getCourseSummary(slug))?.lessonCount).toBe(3);
+    expect((await getCourseSummary(slug))?.skills).toEqual(["Seeds"]); // computed from the published lessons // the two with and the one without video; not the draft or Trash
+  });
+});
+
+describe("a database course works with the rest of the catalog", () => {
+  it("courseExists (used by access grants) sees real drafts and samples, not unknown slugs", async () => {
+    const slug = newSlug();
+    await createCourse({ slug, ...details });
+    expect(await courseExists(slug)).toBe(true); // a draft counts: an admin may grant access before publishing
+    expect(await courseExists(SAMPLE)).toBe(true);
+    expect(await courseExists("int-course-nope")).toBe(false);
+  });
+
+  it("can get lessons, and an unknown course cannot", async () => {
+    const slug = newSlug();
+    await createCourse({ slug, ...details });
+    const lesson = { title: "First lesson", description: "A short lesson used by the tests.", skills: ["Speaking"] };
+    expect((await createLesson({ courseSlug: slug, ...lesson })).ok).toBe(true);
+    expect(await createLesson({ courseSlug: "int-course-nope", ...lesson })).toEqual({
+      ok: false,
+      code: "invalid_input",
+    });
+  });
+
+  it("has no page text until the admin saves some, then shows it", async () => {
+    const slug = newSlug();
+    await createCourse({ slug, ...details });
+    expect(await getCourseContent(slug)).toEqual({ description: "", outcomes: [], skills: [], customised: false });
+    const text = { description: "A real description of the course, long enough.", outcomes: ["Speak with calm"] };
+    expect(await setCourseContent({ courseSlug: slug, ...text })).toEqual({ ok: true });
+    expect(await getCourseContent(slug)).toMatchObject({ ...text, customised: true });
+  });
+});
+
+describe("course suggestions for the report", () => {
+  it("ranks a published real course by its interest types and never suggests a draft", async () => {
+    const live = newSlug();
+    const draft = newSlug();
+    // Types no sample course has as its FIRST type, so a fresh course with all three outranks the samples.
+    const types = { riasecTypes: ["R", "A", "C"] };
+    await createCourse({ slug: live, ...details, ...types });
+    await createCourse({ slug: draft, ...details, ...types });
+    await seedPublishedLesson(live, 600);
+    await publishCourse({ slug: live });
+
+    const { courses, fallback } = await coursesForInterests(["R", "A", "C"], 20);
+    expect(fallback).toBe(false);
+    const slugs = courses.map((c) => c.slug);
+    expect(slugs).toContain(live);
+    expect(slugs).not.toContain(draft);
+    expect(slugs.indexOf(live)).toBeLessThan(slugs.indexOf(SAMPLE) === -1 ? Infinity : slugs.indexOf(SAMPLE));
+  });
+
+  it("never suggests a real course with no interest types", async () => {
+    const slug = newSlug();
+    await createCourse({ slug, ...details, riasecTypes: [] });
+    await seedPublishedLesson(slug, 600);
+    await publishCourse({ slug });
+    const { courses } = await coursesForInterests(["E", "S", "C"], 50);
+    expect(courses.map((c) => c.slug)).not.toContain(slug);
   });
 });
