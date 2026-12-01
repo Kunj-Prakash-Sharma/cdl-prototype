@@ -1,6 +1,6 @@
 // The admin login page at /admin/login in a real browser (375px "mobile" and "desktop" projects), against the TEST
 // database (D77). Admins are made with the real script. Needs network access (the Turnstile widget loads from Cloudflare).
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../support/fixtures";
 import { createEmailAdmin } from "../support/e2e";
 
 const WRONG = "That email or password is not right.";

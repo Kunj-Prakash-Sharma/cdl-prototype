@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { brand } from "@/config/brand";
 import { LogoMark } from "@/components/ui/misc";
 import { cn } from "@/lib/format";
@@ -21,11 +21,11 @@ export function GuideAvatar({ className }: { className?: string }) {
 /** The guide's speech bubble (V5): soft violet, square corner at the bottom left. */
 export function AiBubble({ children, delay = 0 }: { children: ReactNode; delay?: number }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay, duration: 0.3 }}>
+    <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay, duration: 0.3 }}>
       <p className="max-w-[85%] rounded-[18px] rounded-bl-md bg-brand-50 px-4.5 py-3 text-[15px] leading-relaxed text-ink sm:max-w-[78%]">
         {children}
       </p>
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -43,7 +43,7 @@ export function UserBubble({ children, action }: { children: ReactNode; action?:
 
 export function Typing() {
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} aria-label={`${brand.guideName} is typing`}>
+    <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} aria-label={`${brand.guideName} is typing`}>
       <span className="inline-flex gap-1 rounded-[18px] rounded-bl-md bg-brand-50 px-4.5 py-4">
         {[0, 1, 2].map((i) => (
           <span
@@ -53,6 +53,6 @@ export function Typing() {
           />
         ))}
       </span>
-    </motion.div>
+    </m.div>
   );
 }

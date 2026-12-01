@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import { ArrowLeft, ShieldCheck, Smartphone } from "lucide-react";
+import { useState, useTransition } from "react";
+import { ShieldCheck, Smartphone } from "lucide-react";
 import { sendOtp, verifyOtp } from "@/modules/auth/actions";
 import { nationalDigits } from "@/modules/auth/phone";
 import { Button } from "@/components/ui/button";
 import { authMessage } from "./messages";
+import { OtpCodeStep, useCountdown } from "./otp-code-step";
 import { useTurnstile } from "./use-turnstile";
 
 type Step = "phone" | "code";
@@ -25,19 +26,8 @@ export function LoginForm({ next, siteKey, copy = LOGIN_COPY }: { next: string; 
   const [digits, setDigits] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [resendIn, setResendIn] = useState(0);
+  const [resendIn, setResendIn] = useCountdown();
   const [pending, startTransition] = useTransition();
-  const codeInput = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (resendIn <= 0) return;
-    const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
-    return () => clearTimeout(t);
-  }, [resendIn]);
-
-  useEffect(() => {
-    if (step === "code") codeInput.current?.focus();
-  }, [step]);
 
   function send() {
     setError(null);
@@ -58,7 +48,6 @@ export function LoginForm({ next, siteKey, copy = LOGIN_COPY }: { next: string; 
       const result = await verifyOtp({ phone: `+91${digits}`, code: value, next });
       if (!result.ok) {
         setCode("");
-        codeInput.current?.focus();
         return setError(authMessage(result.code, result.retryAfterSec));
       }
       // Full page load so the navbar and layout re-read the new session cookie. Not router.replace + refresh: the
@@ -72,7 +61,6 @@ export function LoginForm({ next, siteKey, copy = LOGIN_COPY }: { next: string; 
 
   const inputShell =
     "overflow-hidden rounded-[14px] border-[1.5px] border-line transition-colors focus-within:border-brand-600 focus-within:shadow-focus";
-  const mainButton = "mt-5 w-full disabled:border-brand-200 disabled:bg-brand-200 disabled:opacity-100";
   const heading = (title: string, lead: React.ReactNode) => (
     <div className="text-center">
       <span className="inline-grid size-15 place-items-center rounded-[18px] bg-brand-100 text-brand-600">
@@ -99,7 +87,7 @@ export function LoginForm({ next, siteKey, copy = LOGIN_COPY }: { next: string; 
           <label htmlFor="phone" className="mb-1.5 block text-sm font-bold text-ink">
             Mobile number
           </label>
-          {/* V5: the number field is white on the card; the code field below keeps the paper fill. */}
+          {/* V5: the number field is white on the card; the code field keeps the paper fill. */}
           <div className={`flex items-center ${inputShell} bg-white`}>
             <span className="pr-1 pl-4 font-bold text-body">+91</span>
             <input
@@ -125,78 +113,34 @@ export function LoginForm({ next, siteKey, copy = LOGIN_COPY }: { next: string; 
             )
           )}
 
-          <Button type="submit" className={mainButton} disabled={!phoneReady || pending}>
+          <Button
+            type="submit"
+            className="mt-5 w-full disabled:border-brand-200 disabled:bg-brand-200 disabled:opacity-100"
+            disabled={!phoneReady || pending}
+          >
             {pending ? "Sending…" : "Send code"}
           </Button>
         </form>
       ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (code.length === 6 && !pending) verify(code);
-          }}
-        >
-          {heading(
+        <OtpCodeStep
+          heading={heading(
             "Enter the code",
             <>
               We sent a 6-digit code to <span className="font-bold text-ink">+91 {digits}</span>.
             </>,
           )}
-
-          <label htmlFor="code" className="sr-only">
-            6-digit code
-          </label>
-          <input
-            id="code"
-            ref={codeInput}
-            name="code"
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            placeholder="000000"
-            value={code}
-            onChange={(e) => {
-              const value = e.target.value.replace(/\D/g, "").slice(0, 6);
-              setCode(value);
-              if (value.length === 6 && !pending) verify(value);
-            }}
-            className={`autofill-paper min-h-14 w-full text-center text-[22px] font-bold tracking-[0.4em] text-ink outline-none focus:border-brand-600 focus:shadow-focus ${inputShell} bg-paper`}
-            aria-describedby={error ? "login-error" : undefined}
-          />
-
-          {error && <ErrorText>{error}</ErrorText>}
-
-          <Button type="submit" className={mainButton} disabled={code.length !== 6 || pending}>
-            {pending ? "Checking…" : "Verify and log in"}
-          </Button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setStep("phone");
-              setError(null);
-            }}
-            className="mt-1.5 inline-flex min-h-11 w-full items-center justify-center gap-1.5 text-sm font-semibold text-brand-600 hover:text-brand-800"
-          >
-            <ArrowLeft className="size-4" aria-hidden /> Use a different number
-          </button>
-
-          <p className="mt-1 text-center text-sm text-muted">
-            Did not get it?{" "}
-            {resendIn > 0 ? (
-              <span>Resend in {resendIn}s</span>
-            ) : (
-              <button
-                type="button"
-                onClick={send}
-                disabled={pending}
-                className="inline-flex min-h-11 items-center font-semibold text-brand-600 hover:text-brand-800 disabled:opacity-50"
-              >
-                Send a new code
-              </button>
-            )}
-          </p>
-        </form>
+          code={code}
+          onCodeChange={setCode}
+          onSubmit={verify}
+          pending={pending}
+          error={error}
+          resendIn={resendIn}
+          onResend={send}
+          onChangeNumber={() => {
+            setStep("phone");
+            setError(null);
+          }}
+        />
       )}
 
       {/* Invisible bot check mounts here */}

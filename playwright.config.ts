@@ -43,6 +43,8 @@ export default defineConfig({
       APP_URL: `http://localhost:${port}`,
       NEXT_DIST_DIR: ".next-test",
       ADMIN_PHONES: E2E_ADMIN_PHONES.join(","),
+      // The fake payments adapter even when .env switches the app to Razorpay: e2e never opens the real gateway.
+      PAYMENTS_PROVIDER: "fake",
     },
   },
 });

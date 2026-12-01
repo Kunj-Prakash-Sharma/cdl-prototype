@@ -1,6 +1,6 @@
 // The guest quiz and the phone gate in a real browser (D78, D80), against the TEST database.
 // Needs network access: the invisible Cloudflare Turnstile widget (dummy keys) loads from Cloudflare.
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../support/fixtures";
 import {
   answerScored,
   answerStatus,

@@ -1,7 +1,7 @@
 // The chat screens at /discover in a real browser (375px "mobile" and "desktop" projects), against the TEST database.
 // Needs network access: the invisible Cloudflare Turnstile widget (dummy keys) loads from Cloudflare.
 // Counts and stages are derived from CURRENT_QUESTION_SET, never hardcoded.
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "../support/fixtures";
 import { CURRENT_QUESTION_SET } from "../../src/modules/chat/question-set";
 import { awayFromChat, latestOtp, newLearnerPhone } from "../support/e2e";
 import { enterCode } from "../support/chat-e2e";

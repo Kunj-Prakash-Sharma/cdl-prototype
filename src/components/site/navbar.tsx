@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { Menu, X } from "lucide-react";
 import { UserMenu, useLogout } from "@/components/site/user-menu";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -99,7 +100,7 @@ export function Navbar({ session }: { session: SessionView | null }) {
       {/* Dims the page under the open phone menu; a tap on it closes the menu. */}
       <AnimatePresence>
         {open && (
-          <motion.div
+          <m.div
             key="menu-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -162,7 +163,7 @@ export function Navbar({ session }: { session: SessionView | null }) {
 
         <AnimatePresence>
           {open && (
-            <motion.div
+            <m.div
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
@@ -206,7 +207,7 @@ export function Navbar({ session }: { session: SessionView | null }) {
                   </ButtonLink>
                 )}
               </div>
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </header>

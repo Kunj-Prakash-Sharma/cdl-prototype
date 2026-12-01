@@ -2,20 +2,35 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { MyLearning } from "@/components/learn/my-learning";
 import { MyReportCard } from "@/components/report/my-report-card";
+import { env } from "@/lib/env";
+import { requireUser } from "@/modules/auth/service";
+import { ownedCourseSlugs } from "@/modules/commerce/service";
 
 export const metadata: Metadata = {
   title: "My Learning",
 };
 
+// The bot-check site key for the checkout's OTP step (public; the test key outside production, as on /login).
+const SITE_KEY = env.TURNSTILE_SITE_KEY ?? "1x00000000000000000000BB";
+
+// Session and database reads are request-time work: their own Suspense boundaries (Cache Components).
+const report = (
+  <Suspense fallback={null}>
+    <MyReportCard />
+  </Suspense>
+);
+
+async function MyLearningWithCourses() {
+  const session = await requireUser("/my-self");
+  return <MyLearning ownedSlugs={await ownedCourseSlugs(session.userId)} report={report} siteKey={SITE_KEY} />;
+}
+
+// The fallback has no report card: putting `report` in both the fallback and the content rendered (and queried) the
+// card twice, and streamed two copies of it into the HTML.
 export default function MyLearningPage() {
   return (
-    <MyLearning
-      report={
-        // Session and database reads are request-time work: own Suspense boundary (Cache Components).
-        <Suspense fallback={null}>
-          <MyReportCard />
-        </Suspense>
-      }
-    />
+    <Suspense fallback={<MyLearning ownedSlugs={null} siteKey={SITE_KEY} />}>
+      <MyLearningWithCourses />
+    </Suspense>
   );
 }

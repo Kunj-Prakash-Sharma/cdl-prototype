@@ -1,0 +1,219 @@
+"use server";
+
+// Server actions for checkout and the admin coupons page. Thin: zod-validate, require a login, rate-limit, call the
+// service, return a typed `{ ok, code }`. Expected failures never throw. The buyer is always the logged-in user (never an
+// id from the browser), and the price is never taken from the browser: only a kind, a slug and a coupon code.
+import { headers } from "next/headers";
+import { z } from "zod";
+import { sampleOffer } from "@/content/samples";
+import { clientIp } from "@/lib/client-ip";
+import { env } from "@/lib/env";
+import { guardAction } from "@/lib/guard-action";
+import { createLimiter } from "@/lib/limiter";
+import { getSession, requireAdmin, requireUser, updateBuyerContact } from "@/modules/auth/service";
+import { validateName } from "@/modules/chat/service";
+import * as commerce from "./service";
+import type { CommerceResult } from "./types";
+
+// Per learner, per hour (docs/specs/payments.md). The verified OTP login stands in for a bot check, as in leads (D73).
+const HOUR = 60 * 60 * 1000;
+const startLimiter = createLimiter(10, HOUR);
+const couponLimiter = createLimiter(20, HOUR); // previews WITH a code: stops code guessing (per learner, or per IP)
+const checkLimiter = createLimiter(60, HOUR); // logged-out name/email checks before the OTP (D98), per IP
+const confirmLimiter = createLimiter(60, HOUR);
+const statusLimiter = createLimiter(60, HOUR);
+const detailsLimiter = createLimiter(20, HOUR);
+
+const slug = z.string().regex(/^[a-z0-9-]{1,80}$/);
+const productSchema = z.object({
+  kind: z.enum(commerce.PRODUCT_KINDS),
+  slug,
+  couponCode: z.string().max(20).nullish(),
+});
+const orderId = z.uuid();
+const confirmSchema = z.object({
+  orderId,
+  providerRef: z.string().regex(/^order_[A-Za-z0-9]{6,40}$/),
+  paymentRef: z.string().regex(/^pay_[A-Za-z0-9]{6,40}$/),
+  signature: z.string().regex(/^[a-f0-9]{64}$/),
+});
+const statusSchema = z.object({ orderId });
+// Loose bounds here; the real checks (validateName, z.email) run on the trimmed values below.
+const detailsSchema = z.object({ name: z.string().max(200), email: z.string().max(320) });
+const MAX_EMAIL_LENGTH = 254;
+
+const invalid: Extract<CommerceResult, { ok: false }> = { ok: false, code: "invalid_input" };
+// Nobody logged in: the checkout asks for the mobile and the OTP itself instead of leaving the page (D97, D98).
+const loginRequired: Extract<CommerceResult, { ok: false }> = { ok: false, code: "login_required" };
+const limited = (retryAfterSec: number): Extract<CommerceResult, { ok: false }> => ({
+  ok: false,
+  code: "rate_limited",
+  retryAfterSec,
+});
+
+/**
+ * The caller's IP, for limits on logged-out calls (D98): the `x-forwarded-for` entry added by the outermost of our
+ * TRUSTED_PROXY_HOPS proxies (2 behind CloudFront + ALB), never one the client sent. Local dev has no header, so
+ * everyone shares one key there.
+ */
+async function ipKey(): Promise<string> {
+  return `ip:${clientIp((await headers()).get("x-forwarded-for"), env.TRUSTED_PROXY_HOPS) ?? "local"}`;
+}
+
+type DetailsCheck = { ok: true; name: string; email: string } | Extract<CommerceResult, { ok: false }>;
+
+/** The checkout's name (chat's own check, D97) and receipt email checks, shared by the check and the save. */
+function checkDetails(input: { name: string; email: string }): DetailsCheck {
+  const name = validateName(input.name);
+  if (!name.ok) return { ok: false, code: name.reason === "blocked" ? "name_blocked" : "name_invalid" };
+  const email = input.email.trim().toLowerCase();
+  if (email.length > MAX_EMAIL_LENGTH || !z.email().safeParse(email).success)
+    return { ok: false, code: "email_invalid" };
+  return { ok: true, name: name.value, email };
+}
+
+const guarded = <T extends object>(run: () => Promise<CommerceResult<T>>): Promise<CommerceResult<T>> =>
+  guardAction("commerce", run);
+
+export async function previewCheckoutAction(input: unknown) {
+  const parsed = productSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    // Logged out is fine here (D98): the popup shows the price before the OTP. Nothing is owned and there is no buyer.
+    const session = await getSession();
+    if (parsed.data.couponCode?.trim()) {
+      const limit = couponLimiter.hit(session?.userId ?? (await ipKey()), performance.now());
+      if (!limit.ok) return limited(limit.retryAfterSec);
+    }
+    // The suggested code is the offer bar's (set on the server, never by the browser).
+    return commerce.previewCheckout(session?.userId ?? null, { ...parsed.data, offerCode: sampleOffer?.code });
+  });
+}
+
+export async function startCheckoutAction(input: unknown) {
+  const parsed = productSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await getSession();
+    if (!session) return loginRequired;
+    const limit = startLimiter.hit(session.userId, performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+    return commerce.startCheckout(session.userId, parsed.data);
+  });
+}
+
+/**
+ * Checks the name and email a logged-out buyer typed, before the OTP is sent (D98), so a bad name is caught before an
+ * SMS goes out. Saves nothing and needs no login; the save after the OTP checks again. The values are never logged.
+ */
+export async function checkBuyerDetailsAction(input: unknown): Promise<CommerceResult> {
+  const parsed = detailsSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const limit = checkLimiter.hit(await ipKey(), performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+    const checked = checkDetails(parsed.data);
+    return checked.ok ? { ok: true } : checked;
+  });
+}
+
+/**
+ * The checkout's buyer details (D97): the name (chat's own check) and the receipt email, saved on the learner's
+ * profile. The values are never logged.
+ */
+export async function saveBuyerDetailsAction(input: unknown): Promise<CommerceResult> {
+  const parsed = detailsSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await getSession();
+    if (!session) return loginRequired;
+    const limit = detailsLimiter.hit(session.userId, performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+
+    const checked = checkDetails(parsed.data);
+    if (!checked.ok) return checked;
+    const saved = await updateBuyerContact(session.userId, { name: checked.name, email: checked.email });
+    return saved.ok ? { ok: true } : { ok: false, code: "unknown" };
+  });
+}
+
+export async function confirmCheckoutAction(input: unknown) {
+  const parsed = confirmSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireUser("/my-self");
+    const limit = confirmLimiter.hit(session.userId, performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+    return commerce.confirmCheckout(session.userId, parsed.data);
+  });
+}
+
+export async function orderStatusAction(input: unknown) {
+  const parsed = statusSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireUser("/my-self");
+    const limit = statusLimiter.hit(session.userId, performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+    return commerce.getOrderStatus(session.userId, parsed.data.orderId);
+  });
+}
+
+/** The hosted checkout was closed without paying. Returns the order's status (it may have been paid by UPI anyway). */
+export async function cancelCheckoutAction(input: unknown) {
+  const parsed = statusSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireUser("/my-self");
+    const limit = statusLimiter.hit(session.userId, performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+    return commerce.cancelCheckout(session.userId, parsed.data.orderId);
+  });
+}
+
+// ---- Admin: coupons (requireAdmin first on every one; the service checks the role again) --------------------------
+// The list is read by the server-rendered page (app/(admin)/admin/coupons), not through an action.
+
+const createCouponSchema = z.object({
+  code: z.string().max(40),
+  kind: z.enum(commerce.COUPON_KINDS),
+  /** Percent for a percent coupon; whole rupees for a fixed one (turned into paise here). */
+  value: z.number().int().min(0).max(10_000_000),
+  /** "" for any product, else "course:<slug>" or "bundle:<slug>". */
+  product: z.union([z.literal(""), z.string().regex(/^(course|bundle):[a-z0-9-]{1,80}$/)]),
+  /** The last day the coupon works (India time), as YYYY-MM-DD. */
+  endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  maxUses: z.number().int().min(0).max(1_000_000).nullable(),
+});
+
+/** End of the given day in India time (UTC+5:30): the coupon expires at midnight after its last day. */
+const endOfIstDay = (date: string) => new Date(new Date(`${date}T00:00:00+05:30`).getTime() + 24 * 60 * 60 * 1000);
+
+export async function createCouponAction(input: unknown) {
+  const parsed = createCouponSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin("/admin/coupons");
+    const { code, kind, value, product, endsOn, maxUses } = parsed.data;
+    const [productKind, productSlug] = product ? (product.split(":") as [commerce.ProductKind, string]) : [];
+    return commerce.createCoupon(session, {
+      code,
+      kind,
+      value: kind === "fixed" ? value * 100 : value,
+      product: productKind && productSlug ? { kind: productKind, slug: productSlug } : null,
+      endsAt: endOfIstDay(endsOn),
+      maxUses,
+    });
+  });
+}
+
+const setActiveSchema = z.object({ couponId: z.uuid(), active: z.boolean() });
+
+export async function setCouponActiveAction(input: unknown) {
+  const parsed = setActiveSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin("/admin/coupons");
+    return commerce.setCouponActive(session, parsed.data.couponId, parsed.data.active);
+  });
+}

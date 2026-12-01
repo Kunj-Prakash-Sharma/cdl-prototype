@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../support/fixtures";
 
 test("home loads and the discovery CTA is visible", async ({ page }) => {
   await page.goto("/");

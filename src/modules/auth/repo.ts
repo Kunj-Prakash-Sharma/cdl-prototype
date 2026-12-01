@@ -236,6 +236,28 @@ export async function findPhoneByUserId(userId: string): Promise<string | null> 
   return row?.phone ?? null;
 }
 
+/** Name, contact email and phone of one user (PII), or null when there is no such user. */
+export async function findBuyerContact(
+  userId: string,
+): Promise<{ name: string; email: string | null; phone: string | null } | null> {
+  const [row] = await db
+    .select({ name: authUser.name, email: authUser.contactEmail, phone: authUser.phoneNumber })
+    .from(authUser)
+    .where(eq(authUser.id, userId));
+  return row ? { name: row.name, email: row.email || null, phone: row.phone ?? null } : null;
+}
+
+/** Saves the profile name and the contact email together (D97). Never touches the login `email` placeholder. */
+export async function setBuyerContact(userId: string, name: string, email: string): Promise<void> {
+  await db.update(authUser).set({ name, contactEmail: email, updatedAt: new Date() }).where(eq(authUser.id, userId));
+}
+
+/** The learner's own contact email (PII), or null. Never the `@phone.invalid` placeholder in `email`. */
+export async function findContactEmailByUserId(userId: string): Promise<string | null> {
+  const [row] = await db.select({ email: authUser.contactEmail }).from(authUser).where(eq(authUser.id, userId));
+  return row?.email || null;
+}
+
 export async function findNamesByUserIds(userIds: string[]): Promise<Map<string, string>> {
   if (userIds.length === 0) return new Map();
   const rows = await db
