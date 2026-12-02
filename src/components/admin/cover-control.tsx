@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { removeCoverAction } from "@/modules/catalog/actions";
 import { COVER_CONTENT_TYPES, COVER_MAX_BYTES } from "@/modules/catalog/cover-rules";
 import type { CourseSummary } from "@/modules/catalog/types";
+import { Modal } from "@/components/ui/modal";
 import { ConfirmDialog } from "./confirm-dialog";
 import { COURSE_ERROR_TEXT } from "./course-errors";
 import { uploadCoverFile } from "./upload-client";
@@ -117,5 +118,40 @@ export function CoverControl({ course }: { course: CourseSummary }) {
         </p>
       </ConfirmDialog>
     </section>
+  );
+}
+
+/**
+ * A small cover thumbnail with a label, in the course settings row. It opens the full cover control (preview, choose or
+ * replace, remove) in a dialog, so the course page header stays compact (docs/specs/admin-redesign.md, question 5).
+ */
+export function CoverButton({ course }: { course: CourseSummary }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        data-testid="cover-button"
+        className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border-[1.5px] border-line-strong bg-white py-1 pr-4 pl-1.5 text-sm font-bold text-ink hover:border-brand-600"
+      >
+        <span className="relative grid aspect-video h-8 place-items-center overflow-hidden rounded-md bg-mist ring-1 ring-line">
+          {course.coverUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a short-lived signed storage link: not an optimizable static asset
+            <img src={course.coverUrl} alt="" className="size-full object-cover" />
+          ) : (
+            <ImageIcon className="size-4 text-muted" aria-hidden />
+          )}
+        </span>
+        Cover image
+      </button>
+      <Modal open={open} onClose={() => setOpen(false)} label="Cover image" size="md">
+        {open && (
+          <div className="p-6 pr-14 sm:p-7 sm:pr-16">
+            <CoverControl course={course} />
+          </div>
+        )}
+      </Modal>
+    </>
   );
 }

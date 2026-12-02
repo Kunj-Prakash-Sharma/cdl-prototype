@@ -47,3 +47,8 @@ export function formatDate(iso: string) {
     timeZone: "Asia/Kolkata",
   });
 }
+
+/** A calendar day without the year ("5 Dec"), for short labels. Same fixed locale and time zone as `formatDate`. */
+export function formatDateShort(iso: string) {
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+}

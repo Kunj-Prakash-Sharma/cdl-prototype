@@ -6,6 +6,7 @@ import { Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { completeVideoUploadAction, startVideoUploadAction } from "@/modules/catalog/actions";
 import type { CatalogErrorCode } from "@/modules/catalog/types";
+import { probeVideo } from "./thumbnail-capture";
 import { putWithProgress } from "./upload-client";
 
 // Browser upload of one MP4 (docs/specs/video.md, D95): ask the server for a one-hour upload link, PUT the file straight
@@ -22,23 +23,6 @@ const ERROR_TEXT: Partial<Record<CatalogErrorCode, string>> = {
   invalid_state: "This upload was already finished. Refresh the page.",
   unavailable: "Something went wrong on our side. Try again in a moment.",
 };
-
-/** The video's length, read by the browser. `null` when it cannot (for example a codec this browser cannot play). */
-function readDuration(file: File): Promise<number | null> {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
-    const probe = document.createElement("video");
-    const done = (value: number | null) => {
-      URL.revokeObjectURL(url);
-      resolve(value);
-    };
-    probe.preload = "metadata";
-    probe.onloadedmetadata = () =>
-      done(Number.isFinite(probe.duration) ? Math.max(1, Math.round(probe.duration)) : null);
-    probe.onerror = () => done(null);
-    probe.src = url;
-  });
-}
 
 type Phase =
   | { kind: "idle" }
@@ -60,7 +44,7 @@ export function VideoUploader({ lessonId, hasVideo }: { lessonId: string; hasVid
       return setPhase({ kind: "error", message: "The file must be larger than 0 and at most 2 GB." });
     }
     setPhase({ kind: "working", step: "checking", fraction: 0, attempt: 1 });
-    const durationSec = await readDuration(file);
+    const { durationSec, thumbnail } = await probeVideo(file);
     if (durationSec === null) {
       return setPhase({
         kind: "error",
@@ -68,8 +52,24 @@ export function VideoUploader({ lessonId, hasVideo }: { lessonId: string; hasVid
       });
     }
 
-    const start = await startVideoUploadAction({ lessonId, sizeBytes: file.size });
+    const start = await startVideoUploadAction({
+      lessonId,
+      sizeBytes: file.size,
+      ...(thumbnail ? { thumbnail: { contentType: "image/jpeg", sizeBytes: thumbnail.size } } : {}),
+    });
     if (!start.ok) return setPhase({ kind: "error", message: ERROR_TEXT[start.code] ?? ERROR_TEXT.unavailable! });
+
+    // The picture is a bonus: one quick try, and no key is sent when it fails, so the video still goes live.
+    let thumbnailKey: string | undefined;
+    if (thumbnail && start.thumbnail) {
+      const sentPicture = await putWithProgress(
+        start.thumbnail.uploadUrl,
+        thumbnail,
+        start.thumbnail.contentType,
+        () => {},
+      );
+      if (sentPicture) thumbnailKey = start.thumbnail.key;
+    }
 
     const controller = new AbortController();
     abort.current = controller;
@@ -94,7 +94,11 @@ export function VideoUploader({ lessonId, hasVideo }: { lessonId: string; hasVid
     }
 
     setPhase({ kind: "working", step: "verifying", fraction: 1, attempt: 1 });
-    const done = await completeVideoUploadAction({ videoId: start.videoId, durationSec });
+    const done = await completeVideoUploadAction({
+      videoId: start.videoId,
+      durationSec,
+      ...(thumbnailKey ? { thumbnailKey } : {}),
+    });
     if (!done.ok) return setPhase({ kind: "error", message: ERROR_TEXT[done.code] ?? ERROR_TEXT.unavailable! });
     setPhase({ kind: "done", fastStart: done.fastStart });
     router.refresh();

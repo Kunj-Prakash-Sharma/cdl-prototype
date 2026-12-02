@@ -1,36 +1,22 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { createLessonAction, updateLessonAction } from "@/modules/catalog/actions";
-import {
-  DESCRIPTION_MAX,
-  DESCRIPTION_MIN,
-  MAX_SKILLS,
-  SKILL_MAX_LENGTH,
-  SKILL_MIN_LENGTH,
-} from "@/modules/catalog/content-rules";
+import { DESCRIPTION_MAX } from "@/modules/catalog/content-rules";
 import { MAX_TITLE_LENGTH } from "@/modules/catalog/limits";
-import {
-  cleanSkill,
-  effectiveSkills,
-  normalizeSkills,
-  skillKey,
-  suggestSkills,
-  type VocabularyEntry,
-} from "@/modules/catalog/skills";
+import type { VocabularyEntry } from "@/modules/catalog/skills";
 import type { CatalogErrorCode, LessonView } from "@/modules/catalog/types";
 import { ERROR_TEXT } from "./lesson-errors";
 import { ResourcePicker } from "./resource-picker";
 import { ResourceUploadProgress } from "./resource-upload-progress";
 import { SkillChips } from "./skill-chips";
+import { useLessonDraft, type LessonErrors } from "./use-lesson-draft";
 
 // Add / Edit lesson dialog (docs/specs/course-content.md, sections 2 and 3). The same form does both. Limits come from the
 // same constants the server checks. Save stays enabled so the errors are discoverable; focus moves to the first error.
-
-type Errors = { title?: string; description?: string; skills?: string };
 
 const field =
   "min-h-11 w-full min-w-0 rounded-2xl border-[1.5px] border-line-strong bg-white px-4 py-2.5 text-base text-ink outline-none focus:border-brand-600 aria-[invalid=true]:border-danger";
@@ -92,76 +78,28 @@ function LessonForm({
   const router = useRouter();
   const uid = useId();
   const ids = { title: `${uid}-title`, description: `${uid}-description`, skills: `${uid}-skills` };
-  const editing = lesson !== undefined;
-
-  const [title, setTitle] = useState(lesson?.title ?? "");
-  const [description, setDescription] = useState(lesson?.description ?? "");
-  const [preview, setPreview] = useState(lesson?.isPreview ?? false);
-  // `manual` = skills the admin ticked or typed. `dismissed` = suggestions the admin unticked (they never come back).
-  const [manual, setManual] = useState<string[]>(lesson?.skills ?? []);
-  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
-  const [skillsNote, setSkillsNote] = useState<string | null>(null); // "at most 8" notice from a click
+  const {
+    editing,
+    title,
+    setTitle,
+    description,
+    setDescription,
+    preview,
+    setPreview,
+    suggested,
+    selected,
+    vocabularyLabels,
+    skillsNote,
+    validate,
+    toggle,
+    addCustom,
+  } = useLessonDraft({ lesson, vocabulary });
   const [submitted, setSubmitted] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   // Set once the lesson is saved and there are files to send: the form gives way to the upload progress.
   const [uploading, setUploading] = useState<{ lessonId: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-
-  const suggested = useMemo(() => suggestSkills({ title, description, vocabulary }), [title, description, vocabulary]);
-  const selected = effectiveSkills({ manual, suggested, dismissed, autoSelect: !editing });
-  const vocabularyLabels = useMemo(() => vocabulary.map((v) => v.label), [vocabulary]);
-
-  function validate(next = { title, description, selected }): Errors {
-    const found: Errors = {};
-    const t = next.title.trim();
-    if (t.length === 0) found.title = "Enter a title.";
-    else if (t.length > MAX_TITLE_LENGTH) found.title = `Keep the title to ${MAX_TITLE_LENGTH} characters or fewer.`;
-    const d = next.description.trim();
-    if (d.length < DESCRIPTION_MIN)
-      found.description = `Write at least ${DESCRIPTION_MIN} characters so learners know what the lesson covers (now ${d.length}).`;
-    else if (d.length > DESCRIPTION_MAX)
-      found.description = `Keep the description to ${DESCRIPTION_MAX} characters or fewer (now ${d.length}).`;
-    if (!normalizeSkills(next.selected).ok) found.skills = "Add at least one skill.";
-    return found;
-  }
-
-  function toggle(label: string) {
-    const key = skillKey(label);
-    setSkillsNote(null);
-    if (selected.some((s) => skillKey(s) === key)) {
-      setManual((m) => m.filter((s) => skillKey(s) !== key));
-      setDismissed((d) => new Set(d).add(key));
-    } else if (selected.length >= MAX_SKILLS) {
-      setSkillsNote(`A lesson can have at most ${MAX_SKILLS} skills. Remove one first.`);
-    } else {
-      setManual((m) => [...m, cleanSkill(label)]);
-      setDismissed((d) => {
-        const next = new Set(d);
-        next.delete(key);
-        return next;
-      });
-    }
-  }
-
-  function addCustom(raw: string): string | null {
-    const typed = cleanSkill(raw);
-    if (typed.length < SKILL_MIN_LENGTH) return `A skill needs at least ${SKILL_MIN_LENGTH} characters.`;
-    if (typed.length > SKILL_MAX_LENGTH) return `Keep a skill to ${SKILL_MAX_LENGTH} characters or fewer.`;
-    const key = skillKey(typed);
-    if (selected.some((s) => skillKey(s) === key)) return null; // already chosen
-    if (selected.length >= MAX_SKILLS) return `A lesson can have at most ${MAX_SKILLS} skills. Remove one first.`;
-    // Reuse the spelling already in use ("Interview skills", not "interview skill"), so the same skill is never created twice.
-    const known = vocabulary.find((v) => skillKey(v.label) === key)?.label ?? typed;
-    setManual((m) => [...m, known]);
-    setDismissed((d) => {
-      const next = new Set(d);
-      next.delete(key);
-      return next;
-    });
-    setSkillsNote(null);
-    return null;
-  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -199,7 +137,7 @@ function LessonForm({
   }
 
   // After the first Save attempt the errors follow what is typed, so they clear as soon as they are fixed.
-  const shown: Errors = submitted ? validate() : {};
+  const shown: LessonErrors = submitted ? validate() : {};
 
   if (uploading) {
     return (

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Eye, EyeOff, Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { publishCourseAction, unpublishCourseAction } from "@/modules/catalog/actions";
@@ -32,7 +32,7 @@ export function AddCourseButton() {
  * course is not ready: the server decides and the reason is shown (a greyed-out button would not say why, and the
  * screen can be out of date). Unpublish asks first because learners lose sight of the course at once.
  */
-export function CourseControls({ course }: { course: CourseSummary }) {
+export function CourseControls({ course, extra }: { course: CourseSummary; extra?: ReactNode }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
@@ -67,6 +67,7 @@ export function CourseControls({ course }: { course: CourseSummary }) {
             <Eye className="size-4" aria-hidden /> {pending ? "Publishing…" : "Publish course"}
           </Button>
         )}
+        {extra}
       </div>
       <p className="text-sm text-muted" data-testid="course-state-hint">
         {published

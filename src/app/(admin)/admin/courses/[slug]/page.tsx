@@ -21,7 +21,7 @@ async function Lessons({ params }: { params: Promise<{ slug: string }> }) {
   const course = await getCourseSummary(slug);
   if (!course || course.kind !== "real") notFound(); // drafts are managed here too
   const [lessons, vocabulary, resources, trashed, content] = await Promise.all([
-    listLessons(slug, { includeDraft: true }),
+    listLessons(slug, { includeDraft: true, admin: true }),
     getSkillVocabulary(slug),
     listCourseResources(slug),
     listTrash(slug),
@@ -36,6 +36,7 @@ async function Lessons({ params }: { params: Promise<{ slug: string }> }) {
       resources={resources}
       trashed={trashed}
       content={content}
+      nowIso={new Date().toISOString()}
     />
   );
 }

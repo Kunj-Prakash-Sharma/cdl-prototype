@@ -16,7 +16,7 @@ const MAX_ATTEMPTS = 3; // a failed or dropped PUT is retried on the same link (
 
 export function putWithProgress(
   url: string,
-  file: File,
+  file: Blob,
   contentType: string,
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,

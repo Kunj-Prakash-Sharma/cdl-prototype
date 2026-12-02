@@ -3,15 +3,31 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/format";
 
-export type AdminTab = { id: string; label: string; count?: number; panel: ReactNode };
+export type AdminTab = { id: string; label: string; count?: number; /** Amber count badge (something needs attention). */ amber?: boolean; panel: ReactNode };
 
 /**
  * Tabs for an admin page. Every panel stays mounted (hidden when not shown), so a half-typed form or an open list
  * survives switching. Arrow keys, Home and End move between tabs.
  */
-export function AdminTabs({ tabs, label }: { tabs: AdminTab[]; label: string }) {
+export function AdminTabs({
+  tabs,
+  label,
+  value,
+  onValueChange,
+}: {
+  tabs: AdminTab[];
+  label: string;
+  /** Set both to control the open tab from outside (for example a link that jumps to Trash). */
+  value?: string;
+  onValueChange?: (id: string) => void;
+}) {
   const uid = useId();
-  const [active, setActive] = useState(tabs[0]!.id);
+  const [inner, setInner] = useState(tabs[0]!.id);
+  const active = value ?? inner;
+  const setActive = (id: string) => {
+    setInner(id);
+    onValueChange?.(id);
+  };
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
 
   function onKeyDown(e: KeyboardEvent, index: number) {
@@ -62,7 +78,14 @@ export function AdminTabs({ tabs, label }: { tabs: AdminTab[]; label: string }) 
             >
               {tab.label}
               {tab.count !== undefined && tab.count > 0 && (
-                <span className="rounded-full bg-mist px-2 py-0.5 text-xs font-bold text-body">{tab.count}</span>
+                <span
+                  className={cn(
+                    "rounded-full px-2 py-0.5 text-xs font-bold",
+                    tab.amber ? "bg-sun-100 text-sun-700" : "bg-mist text-body",
+                  )}
+                >
+                  {tab.count}
+                </span>
               )}
             </button>
           );
