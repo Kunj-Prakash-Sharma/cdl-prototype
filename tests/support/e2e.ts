@@ -6,15 +6,15 @@ import { assertTestDbUrl } from "./test-db";
 
 /**
  * Numbers that become admins on the e2e server. Each Playwright project and each `--repeat-each` round gets its own,
- * because a number can only ask for a code every 30 seconds and five times a day. Five per project: slots 0 and 1 are
- * auth and callbacks, 2 video-admin, 3 admin-courses, 4 admin-workbench.
+ * because a number can only ask for a code every 30 seconds and five times a day. Six per project: slots 0 and 1 are
+ * auth and callbacks, 2 video-admin, 3 admin-courses, 4 admin-workbench, 5 admin-course-access.
  */
-export const E2E_ADMIN_PHONES = Array.from({ length: 10 }, (_, i) => String(9000000001 + i));
+export const E2E_ADMIN_PHONES = Array.from({ length: 12 }, (_, i) => String(9000000001 + i));
 
 export function e2eAdminPhone(projectName: string, repeatEachIndex: number): string {
   const projectIndex = projectName === "mobile" || projectName === "learner-mobile" ? 0 : 1;
-  const phone = E2E_ADMIN_PHONES[projectIndex * 5 + repeatEachIndex];
-  if (!phone) throw new Error("--repeat-each is limited to 5 rounds; add more numbers to E2E_ADMIN_PHONES");
+  const phone = E2E_ADMIN_PHONES[projectIndex * 6 + repeatEachIndex];
+  if (!phone) throw new Error("--repeat-each is limited to 6 rounds; add more numbers to E2E_ADMIN_PHONES");
   return phone;
 }
 
@@ -148,6 +148,24 @@ export async function grantAccessByPhone(nationalNumber: string, slug: string): 
   await db().query(
     `insert into entitlements (user_id, course_slug, source, granted_by) values ($1, $2, 'manual', $1) on conflict do nothing`,
     [userId, slug],
+  );
+}
+
+/** The slugs this learner (by national number) can open right now, read straight from the database. */
+export async function activeAccessByPhone(nationalNumber: string): Promise<string[]> {
+  const { rows } = await db().query<{ course_slug: string }>(
+    `select e.course_slug from entitlements e join auth_user u on u.id = e.user_id
+     where u."phoneNumber" = $1 and e.revoked_at is null order by e.course_slug`,
+    [`+91${nationalNumber}`],
+  );
+  return rows.map((r) => r.course_slug);
+}
+
+/** Removes every access row (active or revoked) of a learner an e2e test made, so nothing is left behind. */
+export async function removeAccessByPhone(nationalNumber: string): Promise<void> {
+  await db().query(
+    `delete from entitlements where user_id in (select id from auth_user where "phoneNumber" = $1)`,
+    [`+91${nationalNumber}`],
   );
 }
 

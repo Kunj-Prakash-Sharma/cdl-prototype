@@ -187,6 +187,25 @@ test.describe("admin: the lesson workbench", () => {
     await expectFitsScreen(page);
   });
 
+  test("a lesson with no video shows Upload video in view right after it is picked, no scrolling by hand", async () => {
+    const detail = page.getByTestId("admin-lesson-detail");
+    await expect(detail.getByTestId("admin-lesson-video")).toHaveText("No video");
+    const button = detail.getByTestId("admin-lesson-summary-actions").getByRole("button", { name: "Upload video" });
+    const inView = () =>
+      button.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= window.innerHeight && r.height >= 44;
+      });
+    if (page.viewportSize()!.width >= 1024) await expect.poll(inView).toBe(true); // desktop: the list sits beside the lesson, no scroll needed
+    // Pick another lesson from the list (on a phone the page scrolls to it), then the button is in view again.
+    await rows().filter({ hasText: "WB needs two" }).getByTestId("admin-lesson-title").click();
+    await expect(detail.getByTestId("admin-lesson-heading")).not.toHaveText("WB needs one");
+    await rows().filter({ hasText: "WB needs one" }).getByTestId("admin-lesson-title").click();
+    await expect(detail.getByTestId("admin-lesson-heading")).toHaveText("WB needs one");
+    await expect.poll(inView, { timeout: 5000 }).toBe(true);
+    await expectFitsScreen(page);
+  });
+
   test("a video upload carries its thumbnail, which the admin then sees", async () => {
     const detail = page.getByTestId("admin-lesson-detail");
     await expect(detail.getByTestId("admin-lesson-heading")).toHaveText("WB needs one");
@@ -198,9 +217,13 @@ test.describe("admin: the lesson workbench", () => {
         mimeType: "video/mp4",
         buffer: await import("node:fs").then((fs) => fs.readFileSync(path.join(__dirname, "../fixtures/tiny.webm"))),
       });
-      await expect(detail.getByTestId("upload-done")).toBeVisible({ timeout: 4000 });
+      await expect(detail.getByTestId("admin-lesson-video")).toHaveText("Video ready", { timeout: 4000 });
     }).toPass({ timeout: 40_000 });
-    await expect(detail.getByTestId("admin-lesson-video")).toHaveText("Video ready");
+    // The header button is gone once a video is ready; replacing lives in the Video card.
+    await expect(
+      detail.getByTestId("admin-lesson-summary-actions").getByRole("button", { name: "Upload video" }),
+    ).toHaveCount(0);
+    await expect(detail.getByRole("button", { name: "Replace video" })).toBeVisible();
     const picture = detail.getByTestId("lesson-preview").locator("img");
     await expect(picture).toBeVisible();
     await expect(picture).toHaveAttribute("src", /\/thumbnails\/[0-9a-f-]{36}\/thumb\.jpg/);

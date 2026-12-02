@@ -65,6 +65,33 @@ test.describe("learner page: lesson description, skills and files", () => {
     expect(overflow).toBe(false);
   });
 
+  test("a visitor on a paid lesson sees a login panel that returns to that lesson; a logged-in learner sees Buy", async ({
+    page,
+  }) => {
+    await page.goto(`/learn/${COURSE}`);
+    await row(page, "E2E learner paid").click();
+    const panel = page.getByTestId("player-login");
+    await expect(panel).toContainText("Log in to watch this lesson");
+    await expect(page.getByTestId("player-locked")).toHaveCount(0);
+    await expect(panel.getByText(/Buy to unlock/)).toHaveCount(0);
+    const login = panel.getByRole("link", { name: "Log in" });
+    const box = await login.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+    await expect(login).toHaveAttribute("href", /^\/login\?next=%2Flearn%2F.+%3Flesson%3D/);
+    // The free preview stays one tap away.
+    await panel.getByRole("button", { name: "Watch a free preview" }).click();
+    await expect(page.getByTestId("real-player")).toBeVisible();
+    await row(page, "E2E learner paid").click();
+
+    await login.click();
+    await enterCode(page, await requestCode(page, newLearnerPhone()));
+    // Back on the same lesson, now logged in without the course: the Buy panel (unchanged), not the login panel.
+    await expect(page).toHaveURL(new RegExp(`/learn/${COURSE}\\?lesson=`));
+    await expect(row(page, "E2E learner paid")).toHaveAttribute("aria-current", "true");
+    await expect(page.getByTestId("player-locked")).toContainText("Buy to unlock — coming soon");
+    await expect(page.getByTestId("player-login")).toHaveCount(0);
+  });
+
   // The fake video provider gives a URL the test browser cannot decode, so "the video ended" is sent by hand.
   const endVideo = (page: import("@playwright/test").Page) =>
     page.locator("video").evaluate((v) => v.dispatchEvent(new Event("ended")));
@@ -211,15 +238,17 @@ test.describe("learner page: lesson description, skills and files", () => {
     await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
   });
 
-  test("Up next with a locked next lesson has no countdown and a disabled Buy button", async ({ page }) => {
+  test("Up next with a locked next lesson has no countdown and asks a visitor to log in", async ({ page }) => {
     await page.goto(`/learn/${COURSE}`);
     await row(page, "E2E learner free two").click();
     await expect(page.getByTestId("real-player")).toBeVisible();
     await endVideo(page);
     const card = page.getByTestId("up-next");
     await expect(card).toContainText("E2E learner paid");
-    await expect(card.getByTestId("up-next-buy")).toBeDisabled();
-    await expect(card.getByTestId("up-next-buy")).toContainText("Buy to unlock — coming soon");
+    // Logged out: a login link (not a Buy button) that comes back to the next lesson.
+    await expect(card.getByTestId("up-next-buy")).toHaveCount(0);
+    await expect(card.getByTestId("up-next-login")).toContainText("Log in to continue");
+    await expect(card.getByTestId("up-next-login")).toHaveAttribute("href", /^\/login\?next=.*lesson%3D/);
     await expect(page.getByTestId("up-next-countdown")).toHaveCount(0);
     await page.waitForTimeout(6500);
     await expect(row(page, "E2E learner free two")).toHaveAttribute("aria-current", "true");
@@ -243,7 +272,7 @@ test.describe("learner page: lesson description, skills and files", () => {
     await expect(panel).toContainText("This lesson was removed");
     await panel.getByRole("button", { name: /Next lesson/ }).click();
     await expect(row(page, "E2E learner paid")).toHaveAttribute("aria-current", "true");
-    await expect(page.getByTestId("player-locked")).toBeVisible();
+    await expect(page.getByTestId("player-login")).toBeVisible(); // a visitor is asked to log in, not to buy
     // After a reload the removed lesson is gone from the list.
     await page.reload();
     await expect(row(page, "E2E learner free two")).toHaveCount(0);
