@@ -5,7 +5,9 @@ const MB = 1024 * 1024;
 
 describe("validateResourceFile", () => {
   it("accepts an allowed file and returns the safe name, the canonical type and a default title", () => {
-    expect(validateResourceFile({ fileName: "Chapter_5 Checklist.pdf", contentType: "application/pdf", sizeBytes: 2 * MB })).toEqual({
+    expect(
+      validateResourceFile({ fileName: "Chapter_5 Checklist.pdf", contentType: "application/pdf", sizeBytes: 2 * MB }),
+    ).toEqual({
       ok: true,
       fileName: "Chapter_5 Checklist.pdf",
       contentType: "application/pdf",
@@ -20,7 +22,19 @@ describe("validateResourceFile", () => {
   });
 
   it("refuses files that can run in a browser or on a machine, and names with no extension", () => {
-    for (const name of ["a.html", "a.htm", "a.svg", "a.js", "a.exe", "a.sh", "a.bat", "a.php", "a.jar", "README", ".pdf"]) {
+    for (const name of [
+      "a.html",
+      "a.htm",
+      "a.svg",
+      "a.js",
+      "a.exe",
+      "a.sh",
+      "a.bat",
+      "a.php",
+      "a.jar",
+      "README",
+      ".pdf",
+    ]) {
       expect(validateResourceFile({ fileName: name, contentType: "", sizeBytes: 10 })).toEqual({
         ok: false,
         code: "file_type_not_allowed",
@@ -33,27 +47,45 @@ describe("validateResourceFile", () => {
       ok: false,
       code: "file_type_not_allowed",
     });
-    expect(validateResourceFile({ fileName: "a.png", contentType: "application/pdf", sizeBytes: 10 })).toMatchObject({ ok: false });
+    expect(validateResourceFile({ fileName: "a.png", contentType: "application/pdf", sizeBytes: 10 })).toMatchObject({
+      ok: false,
+    });
     expect(validateResourceFile({ fileName: "a.pdf", contentType: "", sizeBytes: 10 })).toMatchObject({ ok: true });
-    expect(validateResourceFile({ fileName: "a.pdf", contentType: "application/octet-stream", sizeBytes: 10 })).toMatchObject({ ok: true });
+    expect(
+      validateResourceFile({ fileName: "a.pdf", contentType: "application/octet-stream", sizeBytes: 10 }),
+    ).toMatchObject({ ok: true });
     // The type that gets signed is always the right one for the extension.
-    expect(validateResourceFile({ fileName: "a.zip", contentType: "application/x-zip-compressed", sizeBytes: 10 })).toMatchObject({
+    expect(
+      validateResourceFile({ fileName: "a.zip", contentType: "application/x-zip-compressed", sizeBytes: 10 }),
+    ).toMatchObject({
       ok: true,
       contentType: "application/zip",
     });
   });
 
   it("checks the size: 50 MB is the limit, empty and fractional sizes are invalid", () => {
-    expect(validateResourceFile({ fileName: "a.pdf", contentType: "", sizeBytes: 50 * MB })).toMatchObject({ ok: true });
-    expect(validateResourceFile({ fileName: "a.pdf", contentType: "", sizeBytes: 50 * MB + 1 })).toEqual({ ok: false, code: "file_too_large" });
+    expect(validateResourceFile({ fileName: "a.pdf", contentType: "", sizeBytes: 50 * MB })).toMatchObject({
+      ok: true,
+    });
+    expect(validateResourceFile({ fileName: "a.pdf", contentType: "", sizeBytes: 50 * MB + 1 })).toEqual({
+      ok: false,
+      code: "file_too_large",
+    });
     for (const sizeBytes of [0, -5, 1.5, Number.NaN]) {
-      expect(validateResourceFile({ fileName: "a.pdf", contentType: "", sizeBytes })).toEqual({ ok: false, code: "invalid_input" });
+      expect(validateResourceFile({ fileName: "a.pdf", contentType: "", sizeBytes })).toEqual({
+        ok: false,
+        code: "invalid_input",
+      });
     }
   });
 
   it("judges a file by its cleaned name, so a path trick cannot hide a bad extension", () => {
-    expect(validateResourceFile({ fileName: "../../evil.html", contentType: "", sizeBytes: 10 })).toMatchObject({ ok: false });
-    expect(validateResourceFile({ fileName: "report.html.pdf", contentType: "application/pdf", sizeBytes: 10 })).toMatchObject({
+    expect(validateResourceFile({ fileName: "../../evil.html", contentType: "", sizeBytes: 10 })).toMatchObject({
+      ok: false,
+    });
+    expect(
+      validateResourceFile({ fileName: "report.html.pdf", contentType: "application/pdf", sizeBytes: 10 }),
+    ).toMatchObject({
       ok: true,
       fileName: "report.html.pdf",
     });

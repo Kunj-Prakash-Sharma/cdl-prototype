@@ -5,7 +5,12 @@ import { attachmentDisposition } from "./types";
 describe("fake storage", () => {
   it("uploadUrl points at the dev route and remembers the declared size for head", async () => {
     const storage = createFakeStorage();
-    const url = await storage.uploadUrl({ key: "resources/a/b.pdf", contentType: "application/pdf", sizeBytes: 99, expiresInSec: 60 });
+    const url = await storage.uploadUrl({
+      key: "resources/a/b.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 99,
+      expiresInSec: 60,
+    });
     expect(url).toBe("/api/dev/fake-resource/resources/a/b.pdf");
     expect(await storage.head("resources/a/b.pdf")).toEqual({ sizeBytes: 99 });
   });
@@ -73,4 +78,3 @@ describe("fake storage: viewUrl", () => {
     expect(Number(url.searchParams.get("exp"))).toBeGreaterThanOrEqual(before + 3600 * 1000);
   });
 });
-

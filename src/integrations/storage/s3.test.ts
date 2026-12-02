@@ -17,7 +17,12 @@ const plain = () => createS3Storage({ client: createS3Client("ap-south-1"), buck
 describe("s3 storage: uploadUrl", () => {
   it("is a presigned PUT for the key with content type and size signed, and no checksum parameters", async () => {
     const url = new URL(
-      await plain().uploadUrl({ key: "resources/abc/notes.pdf", contentType: "application/pdf", sizeBytes: 1234, expiresInSec: 600 }),
+      await plain().uploadUrl({
+        key: "resources/abc/notes.pdf",
+        contentType: "application/pdf",
+        sizeBytes: 1234,
+        expiresInSec: 600,
+      }),
     );
     expect(url.hostname).toContain("test-bucket");
     expect(url.pathname).toBe("/resources/abc/notes.pdf");
@@ -32,7 +37,12 @@ describe("s3 storage: uploadUrl", () => {
 describe("s3 storage: downloadUrl", () => {
   it("is a presigned GET that downloads as an attachment with the given name", async () => {
     const url = new URL(
-      await plain().downloadUrl({ key: "resources/abc/notes.pdf", fileName: "notes.pdf", contentType: "application/pdf", expiresInSec: 300 }),
+      await plain().downloadUrl({
+        key: "resources/abc/notes.pdf",
+        fileName: "notes.pdf",
+        contentType: "application/pdf",
+        expiresInSec: 300,
+      }),
     );
     expect(url.pathname).toBe("/resources/abc/notes.pdf");
     expect(url.searchParams.get("X-Amz-Expires")).toBe("300");
@@ -52,9 +62,7 @@ describe("s3 storage: downloadUrl", () => {
 
 describe("s3 storage: viewUrl", () => {
   it("is a presigned GET that shows the file inline with its type, and expires", async () => {
-    const url = new URL(
-      await plain().viewUrl({ key: "covers/c/a.png", contentType: "image/png", expiresInSec: 3600 }),
-    );
+    const url = new URL(await plain().viewUrl({ key: "covers/c/a.png", contentType: "image/png", expiresInSec: 3600 }));
     expect(url.pathname).toBe("/covers/c/a.png");
     expect(url.searchParams.get("X-Amz-Expires")).toBe("3600");
     expect(url.searchParams.get("response-content-disposition")).toBe("inline");

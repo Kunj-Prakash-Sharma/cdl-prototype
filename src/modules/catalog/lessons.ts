@@ -14,13 +14,32 @@ import * as repo from "./repo";
 import * as s from "./schemas";
 import { startThumbnailUpload, thumbnailViewUrl, verifyThumbnail, type ThumbnailUpload } from "./video-thumbnails";
 import { buildVocabulary, normalizeSkills, type VocabularyEntry } from "./skills";
-import type { CatalogResult, CourseAdminStats, LessonView, TrashedLessonView, VideoHistoryEntry, VideoStateView } from "./types";
+import type {
+  CatalogResult,
+  CourseAdminStats,
+  LessonView,
+  TrashedLessonView,
+  VideoHistoryEntry,
+  VideoStateView,
+} from "./types";
 
-type AdminExtras = Pick<LessonView, "thumbnailUrl" | "olderVideoUntil" | "previousVersionCount" | "fileCount" | "progressLearners">;
-const NO_EXTRAS: AdminExtras = { thumbnailUrl: null, olderVideoUntil: null, previousVersionCount: 0, fileCount: 0, progressLearners: 0 };
+type AdminExtras = Pick<
+  LessonView,
+  "thumbnailUrl" | "olderVideoUntil" | "previousVersionCount" | "fileCount" | "progressLearners"
+>;
+const NO_EXTRAS: AdminExtras = {
+  thumbnailUrl: null,
+  olderVideoUntil: null,
+  previousVersionCount: 0,
+  fileCount: 0,
+  progressLearners: 0,
+};
 
 /** The previous-version facts of one lesson (docs/specs/admin-redesign.md): how many, and until when the last one is kept. */
-function versionFacts(lesson: repo.LessonRow, mine: repo.VideoRow[]): Pick<AdminExtras, "olderVideoUntil" | "previousVersionCount"> {
+function versionFacts(
+  lesson: repo.LessonRow,
+  mine: repo.VideoRow[],
+): Pick<AdminExtras, "olderVideoUntil" | "previousVersionCount"> {
   const older = mine.filter((v) => v.state === "ready" && v.id !== lesson.currentVideoId);
   const kept = older.filter((v) => v.purgedAt === null && v.replacedAt !== null);
   const latest = kept.reduce<number>((max, v) => Math.max(max, v.replacedAt!.getTime()), 0);
@@ -183,7 +202,10 @@ export async function removeLesson(input: unknown, actorId?: string): Promise<Ca
     );
   } catch (err) {
     // The removal stands. Without the job the lesson simply stays in Trash until an admin deletes it permanently.
-    logger.error("could not queue the lesson erase", { lessonId, errorName: err instanceof Error ? err.name : "unknown" });
+    logger.error("could not queue the lesson erase", {
+      lessonId,
+      errorName: err instanceof Error ? err.name : "unknown",
+    });
   }
   return { ok: true, eraseOn: iso(new Date(deletedAt.getTime() + TRASH_RETENTION_SEC * 1000)) };
 }
@@ -271,7 +293,10 @@ export async function startVideoUpload(
  * video. A missing, empty or wrong-sized file marks the video failed and leaves the old video live. A fast-start
  * warning (`fastStart: false`) is returned, never blocks.
  */
-export async function completeVideoUpload(input: unknown, actorId?: string): Promise<CatalogResult<{ fastStart: boolean }>> {
+export async function completeVideoUpload(
+  input: unknown,
+  actorId?: string,
+): Promise<CatalogResult<{ fastStart: boolean }>> {
   const parsed = s.completeVideoUploadInput.safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid_input" };
   const { videoId, durationSec, thumbnailKey } = parsed.data;
@@ -308,7 +333,11 @@ export async function completeVideoUpload(input: unknown, actorId?: string): Pro
 
   if (outcome.oldVideoId) {
     await queuePurgeAfterCommit(outcome.oldVideoId, outcome.replacedAtMs);
-    await recordAudit(actorId, "video_replaced", { courseSlug: (await repo.getLesson(row.lessonId))?.courseSlug, lessonId: row.lessonId, videoId });
+    await recordAudit(actorId, "video_replaced", {
+      courseSlug: (await repo.getLesson(row.lessonId))?.courseSlug,
+      lessonId: row.lessonId,
+      videoId,
+    });
   }
   return { ok: true, fastStart: outcome.fastStart };
 }
@@ -329,21 +358,23 @@ export async function listVideoHistory(input: unknown): Promise<CatalogResult<{ 
   const lesson = await repo.getLesson(parsed.data.lessonId);
   if (!lesson) return { ok: false, code: "not_found" };
   const rows = await repo.listReadyVideos(lesson.id);
-  const versions = await Promise.all(rows.map(async (v): Promise<VideoHistoryEntry> => {
-    const status = v.id === lesson.currentVideoId ? "live" : v.purgedAt ? "expired" : "previous";
-    return {
-      thumbnailUrl: status === "expired" ? null : await thumbnailViewUrl(v.thumbnailKey),
-      id: v.id,
-      status,
-      uploadedAt: v.createdAt.toISOString(),
-      durationSec: v.durationSec,
-      sizeBytes: v.sizeBytes,
-      restorableUntil:
-        status === "previous" && v.replacedAt
-          ? new Date(v.replacedAt.getTime() + FILE_PURGE_DELAY_SEC * 1000).toISOString()
-          : null,
-    };
-  }));
+  const versions = await Promise.all(
+    rows.map(async (v): Promise<VideoHistoryEntry> => {
+      const status = v.id === lesson.currentVideoId ? "live" : v.purgedAt ? "expired" : "previous";
+      return {
+        thumbnailUrl: status === "expired" ? null : await thumbnailViewUrl(v.thumbnailKey),
+        id: v.id,
+        status,
+        uploadedAt: v.createdAt.toISOString(),
+        durationSec: v.durationSec,
+        sizeBytes: v.sizeBytes,
+        restorableUntil:
+          status === "previous" && v.replacedAt
+            ? new Date(v.replacedAt.getTime() + FILE_PURGE_DELAY_SEC * 1000).toISOString()
+            : null,
+      };
+    }),
+  );
   return { ok: true, versions };
 }
 
@@ -365,7 +396,10 @@ export async function previewVideo(
   if (found.video.purgedAt) return { ok: false, code: "file_removed" };
   const limit = adminPreviewLimiter.hit(`admin:${adminKey}`, Date.now());
   if (!limit.ok) return { ok: false, code: "rate_limited" };
-  const { url, expiresAt } = await video.getPlayback({ providerRef: found.video.providerRef, expiresInSec: PREVIEW_URL_SEC });
+  const { url, expiresAt } = await video.getPlayback({
+    providerRef: found.video.providerRef,
+    expiresInSec: PREVIEW_URL_SEC,
+  });
   return { ok: true, url, expiresAt: expiresAt.toISOString() };
 }
 

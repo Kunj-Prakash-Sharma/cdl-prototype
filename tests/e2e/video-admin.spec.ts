@@ -7,7 +7,6 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { enterCode, requestCode } from "../support/chat-e2e";
 import { e2eAdminPhone, seedVideoHistory } from "../support/e2e";
 
-
 /** Nothing may be wider than the screen. (A phone-emulating browser grows its layout to fit wide content, so scrollWidth alone can lie: check every element's right edge against the real screen width.) */
 async function expectFitsScreen(page: Page) {
   const width = page.viewportSize()!.width;
@@ -76,8 +75,12 @@ test.describe("video: catalog and admin lessons", () => {
     await expect(editPage).toBeFocused();
     await page.reload();
     await editPage.click();
-    await expect(pageDialog.getByLabel("Course description")).toHaveValue(`A real description of ${courseTitle} for the e2e test.`);
-    await expect(pageDialog.getByLabel("What you'll learn")).toHaveValue("Answer questions calmly\nPrepare a short story");
+    await expect(pageDialog.getByLabel("Course description")).toHaveValue(
+      `A real description of ${courseTitle} for the e2e test.`,
+    );
+    await expect(pageDialog.getByLabel("What you'll learn")).toHaveValue(
+      "Answer questions calmly\nPrepare a short story",
+    );
     await expect(pageDialog.getByText(/currently see the placeholder/)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(pageDialog).toBeHidden();
@@ -112,7 +115,9 @@ test.describe("video: catalog and admin lessons", () => {
     await expect(bodyLanguage).toHaveAttribute("aria-pressed", "true");
     await interview.click();
     await expect(interview).toHaveAttribute("aria-pressed", "false");
-    await addDialog.getByLabel("Description").fill("Practice answering interview questions with confident posture and a calm voice.");
+    await addDialog
+      .getByLabel("Description")
+      .fill("Practice answering interview questions with confident posture and a calm voice.");
     await expect(interview).toHaveAttribute("aria-pressed", "false"); // still off: the admin said no
     await expect(bodyLanguage).toHaveAttribute("aria-pressed", "true");
     await addDialog.getByLabel("Add a skill").fill("Poise");
@@ -195,7 +200,10 @@ test.describe("video: catalog and admin lessons", () => {
     const files = detail.getByTestId("admin-resource");
     await expect(files).toHaveCount(2);
     await expect(files.first()).toContainText("Ready");
-    await detail.getByRole("button", { name: /^Rename file/ }).first().click();
+    await detail
+      .getByRole("button", { name: /^Rename file/ })
+      .first()
+      .click();
     const renameDialog = page.getByRole("dialog", { name: "Rename file" });
     await renameDialog.getByLabel("Name shown to learners").fill("Study notes");
     await renameDialog.getByRole("button", { name: "Save" }).click();
@@ -242,7 +250,10 @@ test.describe("video: catalog and admin lessons", () => {
     await expect(detail.getByTestId("admin-lesson-heading")).toHaveText(`${stamp} one`);
     await expect(titleField).toHaveValue(`${stamp} renamed`);
     await pick(second);
-    await page.getByRole("dialog", { name: "Discard changes?" }).getByRole("button", { name: "Discard changes" }).click();
+    await page
+      .getByRole("dialog", { name: "Discard changes?" })
+      .getByRole("button", { name: "Discard changes" })
+      .click();
     await expect(detail.getByTestId("admin-lesson-heading")).toHaveText(`${stamp} two`);
     await pick(first);
     await expect(titleField).toHaveValue(`${stamp} one`); // the discarded typing is gone
@@ -262,7 +273,10 @@ test.describe("video: catalog and admin lessons", () => {
     await expect(cards.nth(before + 1).getByTestId("admin-lesson-title")).toHaveText(`${stamp} renamed`);
 
     // Drag and drop with the keyboard: Space lifts the handle, an arrow moves it, Space drops it. It is saved.
-    await cards.nth(before + 1).getByTestId("lesson-drag-handle").focus();
+    await cards
+      .nth(before + 1)
+      .getByTestId("lesson-drag-handle")
+      .focus();
     // dnd-kit starts and moves asynchronously: give each key a moment, as a person would.
     await page.keyboard.press("Space");
     await page.waitForTimeout(400);
@@ -345,7 +359,9 @@ test.describe("video: catalog and admin lessons", () => {
     // Trash: the amber chip and the tab show it; the lesson waits there with its erase date (30 days is not "soon").
     // Restore puts it back in the SAME place.
     const trashChip = page.getByTestId("trash-chip");
-    await expect(trashChip).toContainText(`Trash: ${trashedBefore + 1} ${trashedBefore === 0 ? "lesson," : "lessons,"}`);
+    await expect(trashChip).toContainText(
+      `Trash: ${trashedBefore + 1} ${trashedBefore === 0 ? "lesson," : "lessons,"}`,
+    );
     await trashChip.click();
     await expect(page.getByRole("tab", { name: /^Trash/ })).toHaveAttribute("aria-selected", "true");
     const trashed = page.getByTestId("trash-lesson").filter({ hasText: `${stamp} renamed` });
@@ -365,7 +381,10 @@ test.describe("video: catalog and admin lessons", () => {
     // Delete permanently needs the title typed; the button stays off until it matches.
     await pick(cards.nth(before + 1));
     await detail.getByRole("button", { name: /^Remove .*renamed/ }).click();
-    await page.getByRole("dialog", { name: "Remove this lesson?" }).getByRole("button", { name: "Remove lesson" }).click();
+    await page
+      .getByRole("dialog", { name: "Remove this lesson?" })
+      .getByRole("button", { name: "Remove lesson" })
+      .click();
     await expect(cards).toHaveCount(before + 1);
     await page.getByRole("tab", { name: /^Trash/ }).click();
     await trashed.getByRole("button", { name: /^Delete .* permanently$/ }).click();

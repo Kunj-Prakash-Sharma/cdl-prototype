@@ -12,11 +12,7 @@ const UNKNOWN = { ok: false, code: "unknown" } as const;
  */
 export async function guardAction<R>(name: string, run: () => Promise<R>, fallback: R): Promise<R>;
 export async function guardAction<R>(name: string, run: () => Promise<R>): Promise<R | typeof UNKNOWN>;
-export async function guardAction<R>(
-  name: string,
-  run: () => Promise<R>,
-  fallback?: R,
-): Promise<R | typeof UNKNOWN> {
+export async function guardAction<R>(name: string, run: () => Promise<R>, fallback?: R): Promise<R | typeof UNKNOWN> {
   try {
     return await run();
   } catch (err) {

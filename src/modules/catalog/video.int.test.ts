@@ -89,7 +89,10 @@ describe("lessons and uploads", () => {
       ok: false,
       code: "invalid_input",
     });
-    expect(await createLesson({ courseSlug: COURSE, title: "  ", ...DETAILS })).toEqual({ ok: false, code: "invalid_input" });
+    expect(await createLesson({ courseSlug: COURSE, title: "  ", ...DETAILS })).toEqual({
+      ok: false,
+      code: "invalid_input",
+    });
     expect(await startVideoUpload({ lessonId, sizeBytes: 0 })).toEqual({ ok: false, code: "invalid_input" });
     expect(await startVideoUpload({ lessonId, sizeBytes: 2_147_483_649 })).toEqual({
       ok: false,
@@ -399,7 +402,9 @@ describe("video history and make live", () => {
       [v1, "expired"],
     ]);
     const prev = res.versions[1]!;
-    expect(prev.restorableUntil).toBe(new Date((await videoRow(v2))!.replacedAt!.getTime() + WEEK_SEC * 1000).toISOString());
+    expect(prev.restorableUntil).toBe(
+      new Date((await videoRow(v2))!.replacedAt!.getTime() + WEEK_SEC * 1000).toISOString(),
+    );
     expect(res.versions[0]!.restorableUntil).toBeNull();
     expect(res.versions[2]!.restorableUntil).toBeNull();
     expect(res.versions[1]).toMatchObject({ durationSec: 200, sizeBytes: SIZE });
@@ -461,7 +466,8 @@ describe("video history and make live", () => {
       const ms = (await videoRow(v1))!.replacedAt!.getTime();
       const [swap] = await Promise.all([makeVideoLive({ videoId: v1 }), purgeVideo({ videoId: v1, replacedAtMs: ms })]);
       const row = (await videoRow(v1))!;
-      if (swap.ok) expect(row.purgedAt).toBeNull(); // swapped first: the purge saw a new timestamp or the live video
+      if (swap.ok)
+        expect(row.purgedAt).toBeNull(); // swapped first: the purge saw a new timestamp or the live video
       else expect(row.purgedAt).not.toBeNull(); // purged first: the swap was refused
     }
   });

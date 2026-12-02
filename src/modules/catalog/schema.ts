@@ -33,7 +33,10 @@ export const lessons = pgTable(
     // What a learner reads about the lesson, and the skills it teaches (docs/specs/course-content.md). Both are required
     // for new and edited lessons and for publishing; the default only lets lessons made before that rule exist.
     description: text("description").notNull().default(""),
-    skills: text("skills").array().notNull().default(sql`'{}'::text[]`),
+    skills: text("skills")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     // No foreign key: lessons and videos would point at each other. The service sets it inside a transaction.
     currentVideoId: uuid("current_video_id"),
     publishedAt: timestamp("published_at", { withTimezone: true }), // null = draft
@@ -134,7 +137,10 @@ export const lessonResources = pgTable(
 export const courseContent = pgTable("course_content", {
   courseSlug: text("course_slug").primaryKey(), // checked against courses.ts in the service, like lessons.course_slug
   description: text("description").notNull(),
-  outcomes: text("outcomes").array().notNull().default(sql`'{}'::text[]`), // the "What you'll learn" lines
+  outcomes: text("outcomes")
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`), // the "What you'll learn" lines
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -152,7 +158,10 @@ export const courses = pgTable("courses", {
   price: integer("price").notNull(), // whole rupees
   listPrice: integer("list_price").notNull(), // the struck-through price, never below `price`
   instructorName: text("instructor_name").notNull(), // a person's name (PII), shown publicly on the course by design
-  riasecTypes: text("riasec_types").array().notNull().default(sql`'{}'::text[]`), // strongest first, max 3; empty = never suggested
+  riasecTypes: text("riasec_types")
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`), // strongest first, max 3; empty = never suggested
   coverKey: text("cover_key"), // storage key of the optional cover image
   state: courseState("state").notNull().default("draft"),
   publishedAt: timestamp("published_at", { withTimezone: true }),

@@ -179,7 +179,8 @@ export async function markVideoFailed(videoId: string): Promise<void> {
 }
 
 export type PromoteOutcome =
-  { ok: true; oldVideoId: string | null; replacedAtMs: number; fastStart: boolean } | { ok: false; reason: "not_found" | "not_uploading" };
+  | { ok: true; oldVideoId: string | null; replacedAtMs: number; fastStart: boolean }
+  | { ok: false; reason: "not_found" | "not_uploading" };
 
 /**
  * Makes a finished upload the lesson's current video. One transaction that LOCKS THE LESSON ROW first: two admins
@@ -240,7 +241,8 @@ export async function swapLiveVideo(videoId: string, now: Date): Promise<SwapOut
     const [chosen] = await tx.select().from(videos).where(eq(videos.id, videoId));
     if (!chosen) return { ok: false, reason: "not_found" } as const;
     if (chosen.purgedAt) return { ok: false, reason: "file_removed" } as const;
-    if (chosen.state !== "ready" || lesson.currentVideoId === videoId) return { ok: false, reason: "invalid_state" } as const;
+    if (chosen.state !== "ready" || lesson.currentVideoId === videoId)
+      return { ok: false, reason: "invalid_state" } as const;
 
     const oldVideoId = lesson.currentVideoId;
     if (oldVideoId) await tx.update(videos).set({ replacedAt: now }).where(eq(videos.id, oldVideoId));
@@ -351,8 +353,7 @@ export async function restoreLessonRow(lessonId: string): Promise<boolean> {
 export type LessonFiles = { videoRefs: string[]; resourceKeys: string[] };
 
 export type EraseOutcome =
-  | { ok: true; files: LessonFiles }
-  | { ok: false; reason: "not_found" | "not_in_trash" | "changed" };
+  { ok: true; files: LessonFiles } | { ok: false; reason: "not_found" | "not_in_trash" | "changed" };
 
 /**
  * Erases a lesson that is in Trash: the lesson, its videos, resources and every learner's saved position go (cascade).
@@ -419,10 +420,17 @@ export async function insertResourceChecked(
   max: number,
 ): Promise<"ok" | "not_found" | "too_many"> {
   return db.transaction(async (tx) => {
-    const [lesson] = await tx.select({ id: lessons.id, deletedAt: lessons.deletedAt }).from(lessons).where(eq(lessons.id, lessonId)).for("update");
+    const [lesson] = await tx
+      .select({ id: lessons.id, deletedAt: lessons.deletedAt })
+      .from(lessons)
+      .where(eq(lessons.id, lessonId))
+      .for("update");
     if (!lesson || lesson.deletedAt !== null) return "not_found" as const;
     const [counts] = await tx
-      .select({ active: sql<number>`count(*) filter (where ${lessonResources.state} <> 'failed')::int`, last: sql<number>`coalesce(max(${lessonResources.position}), 0)::int` })
+      .select({
+        active: sql<number>`count(*) filter (where ${lessonResources.state} <> 'failed')::int`,
+        last: sql<number>`coalesce(max(${lessonResources.position}), 0)::int`,
+      })
       .from(lessonResources)
       .where(eq(lessonResources.lessonId, lessonId));
     if ((counts?.active ?? 0) >= max) return "too_many" as const;
@@ -449,10 +457,7 @@ export async function markResourceFailed(resourceId: string): Promise<void> {
 
 /** Resources of lessons that are not in Trash (a trashed lesson's files are untouched until it is erased or restored). */
 const onVisibleLesson = () =>
-  inArray(
-    lessonResources.lessonId,
-    db.select({ id: lessons.id }).from(lessons).where(isNull(lessons.deletedAt)),
-  );
+  inArray(lessonResources.lessonId, db.select({ id: lessons.id }).from(lessons).where(isNull(lessons.deletedAt)));
 
 export async function renameResourceRow(resourceId: string, title: string): Promise<boolean> {
   const updated = await db
@@ -584,9 +589,17 @@ export async function publishCourseRow(slug: string, now: Date): Promise<Publish
  * so two simultaneous replacements each get a different "previous" and no file is forgotten. Undefined when there is
  * no such course.
  */
-export async function setCourseCover(slug: string, coverKey: string | null, now: Date): Promise<{ previous: string | null } | undefined> {
+export async function setCourseCover(
+  slug: string,
+  coverKey: string | null,
+  now: Date,
+): Promise<{ previous: string | null } | undefined> {
   return db.transaction(async (tx) => {
-    const [row] = await tx.select({ coverKey: courses.coverKey }).from(courses).where(eq(courses.slug, slug)).for("update");
+    const [row] = await tx
+      .select({ coverKey: courses.coverKey })
+      .from(courses)
+      .where(eq(courses.slug, slug))
+      .for("update");
     if (!row) return undefined;
     await tx.update(courses).set({ coverKey, updatedAt: now }).where(eq(courses.slug, slug));
     return { previous: row.coverKey };
@@ -689,8 +702,17 @@ export async function reorderLessonsInCourse(courseSlug: string, orderedIds: str
       .from(lessons)
       .where(and(eq(lessons.courseSlug, courseSlug), isNull(lessons.deletedAt)))
       .orderBy(asc(lessons.position), asc(lessons.id));
-    if (!isSameLessonSet(rows.map((r) => r.id), orderedIds)) return "stale" as const;
-    const next = assignPositions(rows.map((r) => r.position), orderedIds);
+    if (
+      !isSameLessonSet(
+        rows.map((r) => r.id),
+        orderedIds,
+      )
+    )
+      return "stale" as const;
+    const next = assignPositions(
+      rows.map((r) => r.position),
+      orderedIds,
+    );
     for (const row of rows) {
       const position = next.get(row.id)!;
       if (position !== row.position) await tx.update(lessons).set({ position }).where(eq(lessons.id, row.id));
@@ -699,7 +721,13 @@ export async function reorderLessonsInCourse(courseSlug: string, orderedIds: str
   });
 }
 
-export type CourseAdminStatRow = { slug: string; trashedCount: number; olderVideoCount: number; soonestTrashAt: Date | null; soonestReplacedAt: Date | null };
+export type CourseAdminStatRow = {
+  slug: string;
+  trashedCount: number;
+  olderVideoCount: number;
+  soonestTrashAt: Date | null;
+  soonestReplacedAt: Date | null;
+};
 
 /**
  * Per course, for the admin list: lessons in Trash (and when the oldest was removed), and previous videos whose file is
@@ -708,12 +736,20 @@ export type CourseAdminStatRow = { slug: string; trashedCount: number; olderVide
 export async function courseAdminStats(slugs: string[]): Promise<CourseAdminStatRow[]> {
   if (slugs.length === 0) return [];
   const trash = await db
-    .select({ slug: lessons.courseSlug, count: sql<number>`count(*)::int`, oldest: sql<Date>`min(${lessons.deletedAt})` })
+    .select({
+      slug: lessons.courseSlug,
+      count: sql<number>`count(*)::int`,
+      oldest: sql<Date>`min(${lessons.deletedAt})`,
+    })
     .from(lessons)
     .where(and(inArray(lessons.courseSlug, slugs), isNotNull(lessons.deletedAt)))
     .groupBy(lessons.courseSlug);
   const older = await db
-    .select({ slug: lessons.courseSlug, count: sql<number>`count(*)::int`, oldest: sql<Date>`min(${videos.replacedAt})` })
+    .select({
+      slug: lessons.courseSlug,
+      count: sql<number>`count(*)::int`,
+      oldest: sql<Date>`min(${videos.replacedAt})`,
+    })
     .from(videos)
     .innerJoin(lessons, eq(lessons.id, videos.lessonId))
     .where(

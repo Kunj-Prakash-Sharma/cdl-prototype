@@ -1,7 +1,13 @@
 // Zod schemas for the video feature's inputs (docs/specs/video.md, "Zod at every boundary"). Shared by the service and
 // the server actions, so the limits are written once.
 import { z } from "zod";
-import { COURSE_DESCRIPTION_MAX, COURSE_DESCRIPTION_MIN, DESCRIPTION_MAX, DESCRIPTION_MIN, RESOURCE_TITLE_MAX } from "./content-rules";
+import {
+  COURSE_DESCRIPTION_MAX,
+  COURSE_DESCRIPTION_MIN,
+  DESCRIPTION_MAX,
+  DESCRIPTION_MIN,
+  RESOURCE_TITLE_MAX,
+} from "./content-rules";
 import { MAX_DURATION_SEC, MAX_TITLE_LENGTH, MAX_VIDEO_BYTES } from "./limits";
 
 export const lessonId = z.uuid();
@@ -52,7 +58,11 @@ export const setPublishedInput = z.object({ lessonId, published: z.boolean() });
 // The thumbnail is optional and never blocks the video: thumbnail-rules.ts (validateThumbnail) does the real checks.
 // `.catch(undefined)`: a malformed picture field is dropped instead of failing the whole upload.
 export const thumbnailFileInput = z.object({ contentType: z.string().max(100), sizeBytes: z.number() });
-export const startVideoUploadInput = z.object({ lessonId, sizeBytes, thumbnail: thumbnailFileInput.optional().catch(undefined) });
+export const startVideoUploadInput = z.object({
+  lessonId,
+  sizeBytes,
+  thumbnail: thumbnailFileInput.optional().catch(undefined),
+});
 export const completeVideoUploadInput = z.object({
   videoId,
   durationSec,
@@ -94,4 +104,3 @@ export const startCoverUploadInput = z.object({
   sizeBytes: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
 });
 export const completeCoverUploadInput = z.object({ slug: courseSlugText, key: z.string().min(1).max(300) });
-

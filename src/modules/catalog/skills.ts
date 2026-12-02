@@ -11,7 +11,8 @@ import {
   SKILL_MIN_LENGTH,
 } from "./content-rules";
 
-export type SkillsResult = { ok: true; skills: string[] } | { ok: false; reason: "empty" | "too_many" | "too_short" | "too_long" };
+export type SkillsResult =
+  { ok: true; skills: string[] } | { ok: false; reason: "empty" | "too_many" | "too_short" | "too_long" };
 
 /** Trims and collapses inner spaces. */
 export const cleanSkill = (raw: string): string => raw.replace(/\s+/g, " ").trim();
@@ -95,7 +96,11 @@ export function suggestSkills(input: {
     if (label === "" || taken.has(key) || offered.has(key)) return;
     const wanted = entry.keywords?.length ? entry.keywords.flatMap(words) : words(label);
     if (wanted.length === 0) return;
-    const hits = entry.keywords?.length ? wanted.filter((w) => textWords.has(w)) : wanted.every((w) => textWords.has(w)) ? wanted : [];
+    const hits = entry.keywords?.length
+      ? wanted.filter((w) => textWords.has(w))
+      : wanted.every((w) => textWords.has(w))
+        ? wanted
+        : [];
     if (hits.length === 0) return;
     const score = hits.reduce((sum, w) => sum + (titleWords.has(w) ? 2 : 1), 0);
     offered.add(key);
@@ -145,7 +150,8 @@ export function courseSkillsFromLessons(lessonSkills: readonly (readonly string[
   return out;
 }
 
-export type OutcomesResult = { ok: true; outcomes: string[] } | { ok: false; reason: "empty" | "too_many" | "too_short" | "too_long" };
+export type OutcomesResult =
+  { ok: true; outcomes: string[] } | { ok: false; reason: "empty" | "too_many" | "too_short" | "too_long" };
 
 /** Cleans the "What you'll learn" lines: collapses spaces, drops empty lines, then checks 1 to 8 lines of 3 to 120 characters. Never cuts a line. */
 export function normalizeOutcomes(list: readonly string[]): OutcomesResult {

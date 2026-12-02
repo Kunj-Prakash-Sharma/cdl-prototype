@@ -154,16 +154,31 @@ test.describe("learner page: lesson description, skills and files", () => {
     await expect.poll(() => page.locator("video").evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true);
   });
 
-  test("the player's own controls: play, speed, mute, seek, keys, full screen, idle fade, no download", async ({ page }) => {
+  test("the player's own controls: play, speed, mute, seek, keys, full screen, idle fade, no download", async ({
+    page,
+  }) => {
     await page.goto(`/learn/${COURSE}`);
     const stage = page.getByTestId("real-player");
     await expect(stage).toBeVisible();
     const video = page.locator("video");
-    const state = () => video.evaluate((v: HTMLVideoElement) => ({ paused: v.paused, muted: v.muted, rate: v.playbackRate, at: v.currentTime }));
+    const state = () =>
+      video.evaluate((v: HTMLVideoElement) => ({
+        paused: v.paused,
+        muted: v.muted,
+        rate: v.playbackRate,
+        at: v.currentTime,
+      }));
     // Our controls, not the browser's: no native control bar, and nothing that downloads.
     await expect(video).not.toHaveAttribute("controls", /.*/);
     await expect(stage.getByRole("button", { name: /download/i })).toHaveCount(0);
-    for (const id of ["player-play", "player-back", "player-forward", "player-mute", "player-speed", "player-fullscreen"]) {
+    for (const id of [
+      "player-play",
+      "player-back",
+      "player-forward",
+      "player-mute",
+      "player-speed",
+      "player-fullscreen",
+    ]) {
       expect((await stage.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
 
@@ -202,7 +217,10 @@ test.describe("learner page: lesson description, skills and files", () => {
       const asked: number[] = [];
       (window as unknown as { asked: number[] }).asked = asked;
       const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime")!;
-      Object.defineProperty(v, "currentTime", { get: () => real.get!.call(v), set: (x: number) => (asked.push(x), real.set!.call(v, x)) });
+      Object.defineProperty(v, "currentTime", {
+        get: () => real.get!.call(v),
+        set: (x: number) => (asked.push(x), real.set!.call(v, x)),
+      });
     });
     const asked = () => page.evaluate(() => (window as unknown as { asked: number[] }).asked);
     await stage.getByTestId("player-seek").fill("1");
@@ -232,7 +250,9 @@ test.describe("learner page: lesson description, skills and files", () => {
 
     // Full screen is the whole stage (so the watermark and the Up next card stay), and the button exits it again.
     await stage.getByTestId("player-fullscreen").click();
-    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute("data-testid") ?? null)).toBe("real-player");
+    await expect
+      .poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute("data-testid") ?? null))
+      .toBe("real-player");
     await expect(stage.getByTestId("player-fullscreen")).toHaveAttribute("aria-label", "Exit full screen");
     await stage.getByTestId("player-fullscreen").click();
     await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);

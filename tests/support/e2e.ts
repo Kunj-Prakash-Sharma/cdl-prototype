@@ -33,7 +33,9 @@ function db(): Pool {
  * expired upload (file erased), one previous (restorable) and one live. Looks the lesson up by its exact title.
  */
 export async function seedVideoHistory(lessonTitle: string): Promise<void> {
-  const { rows } = await db().query<{ id: string }>(`select id from lessons where title = $1 and deleted_at is null`, [lessonTitle]);
+  const { rows } = await db().query<{ id: string }>(`select id from lessons where title = $1 and deleted_at is null`, [
+    lessonTitle,
+  ]);
   const lessonId = rows[0]?.id;
   if (!lessonId) throw new Error(`no lesson titled ${lessonTitle}`);
   const day = 24 * 60 * 60 * 1000;
@@ -142,7 +144,9 @@ export async function removeRealCourse(slug: string): Promise<void> {
 /** Gives the learner with this national number (as the e2e login made them) access to an e2e course. */
 export async function grantAccessByPhone(nationalNumber: string, slug: string): Promise<void> {
   if (!slug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
-  const { rows } = await db().query<{ id: string }>(`select id from auth_user where "phoneNumber" = $1`, [`+91${nationalNumber}`]);
+  const { rows } = await db().query<{ id: string }>(`select id from auth_user where "phoneNumber" = $1`, [
+    `+91${nationalNumber}`,
+  ]);
   const userId = rows[0]?.id;
   if (!userId) throw new Error(`no user with phone ${nationalNumber}`);
   await db().query(
@@ -163,10 +167,9 @@ export async function activeAccessByPhone(nationalNumber: string): Promise<strin
 
 /** Removes every access row (active or revoked) of a learner an e2e test made, so nothing is left behind. */
 export async function removeAccessByPhone(nationalNumber: string): Promise<void> {
-  await db().query(
-    `delete from entitlements where user_id in (select id from auth_user where "phoneNumber" = $1)`,
-    [`+91${nationalNumber}`],
-  );
+  await db().query(`delete from entitlements where user_id in (select id from auth_user where "phoneNumber" = $1)`, [
+    `+91${nationalNumber}`,
+  ]);
 }
 
 /** Puts one seeded lesson in Trash (as the admin's Remove does), e.g. while a learner has the page open. */
@@ -179,7 +182,10 @@ export async function trashLearnerLesson(courseSlug: string, suffix: string): Pr
 
 /** Removes the lessons made by `seedLearnerLessons` (videos, files and progress go with them). */
 export async function removeLearnerSeed(courseSlug: string): Promise<void> {
-  await db().query(`delete from lessons where course_slug = $1 and title like $2`, [courseSlug, `${LEARNER_SEED_PREFIX}%`]);
+  await db().query(`delete from lessons where course_slug = $1 and title like $2`, [
+    courseSlug,
+    `${LEARNER_SEED_PREFIX}%`,
+  ]);
 }
 
 /** A valid, random Indian mobile number (10 digits, first digit 6-9) that no other test is using. */
@@ -281,7 +287,11 @@ export function createEmailAdmin(): { email: string; password: string } {
 export async function seedWorkbenchLessons(courseSlug: string): Promise<void> {
   if (!courseSlug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
   await db().query(`delete from lessons where course_slug = $1`, [courseSlug]);
-  const insert = async (title: string, position: number, opts: { described?: boolean; deletedDaysAgo?: number } = {}) => {
+  const insert = async (
+    title: string,
+    position: number,
+    opts: { described?: boolean; deletedDaysAgo?: number } = {},
+  ) => {
     const { rows } = await db().query<{ id: string }>(
       `insert into lessons (course_slug, title, position, description, skills, deleted_at)
        values ($1, $2, $3, $4, $5::text[], $6) returning id`,

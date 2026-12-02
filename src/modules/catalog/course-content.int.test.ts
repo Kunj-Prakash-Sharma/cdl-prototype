@@ -76,7 +76,12 @@ describe("getCourseContent", () => {
     await lesson(["teamwork", "Networking"], { publish: true }); // duplicate merged, first spelling kept
     await lesson(["Draft only skill"]); // draft
     const trashed = await lesson(["Trashed skill"], { publish: true });
-    expect((await getCourseContent(REAL))?.skills).toEqual(["Resume writing", "Teamwork", "Networking", "Trashed skill"]);
+    expect((await getCourseContent(REAL))?.skills).toEqual([
+      "Resume writing",
+      "Teamwork",
+      "Networking",
+      "Trashed skill",
+    ]);
     expect(await removeLesson({ lessonId: trashed })).toMatchObject({ ok: true });
     expect((await getCourseContent(REAL))?.skills).toEqual(["Resume writing", "Teamwork", "Networking"]);
   });
@@ -91,23 +96,40 @@ describe("getCourseContent", () => {
   });
 
   it("caps the computed list at 12", async () => {
-    for (let i = 0; i < 2; i++) await lesson(Array.from({ length: 8 }, (_, j) => `Bulk skill ${i}-${j}`), { publish: true });
+    for (let i = 0; i < 2; i++)
+      await lesson(
+        Array.from({ length: 8 }, (_, j) => `Bulk skill ${i}-${j}`),
+        { publish: true },
+      );
     expect((await getCourseContent(REAL))!.skills).toHaveLength(12);
   });
 });
 
 describe("setCourseContent", () => {
   it("saves the text, shows it, and keeps the computed skills", async () => {
-    expect(await setCourseContent({ courseSlug: REAL, description: `  ${DESCRIPTION}  `, outcomes: [" Write a one-page  resume ", "", OUTCOMES[1]] })).toEqual({ ok: true });
+    expect(
+      await setCourseContent({
+        courseSlug: REAL,
+        description: `  ${DESCRIPTION}  `,
+        outcomes: [" Write a one-page  resume ", "", OUTCOMES[1]],
+      }),
+    ).toEqual({ ok: true });
     const view = (await getCourseContent(REAL))!;
-    expect(view).toMatchObject({ description: DESCRIPTION, outcomes: ["Write a one-page resume", OUTCOMES[1]], customised: true });
+    expect(view).toMatchObject({
+      description: DESCRIPTION,
+      outcomes: ["Write a one-page resume", OUTCOMES[1]],
+      customised: true,
+    });
     expect(view.skills.length).toBeGreaterThan(0);
   });
 
   it("a second save replaces the first (last save wins)", async () => {
     await setCourseContent({ courseSlug: REAL, description: DESCRIPTION, outcomes: OUTCOMES });
     await setCourseContent({ courseSlug: REAL, description: `${DESCRIPTION} Second.`, outcomes: ["Only one line"] });
-    expect(await getCourseContent(REAL)).toMatchObject({ description: `${DESCRIPTION} Second.`, outcomes: ["Only one line"] });
+    expect(await getCourseContent(REAL)).toMatchObject({
+      description: `${DESCRIPTION} Second.`,
+      outcomes: ["Only one line"],
+    });
     expect(await db.select().from(courseContent).where(eq(courseContent.courseSlug, REAL))).toHaveLength(1);
   });
 
@@ -122,14 +144,20 @@ describe("setCourseContent", () => {
       { description: DESCRIPTION, outcomes: ["ab"] },
       { description: DESCRIPTION, outcomes: ["x".repeat(121)] },
     ];
-    for (const input of bad) expect(await setCourseContent({ courseSlug: REAL, ...input })).toEqual({ ok: false, code: "invalid_input" });
-    expect(await setCourseContent({ courseSlug: "no-such-course", description: DESCRIPTION, outcomes: OUTCOMES })).toEqual({ ok: false, code: "invalid_input" });
+    for (const input of bad)
+      expect(await setCourseContent({ courseSlug: REAL, ...input })).toEqual({ ok: false, code: "invalid_input" });
+    expect(
+      await setCourseContent({ courseSlug: "no-such-course", description: DESCRIPTION, outcomes: OUTCOMES }),
+    ).toEqual({ ok: false, code: "invalid_input" });
     expect(await setCourseContent("nope")).toEqual({ ok: false, code: "invalid_input" });
     expect(await getCourseContent(REAL)).toMatchObject({ description: DESCRIPTION, outcomes: OUTCOMES });
   });
 
   it("refuses a sample course (they keep their demo text)", async () => {
-    expect(await setCourseContent({ courseSlug: SAMPLE, description: DESCRIPTION, outcomes: OUTCOMES })).toEqual({ ok: false, code: "not_found" });
+    expect(await setCourseContent({ courseSlug: SAMPLE, description: DESCRIPTION, outcomes: OUTCOMES })).toEqual({
+      ok: false,
+      code: "not_found",
+    });
     expect(await db.select().from(courseContent).where(eq(courseContent.courseSlug, SAMPLE))).toHaveLength(0);
   });
 });

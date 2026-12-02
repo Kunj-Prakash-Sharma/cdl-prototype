@@ -47,7 +47,12 @@ async function makeUser() {
   return id;
 }
 async function makeLesson(opts: { preview?: boolean; published?: boolean } = {}) {
-  const res = await createLesson({ courseSlug: COURSE, title: `Lesson ${stamp}-${counter++}`, ...DETAILS, isPreview: opts.preview });
+  const res = await createLesson({
+    courseSlug: COURSE,
+    title: `Lesson ${stamp}-${counter++}`,
+    ...DETAILS,
+    isPreview: opts.preview,
+  });
   if (!res.ok) throw new Error(`createLesson failed: ${res.code}`);
   if (opts.published !== false) {
     const start = await startVideoUpload({ lessonId: res.lessonId, sizeBytes: 1_000_000 });
@@ -84,9 +89,18 @@ describe("starting an upload", () => {
   it("refuses files that are not allowed, too big or malformed, and unknown or trashed lessons", async () => {
     const lessonId = await makeLesson({ published: false });
     const refused = (over: object) => startResourceUpload({ lessonId, ...PDF, ...over });
-    expect(await refused({ fileName: "page.html", contentType: "text/html" })).toEqual({ ok: false, code: "file_type_not_allowed" });
-    expect(await refused({ fileName: "logo.svg", contentType: "image/svg+xml" })).toEqual({ ok: false, code: "file_type_not_allowed" });
-    expect(await refused({ fileName: "tool.exe", contentType: "" })).toEqual({ ok: false, code: "file_type_not_allowed" });
+    expect(await refused({ fileName: "page.html", contentType: "text/html" })).toEqual({
+      ok: false,
+      code: "file_type_not_allowed",
+    });
+    expect(await refused({ fileName: "logo.svg", contentType: "image/svg+xml" })).toEqual({
+      ok: false,
+      code: "file_type_not_allowed",
+    });
+    expect(await refused({ fileName: "tool.exe", contentType: "" })).toEqual({
+      ok: false,
+      code: "file_type_not_allowed",
+    });
     expect(await refused({ contentType: "image/png" })).toEqual({ ok: false, code: "file_type_not_allowed" }); // .pdf declared as png
     expect(await refused({ sizeBytes: 50 * 1024 * 1024 + 1 })).toEqual({ ok: false, code: "file_too_large" });
     expect(await refused({ sizeBytes: 0 })).toEqual({ ok: false, code: "invalid_input" });
@@ -101,7 +115,12 @@ describe("starting an upload", () => {
 
   it("returns an upload link for the right key and type, records the resource as uploading, and cleans the file name", async () => {
     const lessonId = await makeLesson({ published: false });
-    const res = await startResourceUpload({ lessonId, fileName: "../../My Notes (v2).pdf", contentType: "", sizeBytes: 500 });
+    const res = await startResourceUpload({
+      lessonId,
+      fileName: "../../My Notes (v2).pdf",
+      contentType: "",
+      sizeBytes: 500,
+    });
     if (!res.ok) throw new Error();
     expect(res.fileName).toBe("My Notes _v2_.pdf");
     expect(res.contentType).toBe("application/pdf"); // the browser must send this exact type
@@ -120,13 +139,19 @@ describe("starting an upload", () => {
     expect(many.filter((r) => r.ok)).toHaveLength(4);
     expect(many.filter((r) => !r.ok).every((r) => !r.ok && r.code === "too_many_resources")).toBe(true);
     expect((await adminList()).filter((r) => r.lessonId === lessonId)).toHaveLength(10);
-    expect(await startResourceUpload({ lessonId, ...PDF, fileName: "eleventh.pdf" })).toEqual({ ok: false, code: "too_many_resources" });
+    expect(await startResourceUpload({ lessonId, ...PDF, fileName: "eleventh.pdf" })).toEqual({
+      ok: false,
+      code: "too_many_resources",
+    });
 
     // a failed upload frees its place
     const winner = many.find((r) => r.ok)!;
     if (!winner.ok) throw new Error();
     vi.spyOn(storage, "head").mockResolvedValueOnce(null);
-    expect(await completeResourceUpload({ resourceId: winner.resourceId })).toEqual({ ok: false, code: "upload_failed" });
+    expect(await completeResourceUpload({ resourceId: winner.resourceId })).toEqual({
+      ok: false,
+      code: "upload_failed",
+    });
     expect(await startResourceUpload({ lessonId, ...PDF, fileName: "after-failure.pdf" })).toMatchObject({ ok: true });
   });
 
@@ -149,7 +174,10 @@ describe("completing an upload", () => {
     const view = (await adminList()).find((r) => r.id === started.resourceId)!;
     expect(view).toMatchObject({ state: "ready", sizeBytes: PDF.sizeBytes });
     expect(Object.keys(view)).not.toContain("storageKey");
-    expect(await completeResourceUpload({ resourceId: started.resourceId })).toEqual({ ok: false, code: "invalid_state" });
+    expect(await completeResourceUpload({ resourceId: started.resourceId })).toEqual({
+      ok: false,
+      code: "invalid_state",
+    });
     expect(await completeResourceUpload({ resourceId: crypto.randomUUID() })).toEqual({ ok: false, code: "not_found" });
     expect(await completeResourceUpload({ resourceId: "nope" })).toEqual({ ok: false, code: "invalid_input" });
   });
@@ -158,10 +186,16 @@ describe("completing an upload", () => {
     const lessonId = await makeLesson({ published: false });
     const missing = await startOnly(lessonId, { fileName: "missing.pdf" });
     vi.spyOn(storage, "head").mockResolvedValueOnce(null);
-    expect(await completeResourceUpload({ resourceId: missing.resourceId })).toEqual({ ok: false, code: "upload_failed" });
+    expect(await completeResourceUpload({ resourceId: missing.resourceId })).toEqual({
+      ok: false,
+      code: "upload_failed",
+    });
     const wrong = await startOnly(lessonId, { fileName: "wrong.pdf" });
     vi.spyOn(storage, "head").mockResolvedValueOnce({ sizeBytes: PDF.sizeBytes + 1 });
-    expect(await completeResourceUpload({ resourceId: wrong.resourceId })).toEqual({ ok: false, code: "upload_failed" });
+    expect(await completeResourceUpload({ resourceId: wrong.resourceId })).toEqual({
+      ok: false,
+      code: "upload_failed",
+    });
     const states = Object.fromEntries((await adminList()).map((r) => [r.id, r.state]));
     expect(states[missing.resourceId]).toBe("failed");
     expect(states[wrong.resourceId]).toBe("failed");
@@ -171,7 +205,10 @@ describe("completing an upload", () => {
     const lessonId = await makeLesson({ published: false });
     const started = await startOnly(lessonId);
     vi.spyOn(storage, "head").mockRejectedValueOnce(new Error("storage down"));
-    expect(await completeResourceUpload({ resourceId: started.resourceId })).toEqual({ ok: false, code: "upload_failed" });
+    expect(await completeResourceUpload({ resourceId: started.resourceId })).toEqual({
+      ok: false,
+      code: "upload_failed",
+    });
     expect((await adminList()).find((r) => r.id === started.resourceId)!.state).toBe("uploading");
     expect(await completeResourceUpload({ resourceId: started.resourceId })).toEqual({ ok: true });
   });
@@ -184,8 +221,14 @@ describe("rename and delete", () => {
     expect(await renameResource({ resourceId: id, title: "  Interview checklist  " })).toEqual({ ok: true });
     expect((await adminList()).find((r) => r.id === id)!.title).toBe("Interview checklist");
     expect(await renameResource({ resourceId: id, title: "   " })).toEqual({ ok: false, code: "invalid_input" });
-    expect(await renameResource({ resourceId: id, title: "x".repeat(81) })).toEqual({ ok: false, code: "invalid_input" });
-    expect(await renameResource({ resourceId: crypto.randomUUID(), title: "x" })).toEqual({ ok: false, code: "not_found" });
+    expect(await renameResource({ resourceId: id, title: "x".repeat(81) })).toEqual({
+      ok: false,
+      code: "invalid_input",
+    });
+    expect(await renameResource({ resourceId: crypto.randomUUID(), title: "x" })).toEqual({
+      ok: false,
+      code: "not_found",
+    });
   });
 
   it("delete removes it for learners at once and queues its file for erasure after 7 days; twice is not_found", async () => {
@@ -197,7 +240,11 @@ describe("rename and delete", () => {
     expect(await deleteResource({ resourceId: id })).toEqual({ ok: true });
     expect((await learnerList()).map((r) => r.id)).not.toContain(id);
     expect((await adminList()).map((r) => r.id)).not.toContain(id);
-    expect(enqueue).toHaveBeenCalledWith(FILES_PURGE_JOB, { files: [{ kind: "resource", key }] }, { delaySec: FILE_PURGE_DELAY_SEC });
+    expect(enqueue).toHaveBeenCalledWith(
+      FILES_PURGE_JOB,
+      { files: [{ kind: "resource", key }] },
+      { delaySec: FILE_PURGE_DELAY_SEC },
+    );
     expect(await deleteResource({ resourceId: id })).toEqual({ ok: false, code: "not_found" });
   });
 
@@ -284,19 +331,34 @@ describe("downloading", () => {
     await grantAccess({ userId: learner, courseSlug: COURSE, grantedBy: learner });
     const draft = await makeLesson({ published: false });
     const inDraft = await addResource(draft);
-    expect(await getResourceDownload({ resourceId: inDraft, userId: learner })).toEqual({ ok: false, code: "not_found" });
+    expect(await getResourceDownload({ resourceId: inDraft, userId: learner })).toEqual({
+      ok: false,
+      code: "not_found",
+    });
 
     const live = await makeLesson();
     const pending = (await startOnly(live)).resourceId;
-    expect(await getResourceDownload({ resourceId: pending, userId: learner })).toEqual({ ok: false, code: "not_found" });
+    expect(await getResourceDownload({ resourceId: pending, userId: learner })).toEqual({
+      ok: false,
+      code: "not_found",
+    });
 
     const gone = await makeLesson();
     const inTrash = await addResource(gone);
     await removeLesson({ lessonId: gone });
-    expect(await getResourceDownload({ resourceId: inTrash, userId: learner })).toEqual({ ok: false, code: "not_found" });
+    expect(await getResourceDownload({ resourceId: inTrash, userId: learner })).toEqual({
+      ok: false,
+      code: "not_found",
+    });
 
-    expect(await getResourceDownload({ resourceId: crypto.randomUUID(), userId: learner })).toEqual({ ok: false, code: "not_found" });
-    expect(await getResourceDownload({ resourceId: "nope", userId: learner })).toEqual({ ok: false, code: "not_found" });
+    expect(await getResourceDownload({ resourceId: crypto.randomUUID(), userId: learner })).toEqual({
+      ok: false,
+      code: "not_found",
+    });
+    expect(await getResourceDownload({ resourceId: "nope", userId: learner })).toEqual({
+      ok: false,
+      code: "not_found",
+    });
     // not found comes before asking anyone to log in
     expect(await getResourceDownload({ resourceId: inDraft, userId: null })).toEqual({ ok: false, code: "not_found" });
   });
@@ -318,7 +380,8 @@ describe("downloading", () => {
     const id = await addResource(lessonId);
     const learner = await makeUser();
     await grantAccess({ userId: learner, courseSlug: COURSE, grantedBy: learner });
-    for (let i = 0; i < 60; i++) expect(await getResourceDownload({ resourceId: id, userId: learner })).toMatchObject({ ok: true });
+    for (let i = 0; i < 60; i++)
+      expect(await getResourceDownload({ resourceId: id, userId: learner })).toMatchObject({ ok: true });
     const refused = await getResourceDownload({ resourceId: id, userId: learner });
     expect(refused).toMatchObject({ ok: false, code: "rate_limited" });
     expect(refused.ok === false && refused.retryAfterSec).toBeGreaterThan(0);

@@ -92,7 +92,11 @@ const schema = z
       }
     }
     if (env.STORAGE_PROVIDER === "s3" && !env.STORAGE_BUCKET && !env.VIDEO_BUCKET) {
-      ctx.addIssue({ code: "custom", path: ["STORAGE_BUCKET"], message: "required when STORAGE_PROVIDER=s3 (or set VIDEO_BUCKET)" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["STORAGE_BUCKET"],
+        message: "required when STORAGE_PROVIDER=s3 (or set VIDEO_BUCKET)",
+      });
     }
     if (env.PAYMENTS_PROVIDER === "razorpay") {
       for (const key of ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"] as const) {

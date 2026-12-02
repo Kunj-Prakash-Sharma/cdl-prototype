@@ -93,7 +93,10 @@ export async function completeResourceUpload(input: unknown): Promise<CatalogRes
   try {
     stored = await storage.head(resource.storageKey);
   } catch (err) {
-    logger.error("resource head threw", { resourceId: resource.id, errorName: err instanceof Error ? err.name : "unknown" });
+    logger.error("resource head threw", {
+      resourceId: resource.id,
+      errorName: err instanceof Error ? err.name : "unknown",
+    });
     return { ok: false, code: "upload_failed" };
   }
   if (!stored || stored.sizeBytes !== resource.declaredSizeBytes) {
@@ -148,7 +151,9 @@ export async function getResourceDownload(input: {
     found.lesson.publishedAt !== null &&
     found.lesson.deletedAt === null;
   const entitled =
-    available && input.userId && !found.lesson.isPreview ? await hasAccess(input.userId, found.lesson.courseSlug) : false;
+    available && input.userId && !found.lesson.isPreview
+      ? await hasAccess(input.userId, found.lesson.courseSlug)
+      : false;
   const decision = decideResourceAccess({
     available,
     loggedIn: input.userId !== null,

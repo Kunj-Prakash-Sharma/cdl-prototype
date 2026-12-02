@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { buildVocabulary, courseSkillsFromLessons, effectiveSkills, normalizeOutcomes, normalizeSkills, STARTER_SKILLS, suggestSkills, type VocabularyEntry } from "./skills";
+import {
+  buildVocabulary,
+  courseSkillsFromLessons,
+  effectiveSkills,
+  normalizeOutcomes,
+  normalizeSkills,
+  STARTER_SKILLS,
+  suggestSkills,
+  type VocabularyEntry,
+} from "./skills";
 
 describe("normalizeSkills", () => {
   it("trims, drops empty entries and collapses inner spaces", () => {
@@ -41,15 +50,23 @@ describe("suggestSkills", () => {
   });
 
   it("suggests from the description and a keyword list", () => {
-    const out = suggestSkills({ title: "Chapter 1", description: "How to lay out your CV for recruiters.", vocabulary });
+    const out = suggestSkills({
+      title: "Chapter 1",
+      description: "How to lay out your CV for recruiters.",
+      vocabulary,
+    });
     expect(out).toContain("Resume writing");
   });
 
   it("needs every word of a label when the entry has no keywords", () => {
     const vocab: VocabularyEntry[] = [{ label: "Resume writing" }];
     expect(suggestSkills({ title: "Resume basics", description: "", vocabulary: vocab })).toEqual([]);
-    expect(suggestSkills({ title: "Resume writing basics", description: "", vocabulary: vocab })).toEqual(["Resume writing"]);
-    expect(suggestSkills({ title: "Writing the resume", description: "", vocabulary: vocab })).toEqual(["Resume writing"]);
+    expect(suggestSkills({ title: "Resume writing basics", description: "", vocabulary: vocab })).toEqual([
+      "Resume writing",
+    ]);
+    expect(suggestSkills({ title: "Writing the resume", description: "", vocabulary: vocab })).toEqual([
+      "Resume writing",
+    ]);
   });
 
   it("matches plural against singular in both directions", () => {
@@ -126,7 +143,10 @@ describe("normalizeOutcomes", () => {
 
   it("refuses 0 lines, 9 lines, a line under 3 and a line over 120 (never cuts)", () => {
     expect(normalizeOutcomes(["", "  "])).toEqual({ ok: false, reason: "empty" });
-    expect(normalizeOutcomes(Array.from({ length: 9 }, (_, i) => `Line number ${i}`))).toEqual({ ok: false, reason: "too_many" });
+    expect(normalizeOutcomes(Array.from({ length: 9 }, (_, i) => `Line number ${i}`))).toEqual({
+      ok: false,
+      reason: "too_many",
+    });
     expect(normalizeOutcomes(Array.from({ length: 8 }, (_, i) => `Line number ${i}`))).toMatchObject({ ok: true });
     expect(normalizeOutcomes(["ab"])).toEqual({ ok: false, reason: "too_short" });
     expect(normalizeOutcomes(["abc"])).toMatchObject({ ok: true });
@@ -138,23 +158,34 @@ describe("normalizeOutcomes", () => {
 describe("effectiveSkills", () => {
   const none = new Set<string>();
   it("auto-selects suggestions in the Add dialog, after the admin's own choices", () => {
-    expect(effectiveSkills({ manual: ["Poise"], suggested: ["Teamwork", "Networking"], dismissed: none, autoSelect: true })).toEqual(["Poise", "Teamwork", "Networking"]);
+    expect(
+      effectiveSkills({ manual: ["Poise"], suggested: ["Teamwork", "Networking"], dismissed: none, autoSelect: true }),
+    ).toEqual(["Poise", "Teamwork", "Networking"]);
   });
 
   it("does not bring back a dismissed suggestion, whatever its spelling", () => {
     const dismissed = new Set(["teamwork"]);
-    expect(effectiveSkills({ manual: [], suggested: ["Teamwork", "Networking"], dismissed, autoSelect: true })).toEqual(["Networking"]);
+    expect(effectiveSkills({ manual: [], suggested: ["Teamwork", "Networking"], dismissed, autoSelect: true })).toEqual(
+      ["Networking"],
+    );
     expect(effectiveSkills({ manual: [], suggested: ["TEAMWORK"], dismissed, autoSelect: true })).toEqual([]);
   });
 
   it("never auto-selects in the Edit dialog", () => {
-    expect(effectiveSkills({ manual: ["Poise"], suggested: ["Teamwork"], dismissed: none, autoSelect: false })).toEqual(["Poise"]);
+    expect(effectiveSkills({ manual: ["Poise"], suggested: ["Teamwork"], dismissed: none, autoSelect: false })).toEqual(
+      ["Poise"],
+    );
   });
 
   it("merges duplicates, keeps the first spelling, and stops at 8 with manual choices first", () => {
     const manual = Array.from({ length: 7 }, (_, i) => `Mine ${i}`);
-    expect(effectiveSkills({ manual: ["Teamwork", "teamwork"], suggested: ["TEAMWORK"], dismissed: none, autoSelect: true })).toEqual(["Teamwork"]);
-    expect(effectiveSkills({ manual, suggested: ["A1", "B2", "C3"], dismissed: none, autoSelect: true })).toEqual([...manual, "A1"]);
+    expect(
+      effectiveSkills({ manual: ["Teamwork", "teamwork"], suggested: ["TEAMWORK"], dismissed: none, autoSelect: true }),
+    ).toEqual(["Teamwork"]);
+    expect(effectiveSkills({ manual, suggested: ["A1", "B2", "C3"], dismissed: none, autoSelect: true })).toEqual([
+      ...manual,
+      "A1",
+    ]);
   });
 });
 
@@ -165,6 +196,8 @@ describe("buildVocabulary and starters", () => {
     expect(entry.label).toBe("body language");
     expect(entry.keywords).toContain("posture");
     expect(vocabulary.filter((v) => v.label.toLowerCase() === "body language")).toHaveLength(1);
-    expect(suggestSkills({ title: "Standing tall", description: "Good posture matters in a room.", vocabulary })).toContain("body language");
+    expect(
+      suggestSkills({ title: "Standing tall", description: "Good posture matters in a room.", vocabulary }),
+    ).toContain("body language");
   });
 });

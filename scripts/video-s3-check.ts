@@ -41,24 +41,53 @@ async function main() {
   // 2. safeguard: a body of a different size must be refused (Content-Length is signed)
   const wrongId = `check-${randomUUID()}`;
   const wrong = await video.createUpload({ videoId: wrongId, contentType: "video/mp4", sizeBytes: bytes.length });
-  const bad = await fetch(wrong.uploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4" }, body: bytes.subarray(0, 1000) });
+  const bad = await fetch(wrong.uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": "video/mp4" },
+    body: bytes.subarray(0, 1000),
+  });
   check("PUT with a different size is refused", bad.status === 403, `HTTP ${bad.status}`);
-  const badType = await video.createUpload({ videoId: `check-${randomUUID()}`, contentType: "video/mp4", sizeBytes: 1000 });
-  const wrongType = await fetch(badType.uploadUrl, { method: "PUT", headers: { "Content-Type": "text/html" }, body: bytes.subarray(0, 1000) });
+  const badType = await video.createUpload({
+    videoId: `check-${randomUUID()}`,
+    contentType: "video/mp4",
+    sizeBytes: 1000,
+  });
+  const wrongType = await fetch(badType.uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": "text/html" },
+    body: bytes.subarray(0, 1000),
+  });
   check("PUT with a different content type is refused", wrongType.status === 403, `HTTP ${wrongType.status}`);
 
   // 3. markReady
   const ready = await video.markReady(up.providerRef);
-  check("markReady: ok, right size, fast-start", ready.ok && ready.sizeBytes === bytes.length && ready.fastStart, JSON.stringify(ready));
-  check("markReady: a file that was never uploaded is not_found", JSON.stringify(await video.markReady(wrong.providerRef)) === JSON.stringify({ ok: false, reason: "not_found" }));
+  check(
+    "markReady: ok, right size, fast-start",
+    ready.ok && ready.sizeBytes === bytes.length && ready.fastStart,
+    JSON.stringify(ready),
+  );
+  check(
+    "markReady: a file that was never uploaded is not_found",
+    JSON.stringify(await video.markReady(wrong.providerRef)) === JSON.stringify({ ok: false, reason: "not_found" }),
+  );
 
   // 4. playback
   const play = await video.getPlayback({ providerRef: up.providerRef, expiresInSec: 120 });
   const head = await fetch(play.url, { headers: { Range: "bytes=0-99" } });
   const got = new Uint8Array(await head.arrayBuffer());
-  check("signed link plays: a ranged read answers 206 with 100 bytes (seeking works)", head.status === 206 && got.length === 100, `HTTP ${head.status}`);
-  check("served as video/mp4", (head.headers.get("content-type") ?? "").startsWith("video/mp4"), head.headers.get("content-type") ?? "none");
-  const tampered = await fetch(play.url.replace(/(Signature|X-Amz-Signature)=[^&]+/, "$1=00"), { headers: { Range: "bytes=0-9" } });
+  check(
+    "signed link plays: a ranged read answers 206 with 100 bytes (seeking works)",
+    head.status === 206 && got.length === 100,
+    `HTTP ${head.status}`,
+  );
+  check(
+    "served as video/mp4",
+    (head.headers.get("content-type") ?? "").startsWith("video/mp4"),
+    head.headers.get("content-type") ?? "none",
+  );
+  const tampered = await fetch(play.url.replace(/(Signature|X-Amz-Signature)=[^&]+/, "$1=00"), {
+    headers: { Range: "bytes=0-9" },
+  });
   check("a link with a broken signature is refused", tampered.status === 403, `HTTP ${tampered.status}`);
 
   // 5. expiry
@@ -70,7 +99,10 @@ async function main() {
   // 6. clean up
   await video.remove(up.providerRef);
   await video.remove(up.providerRef); // twice: must not throw
-  check("remove works and is repeatable; the file is gone", JSON.stringify(await video.markReady(up.providerRef)) === JSON.stringify({ ok: false, reason: "not_found" }));
+  check(
+    "remove works and is repeatable; the file is gone",
+    JSON.stringify(await video.markReady(up.providerRef)) === JSON.stringify({ ok: false, reason: "not_found" }),
+  );
 }
 
 main()

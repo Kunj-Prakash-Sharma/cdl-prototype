@@ -490,7 +490,9 @@ export async function listAccess(userId: string): Promise<AccessRow[]> {
       });
     }
   }
-  return [...byCourse.values()].sort((a, b) => b.grantedAt.localeCompare(a.grantedAt) || a.courseSlug.localeCompare(b.courseSlug));
+  return [...byCourse.values()].sort(
+    (a, b) => b.grantedAt.localeCompare(a.grantedAt) || a.courseSlug.localeCompare(b.courseSlug),
+  );
 }
 
 // ---- Admin: coupons (the action does requireAdmin() first; this is the second lock) ------------------------------

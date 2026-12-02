@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { clampPosition, decideAccess, decideResourceAccess, isCompleted, reorder, resumePosition, assignPositions, isSameLessonSet } from "./rules";
+import {
+  clampPosition,
+  decideAccess,
+  decideResourceAccess,
+  isCompleted,
+  reorder,
+  resumePosition,
+  assignPositions,
+  isSameLessonSet,
+} from "./rules";
 
 const base = { published: true, hasReadyVideo: true, isPreview: false, loggedIn: true, entitled: true };
 
@@ -23,7 +32,10 @@ describe("decideResourceAccess", () => {
   });
   it("says not found when the file is not available, before asking anyone to log in", () => {
     expect(decideResourceAccess({ ...ok, available: false })).toEqual({ ok: false, code: "not_found" });
-    expect(decideResourceAccess({ ...ok, available: false, loggedIn: false })).toEqual({ ok: false, code: "not_found" });
+    expect(decideResourceAccess({ ...ok, available: false, loggedIn: false })).toEqual({
+      ok: false,
+      code: "not_found",
+    });
   });
 });
 

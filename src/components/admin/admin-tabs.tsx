@@ -3,7 +3,13 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/format";
 
-export type AdminTab = { id: string; label: string; count?: number; /** Amber count badge (something needs attention). */ amber?: boolean; panel: ReactNode };
+export type AdminTab = {
+  id: string;
+  label: string;
+  count?: number;
+  /** Amber count badge (something needs attention). */ amber?: boolean;
+  panel: ReactNode;
+};
 
 /**
  * Tabs for an admin page. Every panel stays mounted (hidden when not shown), so a half-typed form or an open list

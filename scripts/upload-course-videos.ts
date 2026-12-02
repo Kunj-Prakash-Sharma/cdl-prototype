@@ -57,7 +57,11 @@ async function main() {
       const start = await catalog.startVideoUpload({ lessonId, sizeBytes: bytes.length });
       if (!start.ok) throw new Error(`startVideoUpload failed for "${entry.title}": ${start.code}`);
 
-      const put = await fetch(start.uploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4" }, body: bytes });
+      const put = await fetch(start.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "video/mp4" },
+        body: bytes,
+      });
       if (!put.ok) throw new Error(`S3 refused the upload of "${entry.title}": HTTP ${put.status}`);
 
       const done = await catalog.completeVideoUpload({ videoId: start.videoId, durationSec: entry.durationSec });
@@ -67,7 +71,9 @@ async function main() {
       const pub = await catalog.setPublished({ lessonId, published: true });
       if (!pub.ok) throw new Error(`setPublished failed for "${entry.title}": ${pub.code}`);
 
-      console.log(`done  ${tag}  ${(bytes.length / 1048576).toFixed(0)} MB${entry.position <= FREE_PREVIEWS ? "  [free preview]" : ""}${done.fastStart ? "" : "  [WARNING: not fast-start]"}`);
+      console.log(
+        `done  ${tag}  ${(bytes.length / 1048576).toFixed(0)} MB${entry.position <= FREE_PREVIEWS ? "  [free preview]" : ""}${done.fastStart ? "" : "  [WARNING: not fast-start]"}`,
+      );
       uploaded++;
     }
   }

@@ -227,7 +227,9 @@ test.describe("admin: the lesson workbench", () => {
     const picture = detail.getByTestId("lesson-preview").locator("img");
     await expect(picture).toBeVisible();
     await expect(picture).toHaveAttribute("src", /\/thumbnails\/[0-9a-f-]{36}\/thumb\.jpg/);
-    await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true); // it loads a moment after it appears
+    await expect
+      .poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
+      .toBe(true); // it loads a moment after it appears
     // The rail row shows it too.
     await expect(rows().first().getByTestId("lesson-thumb").locator("img")).toBeVisible();
     await expectFitsScreen(page);

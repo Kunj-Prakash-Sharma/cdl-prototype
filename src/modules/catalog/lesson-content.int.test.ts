@@ -109,7 +109,13 @@ describe("lesson details are required", () => {
 
   it("updateLesson changes the details with the same rules and needs at least one field", async () => {
     const id = await makeLesson();
-    expect(await updateLesson({ lessonId: id, description: "Now a better description of the lesson.", skills: ["Alpha", "Beta"] })).toEqual({ ok: true });
+    expect(
+      await updateLesson({
+        lessonId: id,
+        description: "Now a better description of the lesson.",
+        skills: ["Alpha", "Beta"],
+      }),
+    ).toEqual({ ok: true });
     expect((await listLessons(COURSE, { includeDraft: true })).find((l) => l.id === id)).toMatchObject({
       description: "Now a better description of the lesson.",
       skills: ["Alpha", "Beta"],
@@ -126,7 +132,9 @@ describe("lesson details are required", () => {
     const id = await makeLesson();
     await upload(id);
     await db.update(lessons).set({ description: "", skills: [] }).where(eq(lessons.id, id)); // how the older lessons look
-    expect((await listLessons(COURSE, { includeDraft: true })).find((l) => l.id === id)).toMatchObject({ needsContent: true });
+    expect((await listLessons(COURSE, { includeDraft: true })).find((l) => l.id === id)).toMatchObject({
+      needsContent: true,
+    });
     expect(await setPublished({ lessonId: id, published: true })).toEqual({ ok: false, code: "incomplete" });
     await updateLesson({ lessonId: id, description: DETAILS.description });
     expect(await setPublished({ lessonId: id, published: true })).toEqual({ ok: false, code: "incomplete" }); // still no skill
@@ -157,7 +165,9 @@ describe("Trash", () => {
 
     const trashed = (await listTrash(COURSE)).find((t) => t.id === id)!;
     expect(trashed.deletedAt).toBe(kept!.deletedAt!.toISOString());
-    expect(new Date(trashed.eraseOn).getTime() - new Date(trashed.deletedAt).getTime()).toBe(TRASH_RETENTION_SEC * 1000);
+    expect(new Date(trashed.eraseOn).getTime() - new Date(trashed.deletedAt).getTime()).toBe(
+      TRASH_RETENTION_SEC * 1000,
+    );
     expect(res.ok && res.eraseOn).toBe(trashed.eraseOn);
 
     const ms = kept!.deletedAt!.getTime();
@@ -256,7 +266,10 @@ describe("Trash", () => {
 
     await removeLesson({ lessonId: id });
     expect(await getPlayback({ lessonId: id, userId: user, ip })).toEqual({ ok: false, code: "not_found" });
-    expect(await saveProgress({ userId: user, lessonId: id, positionSec: 130 })).toEqual({ ok: false, code: "not_found" });
+    expect(await saveProgress({ userId: user, lessonId: id, positionSec: 130 })).toEqual({
+      ok: false,
+      code: "not_found",
+    });
     expect((await listProgress(user, COURSE)).has(id)).toBe(false);
     expect(await db.select().from(lessonProgress).where(eq(lessonProgress.lessonId, id))).toHaveLength(1); // kept for a restore
 
@@ -349,7 +362,12 @@ describe("the file purge job", () => {
   it("removes every video and resource file it is given", async () => {
     const removeVideo = vi.spyOn(video, "remove").mockResolvedValue();
     const removeResource = vi.spyOn(storage, "remove").mockResolvedValue();
-    await purgeFiles({ files: [{ kind: "video", ref: "videos/x.mp4" }, { kind: "resource", key: "resources/a/b.pdf" }] });
+    await purgeFiles({
+      files: [
+        { kind: "video", ref: "videos/x.mp4" },
+        { kind: "resource", key: "resources/a/b.pdf" },
+      ],
+    });
     expect(removeVideo).toHaveBeenCalledWith("videos/x.mp4");
     expect(removeResource).toHaveBeenCalledWith("resources/a/b.pdf");
     removeVideo.mockRestore();

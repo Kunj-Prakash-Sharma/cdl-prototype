@@ -94,7 +94,11 @@ export function CourseCard({
               data-testid="course-cover"
             />
           ) : (
-            <Icon className="absolute -right-3 -bottom-4 -z-10 size-36 text-brand-600/15" strokeWidth={1.2} aria-hidden />
+            <Icon
+              className="absolute -right-3 -bottom-4 -z-10 size-36 text-brand-600/15"
+              strokeWidth={1.2}
+              aria-hidden
+            />
           )}
           <span className="text-xs font-bold text-ink">
             <span className="rounded-md bg-white/90 px-2 py-1">{course.category}</span>
@@ -137,7 +141,11 @@ export function CourseCard({
                     </span>
                     <span>{total > 0 ? Math.round((done / total) * 100) : 0}%</span>
                   </div>
-                  <ProgressBar value={total > 0 ? done / total : 0} tone="brand" aria-label={`${course.title} progress`} />
+                  <ProgressBar
+                    value={total > 0 ? done / total : 0}
+                    tone="brand"
+                    aria-label={`${course.title} progress`}
+                  />
                 </div>
                 <span className="inline-flex min-h-11 w-full items-center justify-center rounded-full border-[1.5px] border-brand-600 bg-brand-600 px-4 text-sm font-bold text-white transition-colors group-hover:border-brand-800 group-hover:bg-brand-800">
                   {done >= total ? "Review course" : done > 0 ? "Continue learning" : "Start learning"}

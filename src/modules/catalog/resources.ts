@@ -61,7 +61,11 @@ export function defaultResourceTitle(fileName: string): string {
  * browser gives a real one, must belong to that extension (a mismatch is refused); an empty or generic type is
  * accepted and replaced by the right one, which is the type that gets signed into the upload link.
  */
-export function validateResourceFile(file: { fileName: string; contentType: string; sizeBytes: number }): ResourceFileResult {
+export function validateResourceFile(file: {
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+}): ResourceFileResult {
   if (!Number.isInteger(file.sizeBytes) || file.sizeBytes < 1) return { ok: false, code: "invalid_input" };
   const fileName = safeFileName(file.fileName);
   const types = ALLOWED[extensionOf(fileName)];

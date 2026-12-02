@@ -127,7 +127,10 @@ describe("admin actions for an admin", () => {
     asUser(await makeUser(), { role: "admin" });
     const ok = await createLessonAction({ courseSlug: COURSE, title: `Admin lesson ${stamp}`, ...DETAILS });
     expect(ok).toMatchObject({ ok: true, lessonId: expect.any(String) });
-    expect(await createLessonAction({ courseSlug: "nope", title: "x", ...DETAILS })).toEqual({ ok: false, code: "invalid_input" });
+    expect(await createLessonAction({ courseSlug: "nope", title: "x", ...DETAILS })).toEqual({
+      ok: false,
+      code: "invalid_input",
+    });
     expect(await createLessonAction("garbage")).toEqual({ ok: false, code: "invalid_input" });
   });
 
