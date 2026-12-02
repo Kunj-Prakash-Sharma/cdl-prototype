@@ -186,7 +186,7 @@ async function checkOffer(
   // One after the other: a transaction is one connection.
   const heldByOther = await offersRepo.isHeldByOther(found.code.id, userId, since, tx);
   const studentUsedOffer = userId
-    ? await offersRepo.studentUsedOffer(found.offer.id, found.code.id, userId, since, tx)
+    ? await offersRepo.studentUsedOffer(found.offer.id, found.code.id, userId, product, tx)
     : false;
   return checkOfferCode({
     offer: toOfferRule(found.offer),

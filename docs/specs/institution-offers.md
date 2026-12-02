@@ -44,7 +44,7 @@ When the client visits a school, college or university, an admin creates a disco
   3. `now < starts_at` → `code_not_active_yet`
   4. `now >= ends_at` → `coupon_expired`
   5. product not in `product_refs` (when set) → `coupon_not_for_this`
-  6. `studentUsedOffer` → `offer_already_used`
+  6. `studentUsedOffer` → `offer_already_used`: a code of this offer used by the student, or an unpaid order of theirs (any age) with another code of the offer or with this code on another product. Only their own unpaid order with this code on this product is allowed (paying again)
   7. `heldByOther` → `code_in_use`
 - `validateNewOffer(input, now, priceOf)` → the cleaned offer or a reason: `bad_institution` (2–80 chars), `bad_percent` (1–99), `bad_fixed` (≥ ₹1), `bad_products` (none ticked, or unknown), `bad_dates` (end day before start day), `ends_in_past`, `bad_count` (1–2,000), `bad_prefix` (`^[A-Z0-9]{2,6}$`).
 - `offerState(offer, counts, now)`: `paused` → `scheduled` → `expired` → `all_used` → `active`. `codeState(code, held)`: `cancelled`, `used`, `reserved`, `unused`.

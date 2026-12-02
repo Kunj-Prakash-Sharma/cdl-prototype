@@ -4,6 +4,7 @@ import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, ne, sql, 
 import { db } from "@/lib/db";
 import { coupons, offerCodes, offers, orders } from "./schema";
 import type { Tx } from "./repo";
+import type { ProductKind } from "./types";
 
 export type OfferRow = typeof offers.$inferSelect;
 export type NewOfferRow = typeof offers.$inferInsert;
@@ -69,14 +70,16 @@ export async function isHeldByOther(
 }
 
 /**
- * Has this student used a code of this offer, or is paying with another of its codes (an unpaid order since `since`)?
- * Their own unpaid order with `codeId` itself does not count: they may try that code again.
+ * Has this student used a code of this offer, or do they have an unpaid order with one of its codes for anything other
+ * than this very code on this very product? Only their own unpaid order with `codeId` on `product` is allowed (they may
+ * try paying again). Unpaid orders count at any age: a gateway order can still be paid later, and each paid order is
+ * granted, so one code must never sit on two products (or two codes of one offer on one student) at once.
  */
 export async function studentUsedOffer(
   offerId: string,
   codeId: string,
   userId: string,
-  since: Date,
+  product: { kind: ProductKind; slug: string },
   tx: Executor = db,
 ): Promise<boolean> {
   const [used] = await tx
@@ -85,6 +88,11 @@ export async function studentUsedOffer(
     .where(and(eq(offerCodes.offerId, offerId), eq(offerCodes.usedBy, userId)))
     .limit(1);
   if (used) return true;
+  const sameCodeSameProduct = and(
+    eq(orders.offerCodeId, codeId),
+    eq(orders.productKind, product.kind),
+    eq(orders.productSlug, product.slug),
+  );
   const [open] = await tx
     .select({ id: orders.id })
     .from(orders)
@@ -94,8 +102,7 @@ export async function studentUsedOffer(
         eq(offerCodes.offerId, offerId),
         eq(orders.userId, userId),
         inArray(orders.status, OPEN),
-        sql`${orders.createdAt} >= ${at(since)}`,
-        ne(orders.offerCodeId, codeId),
+        sql`not (${sameCodeSameProduct})`,
       ),
     )
     .limit(1);

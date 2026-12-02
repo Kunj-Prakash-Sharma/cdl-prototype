@@ -318,6 +318,29 @@ describe("single use, holds and once per student", () => {
     });
   });
 
+  it("one code never sits on two products: an unpaid order ties the code to its product, at any age", async () => {
+    const { printed } = await makeOffer({ discount: { kind: "percent", value: 40 } });
+    const asha = await makeUser();
+    const { deps } = makeDeps();
+    ok(await startCheckout(asha, course(printed[0]!), deps)); // course A, popup left open
+    expect(await startCheckout(asha, course(printed[0]!, OTHER_COURSE), deps)).toEqual({
+      ok: false,
+      code: "offer_already_used",
+    });
+    expect(await previewCheckout(asha, course(printed[0]!, OTHER_COURSE), deps)).toEqual({
+      ok: false,
+      code: "offer_already_used",
+    });
+    // Still refused a day later: the first gateway order could still be paid.
+    const nextDay = makeDeps({ now: () => new Date(NOW.getTime() + 24 * 60 * 60 * 1000) }).deps;
+    expect(await startCheckout(asha, course(printed[0]!, OTHER_COURSE), nextDay)).toEqual({
+      ok: false,
+      code: "offer_already_used",
+    });
+    // The same product again is fine (paying again after closing the popup).
+    expect((await startCheckout(asha, course(printed[0]!), nextDay)).ok).toBe(true);
+  });
+
   it("two students starting with one code at the same moment: exactly one order holds it", async () => {
     const { printed, codes } = await makeOffer();
     const [asha, ravi] = [await makeUser(), await makeUser()];
