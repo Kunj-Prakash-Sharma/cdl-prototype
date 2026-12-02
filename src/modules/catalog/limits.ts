@@ -20,4 +20,7 @@ const HOUR = 60 * 60 * 1000;
 export const anonPlaybackLimiter = createLimiter(30, HOUR); // per IP
 export const userPlaybackLimiter = createLimiter(60, HOUR); // per user
 export const resourceDownloadLimiter = createLimiter(60, HOUR); // per user
+/** How long an admin preview link lives. */
+export const PREVIEW_URL_SEC = 3600;
+export const adminPreviewLimiter = createLimiter(300, HOUR); // per admin
 export const progressLimiter = createLimiter(10, 60 * 1000); // per user

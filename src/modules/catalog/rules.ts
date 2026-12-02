@@ -71,3 +71,24 @@ export function reorder(ids: string[], id: string, direction: "up" | "down"): st
   [next[from], next[to]] = [next[to]!, next[from]!];
   return next;
 }
+
+/**
+ * Can `orderedIds` replace the current order? Only if it holds exactly the lessons that are visible right now, each
+ * once: another admin may have added or removed a lesson since the drag started, and a stale order must never lose one.
+ */
+export function isSameLessonSet(currentIds: string[], orderedIds: string[]): boolean {
+  if (currentIds.length !== orderedIds.length) return false;
+  const current = new Set(currentIds);
+  const seen = new Set<string>();
+  for (const id of orderedIds) {
+    if (!current.has(id) || seen.has(id)) return false;
+    seen.add(id);
+  }
+  return true;
+}
+
+/** The position numbers the visible lessons already hold (ascending) handed out in the new order. Trash keeps its own. */
+export function assignPositions(slots: number[], orderedIds: string[]): Map<string, number> {
+  const sorted = [...slots].sort((a, b) => a - b);
+  return new Map(orderedIds.map((id, i) => [id, sorted[i]!]));
+}

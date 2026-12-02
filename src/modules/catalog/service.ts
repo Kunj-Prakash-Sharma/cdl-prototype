@@ -11,27 +11,34 @@ export type { CourseSuggestion, RiasecType } from "./suggestions";
 export {
   FILES_PURGE_JOB,
   LESSON_PURGE_JOB,
+  UPLOAD_SWEEP_CRON,
+  UPLOAD_SWEEP_JOB,
   VIDEO_PURGE_JOB,
   filesPurgeHandler,
   lessonPurgeHandler,
+  uploadSweepHandler,
   videoPurgeHandler,
 } from "./jobs";
 export {
   completeVideoUpload,
   createLesson,
   deleteLessonForever,
+  getCourseAdminStats,
   getSkillVocabulary,
   listLessons,
   listVideoHistory,
   makeVideoLive,
   listTrash,
   moveLesson,
+  previewVideo,
+  reorderLessons,
   removeLesson,
   restoreLesson,
   setPublished,
   startVideoUpload,
   updateLesson,
 } from "./lessons";
+export { listAudit, type AuditAction, type AuditEntry } from "./audit";
 export { getCourseContent, setCourseContent } from "./course-content";
 // Real courses and the read layer for both kinds (docs/specs/add-course.md).
 export {
@@ -56,6 +63,7 @@ export {
 export type {
   CatalogErrorCode,
   CatalogResult,
+  CourseAdminStats,
   CourseContentView,
   CourseFormResult,
   CourseKind,

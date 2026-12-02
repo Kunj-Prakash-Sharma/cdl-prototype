@@ -3,7 +3,8 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { courseContent, courses, lessonProgress, lessonResources, lessons, videos } from "./schema";
-import { reorder } from "./rules";
+import { assignPositions, isSameLessonSet, reorder } from "./rules";
+import { thumbnailKey } from "./thumbnail-rules";
 
 export type LessonRow = typeof lessons.$inferSelect;
 export type VideoRow = typeof videos.$inferSelect;
@@ -187,7 +188,7 @@ export type PromoteOutcome =
  */
 export async function promoteVideo(
   videoId: string,
-  ready: { sizeBytes: number; fastStart: boolean; durationSec: number },
+  ready: { sizeBytes: number; fastStart: boolean; durationSec: number; thumbnailKey?: string | null },
   now: Date,
 ): Promise<PromoteOutcome> {
   return db.transaction(async (tx) => {
@@ -208,6 +209,7 @@ export async function promoteVideo(
         sizeBytes: ready.sizeBytes,
         fastStart: ready.fastStart,
         durationSec: ready.durationSec,
+        thumbnailKey: ready.thumbnailKey ?? null,
         readyAt: now,
       })
       .where(eq(videos.id, videoId));
@@ -256,7 +258,7 @@ export async function swapLiveVideo(videoId: string, now: Date): Promise<SwapOut
 export async function purgeReplacedVideo(
   videoId: string,
   replacedAtMs: number,
-  removeFile: (providerRef: string) => Promise<void>,
+  removeFile: (row: Pick<VideoRow, "providerRef" | "thumbnailKey">) => Promise<void>,
   now: Date,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
@@ -267,8 +269,8 @@ export async function purgeReplacedVideo(
     if (!lesson || !row || row.purgedAt) return false;
     if (lesson.currentVideoId === row.id) return false; // never the live video
     if (!row.replacedAt || row.replacedAt.getTime() !== replacedAtMs) return false;
-    await removeFile(row.providerRef); // idempotent in the adapter; a real storage error throws, rolls back, and the job retries
-    await tx.update(videos).set({ purgedAt: now }).where(eq(videos.id, row.id));
+    await removeFile(row); // idempotent in the adapters; a real storage error throws, rolls back, and the job retries
+    await tx.update(videos).set({ purgedAt: now, thumbnailKey: null }).where(eq(videos.id, row.id));
     return true;
   });
 }
@@ -366,7 +368,7 @@ export async function eraseTrashedLesson(lessonId: string, expectedDeletedAt?: D
       return { ok: false, reason: "changed" } as const;
     }
     const videoRows = await tx
-      .select({ providerRef: videos.providerRef })
+      .select({ providerRef: videos.providerRef, thumbnailKey: videos.thumbnailKey })
       .from(videos)
       .where(and(eq(videos.lessonId, lessonId), isNull(videos.purgedAt)));
     const resourceRows = await tx
@@ -376,7 +378,14 @@ export async function eraseTrashedLesson(lessonId: string, expectedDeletedAt?: D
     await tx.delete(lessons).where(eq(lessons.id, lessonId));
     return {
       ok: true,
-      files: { videoRefs: videoRows.map((v) => v.providerRef), resourceKeys: resourceRows.map((r) => r.storageKey) },
+      files: {
+        videoRefs: videoRows.map((v) => v.providerRef),
+        // Thumbnails live in the same private storage as lesson files, so the same job removes them.
+        resourceKeys: [
+          ...resourceRows.map((r) => r.storageKey),
+          ...videoRows.flatMap((v) => (v.thumbnailKey ? [v.thumbnailKey] : [])),
+        ],
+      },
     } as const;
   });
 }
@@ -628,4 +637,143 @@ export async function videoSecondsByCourse(slugs: string[]): Promise<Map<string,
     .where(and(inArray(lessons.courseSlug, slugs), isNull(lessons.deletedAt), isNotNull(lessons.publishedAt)))
     .groupBy(lessons.courseSlug);
   return new Map(rows.map((r) => [r.slug, r.seconds]));
+}
+
+// ----- Admin course page (docs/specs/admin-redesign.md) -----
+
+/** A video with its lesson, for the admin preview. */
+export async function getVideoWithLesson(videoId: string): Promise<{ video: VideoRow; lesson: LessonRow } | undefined> {
+  const [found] = await db
+    .select({ video: videos, lesson: lessons })
+    .from(videos)
+    .innerJoin(lessons, eq(lessons.id, videos.lessonId))
+    .where(eq(videos.id, videoId));
+  return found;
+}
+
+/** Files per lesson (uploading and ready; a failed upload is not a file). A lesson with none is absent. */
+export async function fileCountsByLesson(lessonIds: string[]): Promise<Map<string, number>> {
+  if (lessonIds.length === 0) return new Map();
+  const rows = await db
+    .select({ lessonId: lessonResources.lessonId, count: sql<number>`count(*)::int` })
+    .from(lessonResources)
+    .where(and(inArray(lessonResources.lessonId, lessonIds), sql`${lessonResources.state} <> 'failed'`))
+    .groupBy(lessonResources.lessonId);
+  return new Map(rows.map((r) => [r.lessonId, r.count]));
+}
+
+/** Ready videos whose file is still stored, per lesson (what Trash shows as "1 video"). One query for all lessons. */
+export async function storedVideoCountsByLesson(lessonIds: string[]): Promise<Map<string, number>> {
+  if (lessonIds.length === 0) return new Map();
+  const rows = await db
+    .select({ lessonId: videos.lessonId, count: sql<number>`count(*)::int` })
+    .from(videos)
+    .where(and(inArray(videos.lessonId, lessonIds), eq(videos.state, "ready"), isNull(videos.purgedAt)))
+    .groupBy(videos.lessonId);
+  return new Map(rows.map((r) => [r.lessonId, r.count]));
+}
+
+export type ReorderOutcome = "ok" | "stale";
+
+/**
+ * Drag and drop: gives the visible lessons the position numbers they already hold, in the new order, in ONE
+ * transaction under the course lock. `stale` when `orderedIds` is not exactly the set of visible lessons right now
+ * (another admin added or removed one since the page loaded): nothing changes, so a stale drag never loses a lesson.
+ * Lessons in Trash keep their position numbers untouched.
+ */
+export async function reorderLessonsInCourse(courseSlug: string, orderedIds: string[]): Promise<ReorderOutcome> {
+  return db.transaction(async (tx) => {
+    await lockCourse(tx, courseSlug);
+    const rows = await tx
+      .select({ id: lessons.id, position: lessons.position })
+      .from(lessons)
+      .where(and(eq(lessons.courseSlug, courseSlug), isNull(lessons.deletedAt)))
+      .orderBy(asc(lessons.position), asc(lessons.id));
+    if (!isSameLessonSet(rows.map((r) => r.id), orderedIds)) return "stale" as const;
+    const next = assignPositions(rows.map((r) => r.position), orderedIds);
+    for (const row of rows) {
+      const position = next.get(row.id)!;
+      if (position !== row.position) await tx.update(lessons).set({ position }).where(eq(lessons.id, row.id));
+    }
+    return "ok" as const;
+  });
+}
+
+export type CourseAdminStatRow = { slug: string; trashedCount: number; olderVideoCount: number; soonestTrashAt: Date | null; soonestReplacedAt: Date | null };
+
+/**
+ * Per course, for the admin list: lessons in Trash (and when the oldest was removed), and previous videos whose file is
+ * still stored (and when the oldest was replaced). Two grouped queries for all courses, no N+1.
+ */
+export async function courseAdminStats(slugs: string[]): Promise<CourseAdminStatRow[]> {
+  if (slugs.length === 0) return [];
+  const trash = await db
+    .select({ slug: lessons.courseSlug, count: sql<number>`count(*)::int`, oldest: sql<Date>`min(${lessons.deletedAt})` })
+    .from(lessons)
+    .where(and(inArray(lessons.courseSlug, slugs), isNotNull(lessons.deletedAt)))
+    .groupBy(lessons.courseSlug);
+  const older = await db
+    .select({ slug: lessons.courseSlug, count: sql<number>`count(*)::int`, oldest: sql<Date>`min(${videos.replacedAt})` })
+    .from(videos)
+    .innerJoin(lessons, eq(lessons.id, videos.lessonId))
+    .where(
+      and(
+        inArray(lessons.courseSlug, slugs),
+        isNull(lessons.deletedAt),
+        eq(videos.state, "ready"),
+        isNull(videos.purgedAt),
+        isNotNull(videos.replacedAt),
+        sql`${videos.id} is distinct from ${lessons.currentVideoId}`,
+      ),
+    )
+    .groupBy(lessons.courseSlug);
+  return slugs.map((slug) => {
+    const t = trash.find((r) => r.slug === slug);
+    const o = older.find((r) => r.slug === slug);
+    return {
+      slug,
+      trashedCount: t?.count ?? 0,
+      olderVideoCount: o?.count ?? 0,
+      soonestTrashAt: t?.oldest ? new Date(t.oldest) : null,
+      soonestReplacedAt: o?.oldest ? new Date(o.oldest) : null,
+    };
+  });
+}
+
+/** Learners with saved progress, per lesson (a count only: no ids leave this function). A lesson with none is absent. */
+export async function progressLearnersByLesson(lessonIds: string[]): Promise<Map<string, number>> {
+  if (lessonIds.length === 0) return new Map();
+  const rows = await db
+    .select({ lessonId: lessonProgress.lessonId, count: sql<number>`count(*)::int` })
+    .from(lessonProgress)
+    .where(inArray(lessonProgress.lessonId, lessonIds))
+    .groupBy(lessonProgress.lessonId);
+  return new Map(rows.map((r) => [r.lessonId, r.count]));
+}
+
+/**
+ * Abandoned uploads: a video or file still "uploading" long after its upload link expired (the tab was closed after the
+ * PUT but before "complete", or the browser died mid-upload). Marks each one failed (a video also gets `purged_at`) and
+ * returns what may be stored for them, so the caller can queue the file removal. One statement per table, guarded by
+ * `state = 'uploading'`, so a "complete" that wins the race is never touched. A video's thumbnail is uploaded BEFORE the
+ * video and its key is only saved at "complete", so both possible keys are returned (removing a missing file is fine).
+ */
+export async function failAbandonedUploads(cutoff: Date, now: Date): Promise<LessonFiles> {
+  const failedVideos = await db
+    .update(videos)
+    .set({ state: "failed", purgedAt: now })
+    .where(and(eq(videos.state, "uploading"), sql`${videos.createdAt} < ${cutoff}`))
+    .returning({ id: videos.id, providerRef: videos.providerRef });
+  const failedResources = await db
+    .update(lessonResources)
+    .set({ state: "failed" })
+    .where(and(eq(lessonResources.state, "uploading"), sql`${lessonResources.createdAt} < ${cutoff}`))
+    .returning({ storageKey: lessonResources.storageKey });
+  return {
+    videoRefs: failedVideos.map((v) => v.providerRef),
+    resourceKeys: [
+      ...failedResources.map((r) => r.storageKey),
+      ...failedVideos.flatMap((v) => [thumbnailKey(v.id, "jpg"), thumbnailKey(v.id, "webp")]),
+    ],
+  };
 }

@@ -63,6 +63,8 @@ export const videos = pgTable(
     sizeBytes: bigint("size_bytes", { mode: "number" }),
     durationSec: integer("duration_sec"),
     fastStart: boolean("fast_start"),
+    // Storage key of the picture the browser captured at upload (admin-only). Null = none: the page shows a placeholder.
+    thumbnailKey: text("thumbnail_key"),
     replacedAt: timestamp("replaced_at", { withTimezone: true }), // set when a newer video became current
     purgedAt: timestamp("purged_at", { withTimezone: true }), // set when the delayed purge removed the file ("Expired")
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -86,6 +88,24 @@ export const lessonProgress = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.lessonId] })],
+);
+
+/**
+ * Who did what to lessons and videos, so a mistake can be traced (docs/specs/admin-redesign.md, hardening item 5).
+ * Ids and times only: no names, titles or text. There is no foreign key, so a row outlives a lesson that was erased.
+ */
+export const catalogAuditLog = pgTable(
+  "catalog_audit_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    actorId: text("actor_id").notNull(), // the admin's auth user id
+    action: text("action").notNull(), // one of AUDIT_ACTIONS (audit.ts)
+    courseSlug: text("course_slug"),
+    lessonId: uuid("lesson_id"),
+    videoId: uuid("video_id"),
+  },
+  (t) => [index("catalog_audit_created_idx").on(t.createdAt)],
 );
 
 /** Optional files for a lesson (PDF and others). Stored in the same private bucket; learners get short-lived signed links. */

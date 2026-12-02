@@ -13,12 +13,12 @@ import type { CatalogResult, CourseFormResult, PlaybackResult, ResourceDownloadR
 
 const unexpected = { ok: false, code: "unavailable" } as const; // fixed fallback code for an unexpected failure
 
-async function adminAction<T extends object>(name: string, run: () => Promise<CatalogResult<T>>) {
+async function adminAction<T extends object>(name: string, run: (actorId: string) => Promise<CatalogResult<T>>) {
   return guardAction<CatalogResult<T>>(
     name,
     async () => {
-      await requireAdmin();
-      return run();
+      const session = await requireAdmin();
+      return run(session.userId);
     },
     unexpected,
   );
@@ -56,11 +56,11 @@ export const createLessonAction = async (input: unknown) =>
 export const updateLessonAction = async (input: unknown) =>
   adminAction("updateLesson", () => catalog.updateLesson(input));
 export const removeLessonAction = async (input: unknown) =>
-  adminAction("removeLesson", () => catalog.removeLesson(input));
+  adminAction("removeLesson", (actor) => catalog.removeLesson(input, actor));
 export const restoreLessonAction = async (input: unknown) =>
-  adminAction("restoreLesson", () => catalog.restoreLesson(input));
+  adminAction("restoreLesson", (actor) => catalog.restoreLesson(input, actor));
 export const deleteLessonForeverAction = async (input: unknown) =>
-  adminAction("deleteLessonForever", () => catalog.deleteLessonForever(input));
+  adminAction("deleteLessonForever", (actor) => catalog.deleteLessonForever(input, actor));
 export const startResourceUploadAction = async (input: unknown) =>
   adminAction("startResourceUpload", () => catalog.startResourceUpload(input));
 export const completeResourceUploadAction = async (input: unknown) =>
@@ -72,16 +72,28 @@ export const deleteResourceAction = async (input: unknown) =>
 export const setCourseContentAction = async (input: unknown) =>
   adminAction("setCourseContent", () => catalog.setCourseContent(input));
 export const moveLessonAction = async (input: unknown) => adminAction("moveLesson", () => catalog.moveLesson(input));
+export const reorderLessonsAction = async (input: unknown) =>
+  adminAction("reorderLessons", () => catalog.reorderLessons(input));
+/** The admin preview link for one video. The limit is per admin, so it needs the session as well as the guard. */
+export const previewVideoAction = async (input: unknown) =>
+  guardAction<CatalogResult<{ url: string; expiresAt: string }>>(
+    "previewVideo",
+    async () => {
+      const session = await requireAdmin();
+      return catalog.previewVideo(input, session.userId);
+    },
+    unexpected,
+  );
 export const setPublishedAction = async (input: unknown) =>
   adminAction("setPublished", () => catalog.setPublished(input));
 export const startVideoUploadAction = async (input: unknown) =>
   adminAction("startVideoUpload", () => catalog.startVideoUpload(input));
 export const makeVideoLiveAction = async (input: unknown) =>
-  adminAction("makeVideoLive", () => catalog.makeVideoLive(input));
+  adminAction("makeVideoLive", (actor) => catalog.makeVideoLive(input, actor));
 export const listVideoHistoryAction = async (input: unknown) =>
   adminAction("listVideoHistory", () => catalog.listVideoHistory(input));
 export const completeVideoUploadAction = async (input: unknown) =>
-  adminAction("completeVideoUpload", () => catalog.completeVideoUpload(input));
+  adminAction("completeVideoUpload", (actor) => catalog.completeVideoUpload(input, actor));
 
 /**
  * A signed playback URL for a lesson. A visitor who is not logged in (a guest counts as logged out) can still get a

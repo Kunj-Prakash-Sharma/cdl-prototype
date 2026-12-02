@@ -40,6 +40,17 @@ export type LessonView = {
   skills: string[];
   /** True for a lesson that has no description or no skill yet (made before those became required). */
   needsContent: boolean;
+  // Admin-only extras (docs/specs/admin-redesign.md). Learner lists always carry the empty values: null, null, 0, 0.
+  /** A signed 1-hour link to the live video's thumbnail, or null (no thumbnail: the page shows a placeholder). */
+  thumbnailUrl: string | null;
+  /** ISO: when the last previous video of this lesson is erased (latest `replaced_at` + 7 days, files still there). */
+  olderVideoUntil: string | null;
+  /** Ready uploads that are not live, counted the way the Previous versions dialog lists them (expired ones too). */
+  previousVersionCount: number;
+  /** Files attached to the lesson (uploading and ready; failed ones are not counted). */
+  fileCount: number;
+  /** Learners who have saved progress on this lesson (a count only, no names). Shown in the Remove confirm. */
+  progressLearners: number;
 };
 
 /** One upload in a lesson's Video history. `restorableUntil` is set only for "previous". */
@@ -50,7 +61,12 @@ export type VideoHistoryEntry = {
   durationSec: number | null;
   sizeBytes: number | null;
   restorableUntil: string | null; // ISO
+  /** A signed 1-hour link to this version's thumbnail; null when it has none or its file was erased. */
+  thumbnailUrl: string | null;
 };
+
+/** What the admin course list shows next to a course. `soonestEraseOn` is the earliest day anything of it is erased for good (ISO), or null. */
+export type CourseAdminStats = { trashedCount: number; olderVideoCount: number; soonestEraseOn: string | null };
 
 /** A lesson in Trash: hidden from learners, kept until `eraseOn`, restorable until then. */
 export type TrashedLessonView = {
@@ -59,6 +75,11 @@ export type TrashedLessonView = {
   position: number;
   deletedAt: string; // ISO
   eraseOn: string; // ISO
+  videoCount: number; // ready videos whose file is still stored
+  fileCount: number;
+  thumbnailUrl: string | null; // of the live video
+  /** Learners whose saved progress "Delete permanently" would erase (a count only). */
+  progressLearners: number;
 };
 
 export type AccessFailCode = "not_found" | "login_required" | "not_entitled" | "unavailable";

@@ -36,7 +36,15 @@ export async function purgeVideo(payload: unknown): Promise<void> {
     logger.error("video purge job has a bad payload");
     return;
   }
-  await repo.purgeReplacedVideo(parsed.data.videoId, parsed.data.replacedAtMs, (ref) => video.remove(ref), new Date());
+  await repo.purgeReplacedVideo(
+    parsed.data.videoId,
+    parsed.data.replacedAtMs,
+    async (row) => {
+      await video.remove(row.providerRef);
+      if (row.thumbnailKey) await storage.remove(row.thumbnailKey);
+    },
+    new Date(),
+  );
 }
 
 /** The handler the worker registers (worker/handlers.ts). */
@@ -50,7 +58,10 @@ export const FILES_PURGE_JOB = "catalog.purge_files";
 const lessonPurgePayload = z.object({ lessonId: z.uuid(), deletedAtMs: z.number().int().positive() });
 
 /** Queues the removal of stored files. Throws if the queue is down. */
-export async function queueFilePurge(files: { videoRefs: string[]; resourceKeys: string[] }, delaySec = 0): Promise<void> {
+export async function queueFilePurge(
+  files: { videoRefs: string[]; resourceKeys: string[] },
+  delaySec = 0,
+): Promise<void> {
   if (files.videoRefs.length === 0 && files.resourceKeys.length === 0) return;
   await queue.enqueue(
     FILES_PURGE_JOB,
@@ -115,3 +126,32 @@ export async function purgeFiles(payload: unknown): Promise<void> {
 
 export const lessonPurgeHandler = (payload: unknown) => purgeLesson(payload);
 export const filesPurgeHandler = (payload: unknown) => purgeFiles(payload);
+
+// ----- Sweep of abandoned uploads (docs/specs/admin-redesign.md, hardening item 3) -----
+
+export const UPLOAD_SWEEP_JOB = "catalog.sweep_uploads";
+/** Every day at 21:30 UTC (03:00 in India), when nobody is uploading. */
+export const UPLOAD_SWEEP_CRON = "30 21 * * *";
+/** An upload link lives an hour; anything still "uploading" after a day is abandoned. */
+export const ABANDONED_UPLOAD_SEC = 24 * 60 * 60;
+
+/**
+ * Marks uploads that never finished as failed and removes their files. Safe to run twice (the second run finds
+ * nothing). If the file removal cannot be queued the rows are already failed, so the keys are logged to remove by hand.
+ */
+export async function sweepAbandonedUploads(now = new Date()): Promise<void> {
+  const files = await repo.failAbandonedUploads(new Date(now.getTime() - ABANDONED_UPLOAD_SEC * 1000), now);
+  if (files.videoRefs.length === 0 && files.resourceKeys.length === 0) return;
+  logger.info("abandoned uploads marked failed", { videos: files.videoRefs.length, files: files.resourceKeys.length });
+  try {
+    await queueFilePurge(files);
+  } catch (err) {
+    logger.error("abandoned uploads failed but their files could not be queued for removal", {
+      videoRefs: files.videoRefs,
+      resourceKeys: files.resourceKeys,
+      errorName: err instanceof Error ? err.name : "unknown",
+    });
+  }
+}
+
+export const uploadSweepHandler = () => sweepAbandonedUploads();

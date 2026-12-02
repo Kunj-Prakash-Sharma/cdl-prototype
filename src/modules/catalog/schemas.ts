@@ -49,8 +49,17 @@ export const deleteResourceInput = z.object({ resourceId });
 export const getResourceDownloadInput = z.object({ resourceId });
 export const moveLessonInput = z.object({ lessonId, direction: z.enum(["up", "down"]) });
 export const setPublishedInput = z.object({ lessonId, published: z.boolean() });
-export const startVideoUploadInput = z.object({ lessonId, sizeBytes });
-export const completeVideoUploadInput = z.object({ videoId, durationSec });
+// The thumbnail is optional and never blocks the video: thumbnail-rules.ts (validateThumbnail) does the real checks.
+// `.catch(undefined)`: a malformed picture field is dropped instead of failing the whole upload.
+export const thumbnailFileInput = z.object({ contentType: z.string().max(100), sizeBytes: z.number() });
+export const startVideoUploadInput = z.object({ lessonId, sizeBytes, thumbnail: thumbnailFileInput.optional().catch(undefined) });
+export const completeVideoUploadInput = z.object({
+  videoId,
+  durationSec,
+  thumbnailKey: z.string().min(1).max(300).optional().catch(undefined),
+});
+export const previewVideoInput = z.object({ videoId });
+export const reorderLessonsInput = z.object({ courseSlug, orderedIds: z.array(lessonId).min(1).max(500) });
 export const makeVideoLiveInput = z.object({ videoId });
 export const saveProgressInput = z.object({ lessonId, positionSec });
 export const getPlaybackInput = z.object({ lessonId, anonymousId: z.uuid().optional() });
