@@ -104,6 +104,22 @@ export async function startCheckoutAction(input: unknown) {
 }
 
 /**
+ * A free enrolment with an institution code (D101): the total is ₹0, so the payment gateway never opens. Same login,
+ * limit and buyer-details rules as starting a payment; the server checks the code again before enrolling.
+ */
+export async function enrolFreeAction(input: unknown) {
+  const parsed = productSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await getSession();
+    if (!session) return loginRequired;
+    const limit = startLimiter.hit(session.userId, performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+    return commerce.enrolFree(session.userId, parsed.data);
+  });
+}
+
+/**
  * Checks the name and email a logged-out buyer typed, before the OTP is sent (D98), so a bad name is caught before an
  * SMS goes out. Saves nothing and needs no login; the save after the OTP checks again. The values are never logged.
  */

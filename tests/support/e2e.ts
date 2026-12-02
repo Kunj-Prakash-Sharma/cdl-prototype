@@ -94,6 +94,33 @@ export async function awayFromChat(nationalNumber: string, minutes: number): Pro
 }
 
 /**
+ * An institution offer (D101) with `count` fresh codes, made straight in the test database (the admin screens have their
+ * own spec). Runs from yesterday to next week, India time does not matter at that range. Returns the codes as printed.
+ */
+export async function createOfferCodes(opts: {
+  kind: "percent" | "fixed" | "free";
+  value: number;
+  products: string[] | null;
+  count: number;
+}): Promise<string[]> {
+  const prefix = `E2E${randomInt(0, 1000)}`.slice(0, 6);
+  const { rows } = await db().query<{ id: string }>(
+    `insert into offers (institution_name, discount_kind, discount_value, product_refs, starts_at, ends_at, code_prefix)
+     values ($1, $2, $3, $4, now() - interval '1 day', now() + interval '7 days', $5) returning id`,
+    [`E2E Institution ${prefix}`, opts.kind, opts.value, opts.products, prefix],
+  );
+  const alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+  const codes = Array.from(
+    { length: opts.count },
+    () => prefix + Array.from({ length: 6 }, () => alphabet[randomInt(0, alphabet.length)]).join(""),
+  );
+  for (const code of codes) {
+    await db().query(`insert into offer_codes (offer_id, code) values ($1, $2)`, [rows[0]!.id, code]);
+  }
+  return codes.map((code) => `${prefix}-${code.slice(prefix.length)}`);
+}
+
+/**
  * Makes an email + password admin the way the team does: by running `npm run admin:create`, against the TEST database.
  * Returns the address (random, so tests never collide) and the password the script printed.
  */

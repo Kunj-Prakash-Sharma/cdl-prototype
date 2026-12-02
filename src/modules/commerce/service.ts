@@ -428,8 +428,91 @@ async function afterPaid(order: repo.OrderRow, d: CommerceDeps) {
   track(d, analyticsId(order.userId), "payment_succeeded", {
     productId: productId(order.productKind, order.productSlug),
     amountPaise: order.amountPaise,
-    gatewayResult: "paid",
+    gatewayResult: order.provider === FREE_PROVIDER ? "free" : "paid",
   });
+}
+
+/** The provider of a ₹0 enrolment: no gateway was involved (D101). */
+const FREE_PROVIDER = "free";
+
+/**
+ * A free enrolment (D101): a ₹0 total from an institution code, without the payment gateway. Login, a name and a contact
+ * email are required as for a payment (the enrolment email needs an address). In ONE transaction, under the same locks
+ * as a payment: the code is checked again, a ₹0 order (provider `free`) is made and marked paid, the courses are
+ * granted and the code is used. A repeat by the same student (double tap, refresh) returns the same order; another
+ * student on the same code is refused. Then the receipt job (₹0) and `payment_succeeded { gatewayResult: "free" }`.
+ */
+export async function enrolFree(
+  userId: string,
+  input: CheckoutInput,
+  deps?: Partial<CommerceDeps>,
+): Promise<CommerceResult<{ orderId: string; status: OrderStatus }>> {
+  const d = withDefaults(deps);
+  const now = d.now();
+
+  // Already enrolled with this very code (a double tap or a refresh after success): the same order, nothing new.
+  const typed = input.couponCode ? normalizeOfferCode(input.couponCode) : null;
+  const known = typed ? await offersRepo.findOfferCode(typed) : undefined;
+  if (known && known.code.usedBy === userId) {
+    const done = await repo.transaction((tx) => offersRepo.findPaidOrderForCode(tx, known.code.id, userId));
+    if (done && done.productKind === input.kind && done.productSlug === input.slug) {
+      return { ok: true, orderId: done.id, status: done.status };
+    }
+  }
+
+  const priced = await priceFor(input, now, userId);
+  if (!priced.ok) return priced;
+  const { product, price, discount } = priced;
+  if (price.amountPaise !== 0 || discount?.type !== "offer") return { ok: false, code: "payment_required" };
+  if (product.kind === "course" && (await repo.hasActiveEntitlement(userId, product.slug))) {
+    return { ok: false, code: "already_owned" };
+  }
+  const buyer = await d.buyerContact(userId);
+  if (!buyer.name.trim() || !buyer.email) return { ok: false, code: "details_required" };
+
+  const made = await repo.transaction(
+    async (tx): Promise<{ order: repo.OrderRow; fresh: boolean } | { error: CommerceErrorCode }> => {
+      await offersRepo.lockOfferForStudent(tx, discount.offer.id, userId);
+      const locked = await offersRepo.lockOfferCode(tx, discount.code.id);
+      if (!locked) return { error: "coupon_invalid" };
+      // The racing twin of a double tap got here first: hand back its order.
+      if (locked.code.usedBy === userId) {
+        const done = await offersRepo.findPaidOrderForCode(tx, locked.code.id, userId);
+        if (done && done.productKind === product.kind && done.productSlug === product.slug) {
+          return { order: done, fresh: false };
+        }
+      }
+      const check = await checkOffer(locked, product, userId, now, tx);
+      if (!check.ok) return { error: check.code };
+      const created = await repo.insertOrder(
+        {
+          userId,
+          productKind: product.kind,
+          productSlug: product.slug,
+          productTitle: product.title,
+          courseSlugs: product.courseSlugs,
+          pricePaise: price.pricePaise,
+          discountPaise: price.discountPaise,
+          amountPaise: 0,
+          currency: "INR",
+          ...orderCodeFields(discount),
+          status: "created",
+          provider: FREE_PROVIDER,
+          createdAt: now,
+          updatedAt: now,
+        },
+        tx,
+      );
+      const paid = await repo.markPaid(tx, created.id, null, now);
+      return paid ? { order: paid, fresh: true } : { error: "unknown" };
+    },
+  );
+  if ("error" in made) return { ok: false, code: made.error };
+  if (made.fresh) {
+    logger.info("free enrolment", { orderId: made.order.id });
+    await afterPaid(made.order, d);
+  }
+  return { ok: true, orderId: made.order.id, status: made.order.status };
 }
 
 export type ConfirmInput = { orderId: string; providerRef: string; paymentRef: string; signature: string };

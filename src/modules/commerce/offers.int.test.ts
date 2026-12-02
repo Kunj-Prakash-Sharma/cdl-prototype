@@ -14,11 +14,13 @@ import {
   confirmCheckout,
   createCoupon,
   createOffer,
+  enrolFree,
   generateMoreCodes,
   getOfferDetails,
   listOffers,
   offerCodesCsv,
   offerSlips,
+  ownedCourseSlugs,
   previewCheckout,
   setOfferPaused,
   startCheckout,
@@ -385,6 +387,119 @@ describe("single use, holds and once per student", () => {
     expect(ok(await previewCheckout(asha, course(printed[0]!), deps)).price.amountPaise).toBe(0);
     expect(await startCheckout(asha, course(printed[0]!), deps)).toEqual({ ok: false, code: "free_enrolment" });
     expect(await db.select().from(orders).where(eq(orders.offerCodeId, codes[0]!.id))).toHaveLength(0);
+  });
+});
+
+describe("free enrolment (E15-S3)", () => {
+  const free = () => makeOffer({ discount: { kind: "free", value: 0 } });
+
+  it("enrols without the gateway: a ₹0 'free' order, the course unlocked, the code used, a ₹0 receipt", async () => {
+    const { printed, codes } = await free();
+    const asha = await makeUser();
+    const createOrder = vi.spyOn(fakePayments, "createOrder");
+    const { deps, enqueued } = makeDeps();
+    const res = ok(await enrolFree(asha, course(printed[0]!.toLowerCase()), deps));
+    expect(res.status).toBe("paid");
+    expect(createOrder).not.toHaveBeenCalled();
+    createOrder.mockRestore();
+
+    const [order] = await db.select().from(orders).where(eq(orders.id, res.orderId));
+    expect(order).toMatchObject({
+      provider: "free",
+      status: "paid",
+      amountPaise: 0,
+      discountPaise: 399_900,
+      pricePaise: 399_900,
+      providerRef: null,
+      paymentRef: null,
+      offerCodeId: codes[0]!.id,
+      couponCode: printed[0],
+    });
+    expect(await ownedCourseSlugs(asha)).toEqual([COURSE]);
+    expect((await db.select().from(offerCodes).where(eq(offerCodes.id, codes[0]!.id)))[0]).toMatchObject({
+      usedBy: asha,
+    });
+    expect(enqueued).toEqual([{ job: "commerce.receipt", payload: { orderId: res.orderId } }]);
+    expect(deps.track).toHaveBeenCalledWith(expect.any(String), "payment_succeeded", {
+      productId: `course:${COURSE}`,
+      amountPaise: 0,
+      gatewayResult: "free",
+    });
+  });
+
+  it("a double tap or a refresh never enrols twice: the same order comes back", async () => {
+    const { printed } = await free();
+    const asha = await makeUser();
+    const { deps, enqueued } = makeDeps();
+    const [a, b] = await Promise.all([
+      enrolFree(asha, course(printed[0]!), deps),
+      enrolFree(asha, course(printed[0]!), deps),
+    ]);
+    expect(ok(a).orderId).toBe(ok(b).orderId);
+    const again = ok(await enrolFree(asha, course(printed[0]!), deps));
+    expect(again.orderId).toBe(ok(a).orderId);
+    expect(await db.select().from(orders).where(eq(orders.userId, asha))).toHaveLength(1);
+    expect(enqueued).toHaveLength(1);
+  });
+
+  it("two students with one code at the same moment: one enrolment, the other is told it was used", async () => {
+    const { printed, codes } = await free();
+    const [asha, ravi] = [await makeUser(), await makeUser()];
+    const { deps } = makeDeps();
+    const results = await Promise.all([
+      enrolFree(asha, course(printed[0]!), deps),
+      enrolFree(ravi, course(printed[0]!), deps),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toEqual({ ok: false, code: "code_used" });
+    expect(await db.select().from(orders).where(eq(orders.offerCodeId, codes[0]!.id))).toHaveLength(1);
+  });
+
+  it("refuses a paid total, a course already owned and a buyer without details; nothing is made", async () => {
+    const asha = await makeUser();
+    const { deps } = makeDeps();
+    const partial = await makeOffer({ discount: { kind: "percent", value: 40 } });
+    expect(await enrolFree(asha, course(partial.printed[0]!), deps)).toEqual({ ok: false, code: "payment_required" });
+    expect(await enrolFree(asha, course(null), deps)).toEqual({ ok: false, code: "payment_required" });
+
+    const { printed } = await free();
+    ok(await enrolFree(asha, course(printed[0]!), deps));
+    const other = await free();
+    expect(await enrolFree(asha, course(other.printed[0]!), deps)).toEqual({ ok: false, code: "already_owned" });
+
+    const bare = `offers-test-bare-${counter++}`;
+    await db.execute(sql`insert into auth_user (id, name, email) values (${bare}, '', ${bare + "@phone.invalid"})`);
+    expect(await enrolFree(bare, course(other.printed[0]!), deps)).toEqual({ ok: false, code: "details_required" });
+    expect(
+      await db
+        .select()
+        .from(orders)
+        .where(inArray(orders.userId, [bare])),
+    ).toHaveLength(0);
+  });
+
+  it("a bundle with a course already owned is allowed (the note shows), and grants the rest", async () => {
+    const { printed } = await free();
+    const asha = await makeUser();
+    const { deps } = makeDeps();
+    const single = await free();
+    ok(await enrolFree(asha, course(single.printed[0]!), deps));
+    const preview = ok(
+      await previewCheckout(asha, { kind: "bundle", slug: BUNDLE.slug, couponCode: printed[0]! }, deps),
+    );
+    expect(preview.ownedSlugs).toEqual([COURSE]);
+    ok(await enrolFree(asha, { kind: "bundle", slug: BUNDLE.slug, couponCode: printed[0]! }, deps));
+    expect(await ownedCourseSlugs(asha)).toEqual([...BUNDLE.courseSlugs].sort());
+  });
+
+  it("checks the code again at enrol time: paused after Apply means no enrolment", async () => {
+    const { printed, offerId } = await free();
+    const asha = await makeUser();
+    const { deps } = makeDeps();
+    expect(ok(await previewCheckout(asha, course(printed[0]!), deps)).price.amountPaise).toBe(0);
+    ok(await setOfferPaused(ADMIN, offerId, true, NOW));
+    expect(await enrolFree(asha, course(printed[0]!), deps)).toEqual({ ok: false, code: "offer_paused" });
+    expect(await ownedCourseSlugs(asha)).toEqual([]);
   });
 });
 
