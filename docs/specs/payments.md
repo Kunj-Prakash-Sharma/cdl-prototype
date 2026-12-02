@@ -2,7 +2,7 @@
 
 - **Status:** draft
 - **Owner:** Tanvi
-- **Related decisions:** D17, D50, D55, D83, D84, D86, D92, **D95** (this spec's choices), D96, **D97** (login and buyer details inside the checkout), **D98** (the shorter checkout: one screen, OTP, Razorpay)
+- **Related decisions:** D17, D50, D55, D83, D84, D86, D92, **D95** (this spec's choices), D96, **D97** (login and buyer details inside the checkout), **D98** (the shorter checkout: one screen, OTP, Razorpay), **D101** (institution offers: single-use codes and the ₹0 free enrolment, in [institution-offers.md](institution-offers.md))
 
 ## Goal
 A verified learner (logged in before, or inside the checkout popup) buys a course or a fixed bundle, optionally with a coupon code, on Razorpay's hosted checkout. A verified payment creates an order and the entitlements it pays for, and the course unlocks on every screen. A full refund issued from the Razorpay dashboard takes the access away again. Admins create and switch off coupon codes.
