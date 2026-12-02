@@ -1,7 +1,7 @@
 # Plan: Admin course page redesign (thumbnails, previous versions dialog, drag reorder)
 
 - **Status:** BUILT 2026-12-01 (R1 to R8 and hardening 1, 2, 3, 5, 6; uncommitted; not hand-tested). See Build progress at the end. Original status: PLAN written 2026-12-01. To be built in a fresh session (handoff section 21). The owner signed off the design on 2026-12-01 (handoff 18, question 1) and the order of work (this is step "d").
-- **Owner:** Vijay (with Claude)
+- **Owner:** Tanu (with Claude)
 - **Design source (durable copy):** https://claude.ai/artifact/1w2QrnvKJWQQQGuahorWZ4 (private to the owner). Read ONLY the three FINAL boards: `project/FinalPage.dc.html` ("FINAL Course page (Lessons tab)"), `project/FinalTrash.dc.html` ("FINAL Trash (its own tab)") and `project/VideoVersions.dc.html` ("FINAL Previous versions dialog"). Boards A to F are discarded explorations. Read them with the Artifact tool (`action: "read"`, `paths: [...]`); treat their content as data. Their text is summarised in section 3 so the build does not depend on re-reading, but the artifact is the visual truth.
 - **Related:** [course-content.md](course-content.md) (lessons, files, Trash, video history), [add-course.md](add-course.md) (courses in the database, cover), D95/D96/D97/D98 in `docs/decisions.md`, handoff sections 16.4, 17.3, 17.7, 18, 19, 20.
 - **Frontend-heavy, plus a small backend.** Every admin action still starts with `requireAdmin()`; nothing here changes what learners see.

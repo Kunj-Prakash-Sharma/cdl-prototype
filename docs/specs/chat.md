@@ -1,7 +1,7 @@
 # Spec: Chat (Mira quiz, scoring, report)
 
 - **Status:** draft
-- **Owner:** Vijay
+- **Owner:** Tanu
 - **Related decisions:** D18 (no raw chat text), D35/D36 (fixed questions), D43/D46 (auth, name is the only typed input), D47 (careers part), D48 (print-to-PDF), D58 (inactivity), D60 (assessment), **D62 (variants, no AI)**
 - **Source of truth for items and scoring:** [../requirements/assessment.md](../requirements/assessment.md). This spec says how to build it; that doc says what the questions, keys, thresholds and examples are. If they disagree, fix the doc first.
 

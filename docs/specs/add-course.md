@@ -1,7 +1,7 @@
 # Spec: Add course (admin creates and runs real courses)
 
 - **Status:** approved by the owner on 2026-12-01 (decision D98) and BUILT in six steps (2026-12-01); hand-test and recheck list: handoff sections 19 and 20. Interest-type chips are IN the dialog (optional). Build progress: see the end of this file.
-- **Owner:** Vijay (with Claude)
+- **Owner:** Tanu (with Claude)
 - **Related decisions:** D67 (sample courses), D83 (entitlements), D96 (lessons live under a course slug), D97 (course content), D86 (instructors table: not now)
 - **Builds on:** [course-content.md](course-content.md), [video.md](video.md). Resolved with the owner on 2026-12-01 (handoff section 18): minimal fields, draft state, cover image, no whole-course delete (unpublish only).
 
