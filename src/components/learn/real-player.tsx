@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Lock, RotateCw, Trash2, VideoOff } from "lucide-react";
+import { LoaderCircle, Lock, RotateCw, Trash2, VideoOff } from "lucide-react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { getPlaybackAction, saveProgressAction } from "@/modules/catalog/actions";
 import type { LessonView, PlaybackFailCode } from "@/modules/catalog/types";
 import type { NavTarget } from "./lesson-nav";
 import { PlayerControls } from "./player-controls";
+import { playGate } from "./player-rules";
 import { UpNext } from "./up-next";
 
 /** An HTML5 video with the player's own controls (player-controls.tsx) inside the V5 navy stage. Real files only. */
@@ -44,7 +45,10 @@ type Props = {
   label: string;
   loggedIn: boolean;
   owned: boolean;
+  /** Log in, then come back to this lesson. */
   loginHref: string;
+  /** Log in, then come back to the next lesson (used by the "Up next" card). */
+  nextLoginHref: string;
   onCompleted: (lessonId: string) => void;
   /** The lesson after this one (null on the last lesson). */
   next: NavTarget;
@@ -64,15 +68,19 @@ export function RealPlayer({
   loggedIn,
   owned,
   loginHref,
+  nextLoginHref,
   onCompleted,
   next,
   onNext,
   autoPlay,
   onWatchPreview,
 }: Props) {
-  const locked = !owned && !lesson.isPreview;
+  const gate = playGate({ loggedIn, owned, isPreview: lesson.isPreview });
+  const locked = gate !== "play";
   const [state, setState] = useState<State>({ kind: "loading" });
   const [ended, setEnded] = useState(false);
+  // True from the moment a link is set (and whenever playback stalls) until the first picture can play.
+  const [buffering, setBuffering] = useState(true);
   const [spot, setSpot] = useState(0);
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -166,6 +174,25 @@ export function RealPlayer({
       } else setState({ kind: "error", code: res.code, retryAfterSec: res.retryAfterSec });
     });
   };
+
+  if (gate === "login") {
+    // Logged out on a paid lesson: log in first (a purchase needs an account). The login link comes back to this lesson.
+    return (
+      <div className={stage} data-testid="player-login">
+        <Overlay icon={<Lock className="size-6" aria-hidden />} title="Log in to watch this lesson" label={label}>
+          <p className="max-w-md text-sm text-white/75">This lesson is part of the full course.</p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <ButtonLink href={loginHref} variant="sun">
+              Log in
+            </ButtonLink>
+            <Button variant="light" onClick={onWatchPreview}>
+              Watch a free preview
+            </Button>
+          </div>
+        </Overlay>
+      </div>
+    );
+  }
 
   if (locked || (state.kind === "error" && state.code === "not_entitled")) {
     return (
@@ -263,6 +290,10 @@ export function RealPlayer({
         playsInline
         preload="metadata"
         aria-label={lesson.title}
+        onLoadStart={() => setBuffering(true)}
+        onWaiting={() => setBuffering(true)}
+        onCanPlay={() => setBuffering(false)}
+        onPlaying={() => setBuffering(false)}
         onContextMenu={(e) => e.preventDefault()}
         onLoadedMetadata={(e) => {
           retriedOnError.current = false;
@@ -298,10 +329,24 @@ export function RealPlayer({
           {watermarkId}
         </span>
       )}
+      {buffering && !ended && (
+        <div
+          role="status"
+          data-testid="player-buffering"
+          className="pointer-events-none absolute inset-x-0 bottom-20 z-[4] flex justify-center"
+        >
+          <span className="flex items-center gap-2 rounded-full bg-black/60 px-4 py-2 text-sm font-semibold text-white">
+            <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden />
+            Loading video…
+          </span>
+        </div>
+      )}
       {!ended && <PlayerControls videoRef={videoRef} stageRef={stageRef} title={lesson.title} />}
       {ended && (
         <UpNext
           next={next}
+          loggedIn={loggedIn}
+          loginHref={nextLoginHref}
           onPlayNow={() => onNext(true)}
           onReplay={() => {
             const v = videoRef.current;

@@ -50,3 +50,15 @@ export function keyAction(key: string): KeyAction | null {
       return null;
   }
 }
+
+export type PlayGate = "play" | "login" | "buy";
+
+/**
+ * What the player shows before it asks the server for a video link. A preview plays for everyone. Anyone else who is
+ * not logged in is asked to log in (not to buy: they cannot buy before they have an account). A logged-in learner
+ * without the course sees the buy panel. The server still checks access again (playback.ts); this only picks the panel.
+ */
+export function playGate(input: { loggedIn: boolean; owned: boolean; isPreview: boolean }): PlayGate {
+  if (input.isPreview || input.owned) return "play";
+  return input.loggedIn ? "buy" : "login";
+}

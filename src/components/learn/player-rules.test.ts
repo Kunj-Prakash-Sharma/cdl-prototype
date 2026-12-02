@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyAction, nextSpeed, seekTarget, speedLabel } from "./player-rules";
+import { keyAction, nextSpeed, playGate, seekTarget, speedLabel } from "./player-rules";
 
 describe("nextSpeed", () => {
   it("goes 1x, 1.25x, 1.5x, 2x and round again", () => {
@@ -44,5 +44,21 @@ describe("keyAction", () => {
   });
   it("ignores everything else", () => {
     for (const key of ["Enter", "Tab", "a", "ArrowUp", "Escape", ""]) expect(keyAction(key)).toBeNull();
+  });
+});
+
+describe("playGate", () => {
+  it("plays a preview for everyone, logged in or not", () => {
+    expect(playGate({ loggedIn: false, owned: false, isPreview: true })).toBe("play");
+    expect(playGate({ loggedIn: true, owned: false, isPreview: true })).toBe("play");
+  });
+  it("plays a paid lesson for an owner", () => {
+    expect(playGate({ loggedIn: true, owned: true, isPreview: false })).toBe("play");
+  });
+  it("asks a logged-out visitor to log in on a paid lesson", () => {
+    expect(playGate({ loggedIn: false, owned: false, isPreview: false })).toBe("login");
+  });
+  it("shows the buy panel to a logged-in learner without the course", () => {
+    expect(playGate({ loggedIn: true, owned: false, isPreview: false })).toBe("buy");
   });
 });

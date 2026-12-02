@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Check, Lock, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/misc";
@@ -53,8 +54,10 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
     setAutoPlay(auto);
     setSelectedId(id);
   }, []);
+  // Coming back from the login page: the link carries ?lesson=<id>, so the same lesson opens again (until another is picked).
+  const wantedId = useSearchParams().get("lesson");
   const resume = (owned && lessons.find((l) => !completed.has(l.id))) || lessons[0];
-  const lesson = lessons.find((l) => l.id === selectedId) ?? resume;
+  const lesson = lessons.find((l) => l.id === (selectedId ?? wantedId)) ?? resume;
   const index = lesson ? lessons.indexOf(lesson) : -1;
   const firstPreview = lessons.find((l) => l.isPreview) ?? lessons[0];
   const target = (l: LessonView | undefined): NavTarget =>
@@ -70,6 +73,8 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
   const done = lessons.filter((l) => completed.has(l.id)).length;
   const pct = lessons.length ? done / lessons.length : 0;
   const loginHref = `/login?next=${encodeURIComponent(`/learn/${course.slug}`)}`;
+  /** Log in and come back to one lesson (same-site path, checked again by the login page). */
+  const lessonLoginHref = (id: string) => `/login?next=${encodeURIComponent(`/learn/${course.slug}?lesson=${id}`)}`;
 
   const buy = (
     <Button disabled className="shrink-0" data-testid="buy-disabled">
@@ -140,7 +145,8 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
               label={`Lesson ${index + 1} of ${lessons.length}`}
               loggedIn={loggedIn}
               owned={owned}
-              loginHref={loginHref}
+              loginHref={lessonLoginHref(lesson.id)}
+              nextLoginHref={nextLesson ? lessonLoginHref(nextLesson.id) : loginHref}
               onCompleted={onCompleted}
               next={target(nextLesson)}
               onNext={(auto) => nextLesson && go(nextLesson.id, auto)}
