@@ -124,6 +124,7 @@ const toRule = (row: repo.CouponRow): CouponRule => ({
   maxUses: row.maxUses,
   usedCount: row.usedCount,
   active: row.active,
+  oncePerLearner: row.oncePerLearner,
 });
 
 const toOfferRule = (row: offersRepo.OfferRow): OfferRule => ({
@@ -232,7 +233,12 @@ async function priceFor(input: CheckoutInput, now: Date, userId: string | null):
   const discount = await findCode(input.couponCode);
   if (!discount) return { ok: false, code: "coupon_invalid" };
   if (discount.type === "coupon") {
-    const price = priceOrder(pricedProduct, toRule(discount.coupon), now);
+    // D102: a once-per-person coupon needs to know the learner (a logged-out preview cannot; Pay checks again).
+    const learnerUsedIt =
+      discount.coupon.oncePerLearner && userId
+        ? await repo.learnerUsedCoupon(discount.coupon.id, userId, product)
+        : false;
+    const price = priceOrder(pricedProduct, toRule(discount.coupon), now, learnerUsedIt);
     if (!isPriced(price)) return { ok: false, code: price.code };
     return { ok: true, product, price, discount };
   }
@@ -336,6 +342,14 @@ export async function startCheckout(
   if (!buyer.name.trim() || !buyer.email) return { ok: false, code: "details_required" };
 
   const made = await repo.transaction(async (tx): Promise<{ order: repo.OrderRow } | { error: CommerceErrorCode }> => {
+    // A once-per-person coupon (D102): checked again under a lock per (coupon, learner), so two tabs cannot both get it.
+    // Taken before the coupon row lock below (the same order everywhere: no deadlock).
+    if (discount?.type === "coupon" && discount.coupon.oncePerLearner) {
+      await repo.lockCouponForLearner(tx, discount.coupon.id, userId);
+      if (await repo.learnerUsedCoupon(discount.coupon.id, userId, product, tx)) {
+        return { error: "coupon_already_used" };
+      }
+    }
     // A coupon with max uses: other learners' recent unpaid orders hold a use, so checkouts started at the same time
     // cannot all get a limited code. The lock makes them count one after another. A held order that is paid after its
     // hold ran out still grants (counted on paid).
@@ -674,6 +688,7 @@ const toCouponView = (row: repo.CouponRow): CouponView => ({
   endsAt: row.endsAt.toISOString(),
   maxUses: row.maxUses,
   usedCount: row.usedCount,
+  oncePerLearner: row.oncePerLearner,
   active: row.active,
   createdAt: row.createdAt.toISOString(),
 });
@@ -691,6 +706,8 @@ export type CreateCouponInput = {
   product: { kind: ProductKind; slug: string } | null;
   endsAt: Date;
   maxUses: number | null;
+  /** Each learner may use it once (D102). Default off. */
+  oncePerLearner?: boolean;
 };
 
 export async function createCoupon(
@@ -715,6 +732,7 @@ export async function createCoupon(
     productKind: c.product?.kind ?? null,
     productSlug: c.product?.slug ?? null,
     endsAt: c.endsAt,
+    oncePerLearner: c.oncePerLearner ?? false,
     maxUses: c.maxUses,
     createdBy: session.userId,
     createdAt: now,

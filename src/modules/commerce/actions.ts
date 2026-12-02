@@ -201,6 +201,8 @@ const createCouponSchema = z.object({
   /** The last day the coupon works (India time), as YYYY-MM-DD. */
   endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   maxUses: z.number().int().min(0).max(1_000_000).nullable(),
+  /** D102: each learner may use it once. */
+  oncePerLearner: z.boolean().default(false),
 });
 
 /** End of the given day in India time (UTC+5:30): the coupon expires at midnight after its last day. */
@@ -211,7 +213,7 @@ export async function createCouponAction(input: unknown) {
   if (!parsed.success) return invalid;
   return guarded(async () => {
     const session = await requireAdmin("/admin/coupons");
-    const { code, kind, value, product, endsOn, maxUses } = parsed.data;
+    const { code, kind, value, product, endsOn, maxUses, oncePerLearner } = parsed.data;
     const [productKind, productSlug] = product ? (product.split(":") as [commerce.ProductKind, string]) : [];
     return commerce.createCoupon(session, {
       code,
@@ -220,6 +222,7 @@ export async function createCouponAction(input: unknown) {
       product: productKind && productSlug ? { kind: productKind, slug: productSlug } : null,
       endsAt: endOfIstDay(endsOn),
       maxUses,
+      oncePerLearner,
     });
   });
 }

@@ -45,6 +45,7 @@ const MESSAGES: Partial<Record<CommerceErrorCode, string>> = {
   coupon_expired: "That code has expired.",
   coupon_used_up: "That code has been used up.",
   coupon_not_for_this: "That code doesn't work on this course.",
+  coupon_already_used: "You have already used this code.",
   rate_limited: "Too many tries. Please wait a while and try again.",
   gateway_error: "Couldn't start the payment. Try again.",
   already_owned: "You already own this course.",

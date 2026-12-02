@@ -8,6 +8,7 @@ export const COMMERCE_ERROR_CODES = [
   "coupon_expired", // the code's end date has passed
   "coupon_used_up", // the code reached its max uses
   "coupon_not_for_this", // the code is limited to another course or bundle
+  "coupon_already_used", // a once-per-person coupon this learner already used (D102)
   "gateway_error", // the payment gateway could not start the payment
   "invalid_signature", // the payment confirmation did not verify
   "rate_limited", // too many tries in an hour (see retryAfterSec)
@@ -36,6 +37,7 @@ export const CODE_ERROR_CODES = [
   "coupon_expired",
   "coupon_used_up",
   "coupon_not_for_this",
+  "coupon_already_used",
   "code_not_active_yet",
   "code_used",
   "code_in_use",
@@ -233,6 +235,8 @@ export type CouponView = {
   endsAt: string; // ISO
   maxUses: number | null;
   usedCount: number;
+  /** Each learner may use it once (D102). */
+  oncePerLearner: boolean;
   active: boolean;
   createdAt: string; // ISO
 };

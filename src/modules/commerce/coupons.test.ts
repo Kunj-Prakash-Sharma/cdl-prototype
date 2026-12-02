@@ -60,6 +60,21 @@ describe("checkCoupon", () => {
   });
 });
 
+describe("once per person (D102)", () => {
+  it("refuses a learner who already used a once-per-person coupon, after the other checks", () => {
+    const once = rule({ oncePerLearner: true });
+    expect(checkCoupon(once, course, NOW, false)).toEqual({ ok: true });
+    expect(checkCoupon(once, course, NOW, true)).toEqual({ ok: false, code: "coupon_already_used" });
+    expect(checkCoupon(rule({ oncePerLearner: true, endsAt: NOW }), course, NOW, true)).toEqual({
+      ok: false,
+      code: "coupon_expired",
+    });
+  });
+  it("ignores the learner's history for an ordinary coupon", () => {
+    expect(checkCoupon(rule(), course, NOW, true)).toEqual({ ok: true });
+  });
+});
+
 describe("validateNewCoupon", () => {
   const prices = (p: { kind: string; slug: string }) => (p.slug === "python" ? 199900 : null);
   const input = (over: Partial<NewCouponInput> = {}): NewCouponInput => ({

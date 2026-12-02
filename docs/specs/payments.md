@@ -2,7 +2,7 @@
 
 - **Status:** draft
 - **Owner:** Tanvi
-- **Related decisions:** D17, D50, D55, D83, D84, D86, D92, **D95** (this spec's choices), D96, **D97** (login and buyer details inside the checkout), **D98** (the shorter checkout: one screen, OTP, Razorpay), **D101** (institution offers: single-use codes and the ₹0 free enrolment, in [institution-offers.md](institution-offers.md))
+- **Related decisions:** D17, D50, D55, D83, D84, D86, D92, **D95** (this spec's choices), D96, **D97** (login and buyer details inside the checkout), **D98** (the shorter checkout: one screen, OTP, Razorpay), **D101** (institution offers: single-use codes and the ₹0 free enrolment, in [institution-offers.md](institution-offers.md)), **D102** (coupons usable once per person)
 
 ## Goal
 A verified learner (logged in before, or inside the checkout popup) buys a course or a fixed bundle, optionally with a coupon code, on Razorpay's hosted checkout. A verified payment creates an order and the entitlements it pays for, and the course unlocks on every screen. A full refund issued from the Razorpay dashboard takes the access away again. Admins create and switch off coupon codes.
@@ -11,7 +11,7 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
 1. **Razorpay adapter** for the existing `payments` wrapper (server) plus a client `openCheckout` that opens Razorpay Standard Checkout. The `fake` adapter keeps working for dev, tests and e2e.
 2. **New `commerce` module:** orders, entitlements, coupons, processed webhook events, a receipt job.
 3. **Products:** single courses and **fixed bundles** (D86: slug, title, fixed price, list of course slugs). Both live in the static catalog (`src/modules/catalog/courses.ts`). Prices are read on the server only, from the catalog service. The real catalog tables come with E7; commerce does not change then, because orders store a snapshot of what was sold.
-4. **Coupons (D84):** a typed code at checkout, checked on the server. Percent or fixed amount, end date, optional max uses, optional limit to one course or bundle. No stacking and no auto-applied offer.
+4. **Coupons (D84):** a typed code at checkout, checked on the server. Percent or fixed amount, end date, optional max uses, optional limit to one course or bundle, and (D102) an optional "Once per person" switch: a learner with a paid or refunded order with the coupon, or an unpaid one on another product, gets `coupon_already_used`. No stacking and no auto-applied offer.
 5. **Confirming a payment:** the browser sends Razorpay's signed IDs after the popup succeeds, and the server verifies them and grants access straight away. **The webhook also grants access**, so a closed tab still gets the course. Both paths are idempotent.
 6. **Refunds:** a `refund.processed` webhook. A full refund marks the order `refunded` and revokes the entitlements from that order. A partial refund is recorded and access stays.
 7. **Ownership comes from the server everywhere.** The course card, course page, My Learning and the checkout modal read entitlements. The demo `purchases` in `src/lib/store.ts` is removed. Lesson progress stays in the browser store (it belongs to the video feature).

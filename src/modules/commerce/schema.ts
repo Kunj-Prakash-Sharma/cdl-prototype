@@ -40,6 +40,8 @@ export const coupons = pgTable(
     endsAt: at("ends_at").notNull(),
     maxUses: integer("max_uses"),
     usedCount: integer("used_count").notNull().default(0), // counted on paid (D95)
+    // D102: each learner may use it once (a paid or refunded order with it). Off = the D84 behaviour.
+    oncePerLearner: boolean("once_per_learner").notNull().default(false),
     active: boolean("active").notNull().default(true),
     createdBy: text("created_by").references(() => authUser.id, { onDelete: "set null" }),
     createdAt: at("created_at").notNull().defaultNow(),

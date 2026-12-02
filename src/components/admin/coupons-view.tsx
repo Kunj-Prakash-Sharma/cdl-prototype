@@ -83,6 +83,11 @@ export function CouponsView({
                   <Fact label="Used">
                     {c.usedCount}
                     {c.maxUses != null ? ` of ${c.maxUses}` : ""}
+                    {c.oncePerLearner && (
+                      <span className="block text-xs font-bold text-brand-700" data-testid="coupon-once">
+                        Once per person
+                      </span>
+                    )}
                   </Fact>
                 </dl>
                 <CouponActiveToggle couponId={c.id} active={c.active} code={c.code} />
