@@ -492,6 +492,24 @@ describe("free enrolment (E15-S3)", () => {
     expect(await ownedCourseSlugs(asha)).toEqual([...BUNDLE.courseSlugs].sort());
   });
 
+  it("a code held by the student's unpaid order on another course cannot also enrol free (security review)", async () => {
+    // ₹3,499 off: free on the ₹3,499 course, ₹500 to pay on the ₹3,999 one.
+    const { printed } = await makeOffer({ discount: { kind: "fixed", value: 349_900 } });
+    const asha = await makeUser();
+    const { deps } = makeDeps();
+    expect(ok(await previewCheckout(asha, course(printed[0]!, OTHER_COURSE), deps)).price.amountPaise).toBe(0);
+    ok(await startCheckout(asha, course(printed[0]!), deps)); // the ₹3,999 course, left unpaid
+    expect(await previewCheckout(asha, course(printed[0]!, OTHER_COURSE), deps)).toEqual({
+      ok: false,
+      code: "offer_already_used",
+    });
+    expect(await enrolFree(asha, course(printed[0]!, OTHER_COURSE), deps)).toEqual({
+      ok: false,
+      code: "offer_already_used",
+    });
+    expect(await ownedCourseSlugs(asha)).toEqual([]);
+  });
+
   it("checks the code again at enrol time: paused after Apply means no enrolment", async () => {
     const { printed, offerId } = await free();
     const asha = await makeUser();
