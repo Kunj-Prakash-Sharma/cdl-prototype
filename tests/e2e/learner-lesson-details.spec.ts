@@ -127,6 +127,90 @@ test.describe("learner page: lesson description, skills and files", () => {
     await expect.poll(() => page.locator("video").evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true);
   });
 
+  test("the player's own controls: play, speed, mute, seek, keys, full screen, idle fade, no download", async ({ page }) => {
+    await page.goto(`/learn/${COURSE}`);
+    const stage = page.getByTestId("real-player");
+    await expect(stage).toBeVisible();
+    const video = page.locator("video");
+    const state = () => video.evaluate((v: HTMLVideoElement) => ({ paused: v.paused, muted: v.muted, rate: v.playbackRate, at: v.currentTime }));
+    // Our controls, not the browser's: no native control bar, and nothing that downloads.
+    await expect(video).not.toHaveAttribute("controls", /.*/);
+    await expect(stage.getByRole("button", { name: /download/i })).toHaveCount(0);
+    for (const id of ["player-play", "player-back", "player-forward", "player-mute", "player-speed", "player-fullscreen"]) {
+      expect((await stage.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+
+    // Play and pause with the button (retried: the first click can land before the page is interactive).
+    const play = stage.getByTestId("player-play");
+    await expect(async () => {
+      await play.click();
+      expect((await state()).paused).toBe(false);
+    }).toPass({ timeout: 15_000 });
+    await expect(play).toHaveAttribute("aria-label", /^Pause/);
+    await video.evaluate((v: HTMLVideoElement) => (v.loop = true)); // the clip is 2 s: keep it playing for the next checks
+    await play.click();
+    await expect.poll(async () => (await state()).paused).toBe(true);
+    await expect(play).toHaveAttribute("aria-label", /^Play/);
+
+    // Speed goes 1x, 1.25x, 1.5x, 2x and round to 1x.
+    const speed = stage.getByTestId("player-speed");
+    await expect(speed).toHaveText("1x");
+    for (const label of ["1.25x", "1.5x", "2x", "1x"]) {
+      await speed.click();
+      await expect(speed).toHaveText(label);
+      expect((await state()).rate).toBe(parseFloat(label));
+    }
+
+    // Mute with the button and with the M key.
+    await stage.getByTestId("player-mute").click();
+    expect((await state()).muted).toBe(true);
+    await expect(stage.getByTestId("player-mute")).toHaveAttribute("aria-label", "Unmute");
+    await stage.focus();
+    await page.keyboard.press("m");
+    await expect.poll(async () => (await state()).muted).toBe(false);
+
+    // Seek with the slider and the jump buttons. The tiny test clip cannot be seeked by the browser (it has no seek
+    // index), so record what the controls ask the video to do instead of reading where it ended up.
+    await video.evaluate((v: HTMLVideoElement) => {
+      const asked: number[] = [];
+      (window as unknown as { asked: number[] }).asked = asked;
+      const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime")!;
+      Object.defineProperty(v, "currentTime", { get: () => real.get!.call(v), set: (x: number) => (asked.push(x), real.set!.call(v, x)) });
+    });
+    const asked = () => page.evaluate(() => (window as unknown as { asked: number[] }).asked);
+    await stage.getByTestId("player-seek").fill("1");
+    await expect.poll(asked).toEqual([1]);
+    await stage.getByTestId("player-forward").click();
+    await expect.poll(async () => (await asked()).at(-1)).toBe(2); // 10 s forward is held at the end (2 s clip)
+    await stage.getByTestId("player-back").click();
+    await expect.poll(async () => (await asked()).at(-1)).toBe(0); // and 10 s back is held at the start
+    await expect(stage.getByTestId("player-seek")).toHaveAttribute("aria-valuetext", /\d:\d\d \/ 0:0[12]/);
+
+    // Keys on the stage: Space and K play and pause, the arrow jumps forward.
+    await stage.focus();
+    await page.keyboard.press("Space");
+    await expect.poll(async () => (await state()).paused).toBe(false);
+    await page.keyboard.press("k");
+    await expect.poll(async () => (await state()).paused).toBe(true);
+    const before = (await asked()).length;
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => (await asked()).length).toBe(before + 1);
+
+    // The controls fade after 3 s of playing without activity, and come back on a move or a key.
+    const controls = stage.getByTestId("player-controls");
+    await page.keyboard.press("k");
+    await expect(controls).toHaveAttribute("data-visible", "false", { timeout: 6000 });
+    await page.keyboard.press("k"); // a key wakes them (and pauses)
+    await expect(controls).toHaveAttribute("data-visible", "true");
+
+    // Full screen is the whole stage (so the watermark and the Up next card stay), and the button exits it again.
+    await stage.getByTestId("player-fullscreen").click();
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute("data-testid") ?? null)).toBe("real-player");
+    await expect(stage.getByTestId("player-fullscreen")).toHaveAttribute("aria-label", "Exit full screen");
+    await stage.getByTestId("player-fullscreen").click();
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+  });
+
   test("Up next with a locked next lesson has no countdown and a disabled Buy button", async ({ page }) => {
     await page.goto(`/learn/${COURSE}`);
     await row(page, "E2E learner free two").click();

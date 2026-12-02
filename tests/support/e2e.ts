@@ -6,14 +6,15 @@ import { assertTestDbUrl } from "./test-db";
 
 /**
  * Numbers that become admins on the e2e server. Each Playwright project and each `--repeat-each` round gets its own,
- * because a number can only ask for a code every 30 seconds and five times a day.
+ * because a number can only ask for a code every 30 seconds and five times a day. Five per project: slots 0 and 1 are
+ * auth and callbacks, 2 video-admin, 3 admin-courses, 4 admin-workbench.
  */
-export const E2E_ADMIN_PHONES = Array.from({ length: 8 }, (_, i) => `900000000${i + 1}`);
+export const E2E_ADMIN_PHONES = Array.from({ length: 10 }, (_, i) => String(9000000001 + i));
 
 export function e2eAdminPhone(projectName: string, repeatEachIndex: number): string {
   const projectIndex = projectName === "mobile" || projectName === "learner-mobile" ? 0 : 1;
-  const phone = E2E_ADMIN_PHONES[projectIndex * 4 + repeatEachIndex];
-  if (!phone) throw new Error("--repeat-each is limited to 4 rounds; add more numbers to E2E_ADMIN_PHONES");
+  const phone = E2E_ADMIN_PHONES[projectIndex * 5 + repeatEachIndex];
+  if (!phone) throw new Error("--repeat-each is limited to 5 rounds; add more numbers to E2E_ADMIN_PHONES");
   return phone;
 }
 
@@ -252,4 +253,50 @@ export function createEmailAdmin(): { email: string; password: string } {
   const password = /Password \(shown once\): (\S+)/.exec(output)?.[1];
   if (!password) throw new Error("create-admin printed no password");
   return { email, password };
+}
+
+/**
+ * Lessons for the admin workbench test, in this order: two that still need a description and skills (made before those
+ * became required: empty description, no skills, no video), then a complete one with a ready video. Also one lesson in
+ * Trash that is erased in 1 day, with one ready video and no files. The course must be a seeded e2e course.
+ */
+export async function seedWorkbenchLessons(courseSlug: string): Promise<void> {
+  if (!courseSlug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  await db().query(`delete from lessons where course_slug = $1`, [courseSlug]);
+  const insert = async (title: string, position: number, opts: { described?: boolean; deletedDaysAgo?: number } = {}) => {
+    const { rows } = await db().query<{ id: string }>(
+      `insert into lessons (course_slug, title, position, description, skills, deleted_at)
+       values ($1, $2, $3, $4, $5::text[], $6) returning id`,
+      [
+        courseSlug,
+        title,
+        position,
+        opts.described ? "A complete lesson used by the workbench test." : "",
+        opts.described ? ["Testing"] : [],
+        opts.deletedDaysAgo === undefined ? null : new Date(Date.now() - opts.deletedDaysAgo * 86_400_000),
+      ],
+    );
+    return rows[0]!.id;
+  };
+  const withVideo = async (lessonId: string) => {
+    const { rows } = await db().query<{ id: string }>(
+      `insert into videos (lesson_id, provider, provider_ref, state, declared_size_bytes, size_bytes, duration_sec, fast_start, ready_at)
+       values ($1, 'fake', $2, 'ready', 5000000, 5000000, 300, true, now()) returning id`,
+      [lessonId, `e2e/${lessonId}/live`],
+    );
+    await db().query(`update lessons set current_video_id = $1 where id = $2`, [rows[0]!.id, lessonId]);
+  };
+  await insert("WB needs one", 1);
+  await insert("WB needs two", 2);
+  await withVideo(await insert("WB complete", 3, { described: true }));
+  await withVideo(await insert("WB trashed soon", 4, { described: true, deletedDaysAgo: 29 }));
+}
+
+/** A lesson added behind the page's back, as another admin would (the test page does not know about it yet). */
+export async function seedExtraLesson(courseSlug: string, title: string): Promise<void> {
+  if (!courseSlug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  await db().query(
+    `insert into lessons (course_slug, title, position) values ($1, $2, (select coalesce(max(position), 0) + 1 from lessons where course_slug = $1))`,
+    [courseSlug, title],
+  );
 }

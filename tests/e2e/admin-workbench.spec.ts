@@ -1,0 +1,212 @@
+// The admin lesson workbench (docs/specs/admin-redesign.md): the "Needs content" filter and "Save and edit next",
+// the Trash tab with its amber 3-day rule, dragging lessons (mouse and keyboard) including a stale list that the server
+// refuses, and a video upload with its thumbnail. Runs in the learner projects (after the other specs) on its own
+// course. Needs network access (Turnstile) for the admin login. The video here is a tiny WebM sent as an MP4: the test
+// browser cannot decode H.264, but the upload, the length reading and the frame capture work the same way.
+import path from "node:path";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { enterCode, requestCode } from "../support/chat-e2e";
+import { e2eAdminPhone, removeRealCourse, seedExtraLesson, seedRealCourse, seedWorkbenchLessons } from "../support/e2e";
+
+/** Nothing may be wider than the screen (a phone-emulating browser grows its layout, so scrollWidth alone can lie). */
+async function expectFitsScreen(page: Page) {
+  const width = page.viewportSize()!.width;
+  const offenders = await page.evaluate(
+    (w) =>
+      [...document.querySelectorAll("body *")]
+        .filter((e) => e.getBoundingClientRect().right > w + 1 && e.getBoundingClientRect().width > 0)
+        .slice(0, 5)
+        .map((e) => `${e.tagName}[${e.getAttribute("data-testid") ?? String(e.className).slice(0, 40)}]`),
+    width,
+  );
+  expect(offenders).toEqual([]);
+}
+
+test.describe("admin: the lesson workbench", () => {
+  test.describe.configure({ timeout: 120_000, mode: "serial" });
+  test.use({ actionTimeout: 15_000 });
+
+  // One login for the whole file (a phone number may ask for a code only every 30 seconds), one page shared by the tests.
+  let slug = "";
+  let context: BrowserContext;
+  let page: Page;
+  test.beforeAll(async ({ browser }, testInfo) => {
+    slug = `e2e-wb-${testInfo.project.name}`;
+    context = await browser.newContext(testInfo.project.use);
+    page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    await page.goto("/login?next=%2Fadmin%2Fcourses");
+    await enterCode(page, await requestCode(page, e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex + 4)));
+    await expect(page).toHaveURL(/\/admin\/courses$/, { timeout: 15_000 });
+  });
+  test.beforeEach(async () => {
+    await seedRealCourse(slug, "E2E Workbench", "draft");
+    await seedWorkbenchLessons(slug);
+    await page.goto(`/admin/courses/${slug}`);
+    await expect(page.getByTestId("admin-course-title")).toHaveText("E2E Workbench");
+  });
+  test.afterAll(async () => {
+    await context?.close();
+    if (slug) await removeRealCourse(slug);
+  });
+
+  const rows = () => page.getByTestId("admin-lesson");
+  const titles = () => rows().getByTestId("admin-lesson-title").allTextContents();
+
+  test("the header, the Needs content filter and Save and edit next", async () => {
+    await expect(page.getByTestId("admin-course-counts")).toHaveText("3 lessons · 0 published · 3 drafts");
+    await expect(rows()).toHaveCount(3);
+    expect(await titles()).toEqual(["WB needs one", "WB needs two", "WB complete"]);
+    await expectFitsScreen(page);
+
+    // The filter shows only the lessons that need content, and turns drag off (a part of the list cannot be put in order).
+    const filter = page.getByTestId("needs-content-filter");
+    await expect(async () => {
+      await filter.click(); // retried: the first click can land before the page is interactive
+      await expect(filter).toHaveAttribute("aria-pressed", "true", { timeout: 1500 });
+    }).toPass({ timeout: 15_000 });
+    await expect(filter).toContainText("2");
+    await expect(rows()).toHaveCount(2);
+    await expect(page.getByTestId("lesson-drag-handle")).toHaveCount(0);
+
+    // The first one needing content is open. Fill it and Save and edit next: the next one opens.
+    const detail = page.getByTestId("admin-lesson-detail");
+    await expect(detail.getByTestId("admin-lesson-heading")).toHaveText("WB needs one");
+    await expect(detail.getByTestId("needs-content-note")).toBeVisible();
+    await detail.getByLabel("Description").fill("A description that is long enough to be saved.");
+    await detail.getByLabel("Add a skill").fill("Listening");
+    await detail.getByLabel("Add a skill").press("Enter");
+    await detail.getByTestId("admin-lesson-save-next").click();
+    await expect(detail.getByTestId("admin-lesson-heading")).toHaveText("WB needs two");
+    await expect(filter).toContainText("1"); // the first one no longer needs content
+
+    // The last one: there is no "next" any more. Saving clears the filter and the note.
+    await expect(detail.getByTestId("admin-lesson-save-next")).toHaveCount(0);
+    await detail.getByLabel("Description").fill("Another description that is long enough.");
+    await detail.getByLabel("Add a skill").fill("Speaking");
+    await detail.getByLabel("Add a skill").press("Enter");
+    await detail.getByTestId("admin-lesson-save").click();
+    await expect(filter).toHaveCount(0);
+    await expect(detail.getByTestId("needs-content-note")).toHaveCount(0);
+    await expect(rows()).toHaveCount(3); // the rail shows every lesson again
+    await expect(page.getByTestId("lesson-drag-handle")).toHaveCount(3);
+    await expectFitsScreen(page);
+  });
+
+  test("Trash shows its counts, the amber chip and the 3-day rule", async () => {
+    const chip = page.getByTestId("trash-chip");
+    await expect(chip).toHaveText("Trash: 1 lesson, 1 erased in 1 day");
+    await expect(chip).toHaveAttribute("data-soon", "true");
+    await expect(async () => {
+      await chip.click();
+      await expect(page.getByRole("tab", { name: /^Trash/ })).toHaveAttribute("aria-selected", "true", {
+        timeout: 1500,
+      });
+    }).toPass({ timeout: 15_000 });
+    const row = page.getByTestId("trash-lesson");
+    await expect(row).toHaveCount(1);
+    await expect(row).toHaveAttribute("data-soon", "true"); // outlined amber: it goes tomorrow
+    await expect(row.getByTestId("trash-erase-pill")).toContainText("Erased in 1 day");
+    await expect(row).toContainText("1 video · 0 files");
+    await expect(row.getByTestId("lesson-thumb")).toBeVisible();
+    await expectFitsScreen(page);
+
+    // The course list shows the same facts, with the same amber rule.
+    await page.goto("/admin/courses");
+    const erase = page
+      .getByTestId("admin-courses")
+      .locator("li", { hasText: "E2E Workbench" })
+      .getByTestId("admin-course-erase");
+    await expect(erase).toHaveText("Trash: 1");
+    await expect(erase).toHaveAttribute("data-soon", "true");
+    await expectFitsScreen(page);
+  });
+
+  test("dragging by keyboard and by mouse is saved; a stale list is refused with a plain message", async () => {
+    await expect(rows()).toHaveCount(3);
+    const key = async (handleIndex: number, arrow: "ArrowUp" | "ArrowDown") => {
+      await rows().nth(handleIndex).getByTestId("lesson-drag-handle").focus();
+      await page.keyboard.press("Space"); // dnd-kit starts and moves asynchronously: give each key a moment
+      await page.waitForTimeout(400);
+      await page.keyboard.press(arrow);
+      await page.waitForTimeout(400);
+      await page.keyboard.press("Space");
+    };
+
+    // By keyboard: the last lesson moves up one place, and it is still there after a reload.
+    await expect(async () => {
+      await key(2, "ArrowUp");
+      await expect.poll(() => titles(), { timeout: 2500 }).toEqual(["WB needs one", "WB complete", "WB needs two"]);
+    }).toPass({ timeout: 20_000 });
+    await expect(async () => {
+      await page.reload();
+      expect(await titles()).toEqual(["WB needs one", "WB complete", "WB needs two"]);
+    }).toPass({ timeout: 15_000 });
+
+    // By mouse (desktop) or by finger (phone): take the third row to the top, holding the handle.
+    const handle = rows().nth(2).getByTestId("lesson-drag-handle");
+    await expect(handle).toBeVisible();
+    await rows().nth(0).scrollIntoViewIfNeeded(); // touch and mouse events only reach what is on screen
+    await handle.scrollIntoViewIfNeeded();
+    const from = (await handle.boundingBox())!;
+    const to = (await rows().nth(0).boundingBox())!;
+    const x = from.x + from.width / 2;
+    const startY = from.y + from.height / 2;
+    if (test.info().project.name.endsWith("mobile")) {
+      const cdp = await context.newCDPSession(page);
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd", y: number) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+      await touch("touchStart", startY);
+      for (let i = 1; i <= 25; i++) await touch("touchMove", startY + ((to.y + 4 - startY) * i) / 25);
+      await touch("touchEnd", to.y + 4);
+    } else {
+      await page.mouse.move(x, startY);
+      await page.mouse.down();
+      await page.mouse.move(x, startY - 12, { steps: 6 });
+      await page.mouse.move(x, to.y + 4, { steps: 20 });
+      await page.mouse.up();
+    }
+    await expect.poll(() => titles(), { timeout: 10_000 }).toEqual(["WB needs two", "WB needs one", "WB complete"]);
+    // The page shows the dragged order at once and saves in the background: reload until the saved order is there.
+    await expect(async () => {
+      await page.reload();
+      expect(await titles()).toEqual(["WB needs two", "WB needs one", "WB complete"]);
+    }).toPass({ timeout: 15_000 });
+
+    // Another admin adds a lesson while this page is open: dragging now is refused and nothing moves.
+    await seedExtraLesson(slug, "WB added elsewhere");
+    await expect(async () => {
+      await key(2, "ArrowUp");
+      await expect(page.getByTestId("reorder-note")).toContainText("The lesson list changed in the meantime", {
+        timeout: 3000,
+      });
+    }).toPass({ timeout: 20_000 });
+    await expect
+      .poll(() => titles(), { timeout: 10_000 })
+      .toEqual(["WB needs two", "WB needs one", "WB complete", "WB added elsewhere"]); // reloaded: the new lesson shows, the order is the saved one
+    await expectFitsScreen(page);
+  });
+
+  test("a video upload carries its thumbnail, which the admin then sees", async () => {
+    const detail = page.getByTestId("admin-lesson-detail");
+    await expect(detail.getByTestId("admin-lesson-heading")).toHaveText("WB needs one");
+    await expect(detail.getByTestId("admin-lesson-video")).toHaveText("No video");
+    await expect(detail.getByTestId("lesson-preview").locator("img")).toHaveCount(0);
+    await expect(async () => {
+      await detail.getByTestId("video-file-input").setInputFiles({
+        name: "clip.mp4",
+        mimeType: "video/mp4",
+        buffer: await import("node:fs").then((fs) => fs.readFileSync(path.join(__dirname, "../fixtures/tiny.webm"))),
+      });
+      await expect(detail.getByTestId("upload-done")).toBeVisible({ timeout: 4000 });
+    }).toPass({ timeout: 40_000 });
+    await expect(detail.getByTestId("admin-lesson-video")).toHaveText("Video ready");
+    const picture = detail.getByTestId("lesson-preview").locator("img");
+    await expect(picture).toBeVisible();
+    await expect(picture).toHaveAttribute("src", /\/thumbnails\/[0-9a-f-]{36}\/thumb\.jpg/);
+    await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true); // it loads a moment after it appears
+    // The rail row shows it too.
+    await expect(rows().first().getByTestId("lesson-thumb").locator("img")).toBeVisible();
+    await expectFitsScreen(page);
+  });
+});

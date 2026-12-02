@@ -107,7 +107,12 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await page.goto(`/admin/courses/${slug}`);
 
       // --- Cover image: a bad file is refused with a plain message and changes nothing.
+      // The cover control sits in a dialog opened from the compact settings row (docs/specs/admin-redesign.md).
       const cover = page.getByTestId("cover-control");
+      await expect(async () => {
+        await page.getByTestId("cover-button").click();
+        await expect(cover).toBeVisible({ timeout: 1500 });
+      }).toPass({ timeout: 15_000 });
       // The course page must fit the screen (a phone is 375px wide): nothing may push it wider.
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
@@ -150,6 +155,8 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
         .click();
       await expect(cover.getByTestId("cover-preview")).toHaveCount(0);
       await expect(cover.getByTestId("cover-hint")).toContainText("No cover yet");
+      await page.keyboard.press("Escape"); // close the cover dialog
+      await expect(cover).toBeHidden();
       await visitorPage.goto("/learn");
       await expect(card.getByTestId("course-cover")).toHaveCount(0);
       await expect(card).toBeVisible(); // still listed, now with the generated art
