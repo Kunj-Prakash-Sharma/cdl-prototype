@@ -60,7 +60,8 @@ export function CreateCouponForm({ products }: { products: ProductOption[] }) {
         setKind("percent");
         router.refresh();
       } else {
-        setError((result.reason && RULE_MESSAGES[result.reason]) ?? CODE_MESSAGES[result.code] ?? GENERIC);
+        const reason = result.reason as CouponRuleError | undefined; // a coupon create only returns coupon reasons
+        setError((reason && RULE_MESSAGES[reason]) ?? CODE_MESSAGES[result.code] ?? GENERIC);
       }
     } catch {
       setError(GENERIC);

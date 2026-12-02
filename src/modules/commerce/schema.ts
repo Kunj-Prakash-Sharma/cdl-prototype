@@ -1,4 +1,5 @@
-// Orders, entitlements, coupons and processed webhook events (docs/specs/payments.md, D17, D84, D95).
+// Orders, entitlements, coupons, institution offers and processed webhook events (docs/specs/payments.md,
+// docs/specs/institution-offers.md, D17, D84, D95, D101).
 // Boundary exception, same as leads/schema.ts: this file imports `authUser` for the foreign keys ONLY. No commerce code
 // reads or writes auth tables; it goes through auth/service.ts.
 // No PII columns: orders hold our ids, the gateway's ids, amounts and a snapshot of what was sold.
@@ -46,6 +47,51 @@ export const coupons = pgTable(
   (t) => [uniqueIndex("coupons_code_unique").on(t.code)],
 );
 
+// ---- Institution offers (D101) -------------------------------------------------------------------------------------
+// An offer for one school, college or university, with one single-use code per student. Separate from coupons, which
+// keep their own rules. No PII: an institution's name is not personal data, and `used_by` is our user id only.
+
+export const offerDiscountKind = pgEnum("offer_discount_kind", ["percent", "fixed", "free"]);
+export const offerStatus = pgEnum("offer_status", ["active", "paused"]);
+
+export const offers = pgTable("offers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  institutionName: text("institution_name").notNull(),
+  discountKind: offerDiscountKind("discount_kind").notNull(),
+  discountValue: integer("discount_value").notNull(), // percent 1–99, fixed paise, 0 for free
+  // "course:<slug>" / "bundle:<slug>". Null = every course and bundle.
+  productRefs: text("product_refs").array(),
+  startsAt: at("starts_at").notNull(), // inclusive
+  endsAt: at("ends_at").notNull(), // exclusive
+  status: offerStatus("status").notNull().default("active"),
+  codePrefix: text("code_prefix").notNull(),
+  createdBy: text("created_by").references(() => authUser.id, { onDelete: "set null" }),
+  createdAt: at("created_at").notNull().defaultNow(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+});
+
+export const offerCodes = pgTable(
+  "offer_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    offerId: uuid("offer_id")
+      .notNull()
+      .references(() => offers.id, { onDelete: "restrict" }),
+    code: text("code").notNull(), // canonical: uppercase, no dash (offers.ts normalizeOfferCode)
+    batch: integer("batch").notNull().default(1), // 1 = made with the offer; +1 per "generate more"
+    createdAt: at("created_at").notNull().defaultNow(),
+    cancelledAt: at("cancelled_at"),
+    // Set in the transaction that marks its order paid (markPaid). A refund does not give the code back.
+    usedAt: at("used_at"),
+    usedBy: text("used_by").references(() => authUser.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    uniqueIndex("offer_codes_code_unique").on(t.code),
+    index("offer_codes_offer_batch_idx").on(t.offerId, t.batch),
+    index("offer_codes_offer_used_by_idx").on(t.offerId, t.usedBy),
+  ],
+);
+
 export const orders = pgTable(
   "orders",
   {
@@ -63,9 +109,10 @@ export const orders = pgTable(
     amountPaise: integer("amount_paise").notNull(),
     currency: text("currency").notNull().default("INR"),
     couponId: uuid("coupon_id").references(() => coupons.id, { onDelete: "set null" }),
-    couponCode: text("coupon_code"),
+    couponCode: text("coupon_code"), // the coupon, or the institution code as printed (D101)
+    offerCodeId: uuid("offer_code_id").references(() => offerCodes.id, { onDelete: "restrict" }),
     status: orderStatus("status").notNull().default("created"),
-    provider: text("provider").notNull(),
+    provider: text("provider").notNull(), // the gateway, or "free" for a ₹0 enrolment (D101)
     providerRef: text("provider_ref"), // the gateway's order id
     paymentRef: text("payment_ref"), // the gateway's payment id
     refundedPaise: integer("refunded_paise").notNull().default(0),
@@ -79,6 +126,7 @@ export const orders = pgTable(
     unique("orders_provider_ref_unique").on(t.provider, t.providerRef),
     index("orders_payment_ref_idx").on(t.paymentRef),
     index("orders_user_created_idx").on(t.userId, t.createdAt),
+    index("orders_offer_code_idx").on(t.offerCodeId),
   ],
 );
 

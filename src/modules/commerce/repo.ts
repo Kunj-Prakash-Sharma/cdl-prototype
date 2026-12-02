@@ -1,7 +1,7 @@
 // PRIVATE to modules/commerce: database access only. No rules live here (those are in service.ts, pricing.ts, coupons.ts).
 import { and, asc, count, desc, eq, gte, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { coupons, entitlements, orders, paymentEvents } from "./schema";
+import { coupons, entitlements, offerCodes, orders, paymentEvents } from "./schema";
 
 export type OrderRow = typeof orders.$inferSelect;
 export type NewOrderRow = typeof orders.$inferInsert;
@@ -115,7 +115,12 @@ export async function markFailedIfCreated(id: string, now: Date, tx: Executor = 
  * through (browser confirm and webhook can race): the loser gets undefined and changes nothing. Entitlement rows are
  * unique per (order, course), and the coupon is counted once, by the winner.
  */
-export async function markPaid(tx: Tx, orderId: string, paymentRef: string, now: Date): Promise<OrderRow | undefined> {
+export async function markPaid(
+  tx: Tx,
+  orderId: string,
+  paymentRef: string | null,
+  now: Date,
+): Promise<OrderRow | undefined> {
   const [paid] = await tx
     .update(orders)
     .set({ status: "paid", paymentRef, paidAt: now, updatedAt: now })
@@ -141,6 +146,14 @@ export async function markPaid(tx: Tx, orderId: string, paymentRef: string, now:
       .update(coupons)
       .set({ usedCount: sql`${coupons.usedCount} + 1` })
       .where(eq(coupons.id, paid.couponId));
+  }
+  // An institution code is single use (D101): it is used once its order is paid, in this same transaction. A code
+  // already used by another order (paid after its 30-minute hold ran out) keeps its first use; the payment still grants.
+  if (paid.offerCodeId) {
+    await tx
+      .update(offerCodes)
+      .set({ usedAt: now, usedBy: paid.userId })
+      .where(and(eq(offerCodes.id, paid.offerCodeId), isNull(offerCodes.usedAt)));
   }
   return paid;
 }
