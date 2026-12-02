@@ -13,13 +13,15 @@ import type { CheckoutParams } from "@/integrations/payments";
 import { queue } from "@/integrations/queue";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
-import { getBuyerContact, type BuyerContact, type SessionView } from "@/modules/auth/service";
+import { getBuyerContact, getUserNames, type BuyerContact, type SessionView } from "@/modules/auth/service";
 import { courseTitles, getProductForSale, type ProductForSale } from "@/modules/catalog/service";
+import { ORDERS_PAGE_SIZE, orderPageCount, orderSearchTerms, type OrderFilters } from "./admin-orders";
 import { normalizeCode, validateNewCoupon, type CouponRule, type NewCouponInput } from "./coupons";
 import { RECEIPT_JOB } from "./jobs";
 import { isPriced, priceOrder } from "./pricing";
 import * as repo from "./repo";
 import type {
+  AdminOrdersView,
   BuyerView,
   CommerceResult,
   CouponKind,
@@ -32,6 +34,8 @@ import type {
 } from "./types";
 
 export type {
+  AdminOrderRow,
+  AdminOrdersView,
   BuyerView,
   CommerceErrorCode,
   CommerceResult,
@@ -46,6 +50,8 @@ export type {
 } from "./types";
 export { COMMERCE_ERROR_CODES, COUPON_KINDS, COUPON_RULE_ERRORS, MAX_PERCENT, PRODUCT_KINDS } from "./types";
 export { RECEIPT_JOB, receiptHandler } from "./jobs";
+export type { OrderFilters, OrderStatusFilter } from "./admin-orders";
+export { parseOrderFilters } from "./admin-orders";
 
 /** What the service talks to. Defaults are the real integrations; tests hand in their own. */
 export type CommerceDeps = {
@@ -511,4 +517,60 @@ export async function setCouponActive(
   if (!row) return { ok: false, code: "not_found" };
   logger.info("coupon switched", { couponId: row.id, active });
   return { ok: true, coupon: toCouponView(row) };
+}
+
+// ---- Admin: purchases (D100). The page calls requireAdmin() first; this is the second lock -------------------------
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * One page of orders from our own table, newest first, with totals and a link to each payment in the gateway's
+ * dashboard. No gateway API call. The buyer names it returns are PII: admin screen only, never logged.
+ */
+export async function listOrdersForAdmin(
+  session: AdminSession,
+  filters: OrderFilters,
+  deps?: Partial<CommerceDeps>,
+): Promise<CommerceResult<{ view: AdminOrdersView }>> {
+  if (!isAdmin(session)) return { ok: false, code: "forbidden" };
+  const d = withDefaults(deps);
+  const query: repo.AdminOrderQuery = {
+    status: filters.status === "all" ? null : filters.status,
+    search: orderSearchTerms(filters.q),
+  };
+  const [{ rows, total }, stats] = await Promise.all([
+    repo.listOrdersForAdmin(query, ORDERS_PAGE_SIZE, (filters.page - 1) * ORDERS_PAGE_SIZE),
+    repo.orderTotals(new Date(d.now().getTime() - WEEK_MS)),
+  ]);
+  const names = await getUserNames([...new Set(rows.map((r) => r.userId))]);
+  return {
+    ok: true,
+    view: {
+      rows: rows.map((r) => ({
+        id: r.id,
+        productKind: r.productKind,
+        productTitle: r.productTitle,
+        buyerName: names.get(r.userId) ?? "",
+        pricePaise: r.pricePaise,
+        discountPaise: r.discountPaise,
+        amountPaise: r.amountPaise,
+        refundedPaise: r.refundedPaise,
+        couponCode: r.couponCode,
+        status: r.status,
+        paymentRef: r.paymentRef,
+        providerRef: r.providerRef,
+        // Only the gateway that made the order can link it (an old fake-gateway order gets no Razorpay link).
+        dashboardUrl:
+          r.provider === d.provider
+            ? d.payments.dashboardUrl({ paymentRef: r.paymentRef, providerRef: r.providerRef })
+            : null,
+        createdAt: r.createdAt.toISOString(),
+        paidAt: r.paidAt?.toISOString() ?? null,
+      })),
+      total,
+      page: filters.page,
+      pageCount: orderPageCount(total),
+      stats,
+    },
+  };
 }

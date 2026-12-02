@@ -1,32 +1,8 @@
 // The admin login page at /admin/login in a real browser (375px "mobile" and "desktop" projects), against the TEST
 // database (D77). Admins are made with the real script. Needs network access (the Turnstile widget loads from Cloudflare).
-import { expect, test, type Page } from "../support/fixtures";
+import { expect, test } from "../support/fixtures";
+import { logInAs, WRONG } from "../support/admin-e2e";
 import { createEmailAdmin } from "../support/e2e";
-
-const WRONG = "That email or password is not right.";
-
-/** Fills the form and submits. The invisible bot check can be slow to start, so a "not verified" answer is retried. */
-async function logInAs(page: Page, email: string, password: string) {
-  await page.waitForFunction(() => "turnstile" in window);
-  await page.getByLabel("Email").fill(email);
-  const submit = page.getByRole("button", { name: "Log in" });
-  const botCheckError = page.getByText("We could not verify you are human");
-  for (let attempt = 0; attempt < 5; attempt++) {
-    await page.getByLabel("Password").fill(password);
-    await submit.click();
-    const outcome = await Promise.race([
-      page.waitForURL(/\/admin\/(?!login)/, { timeout: 15_000 }).then(() => "in"),
-      page
-        .getByText(WRONG)
-        .waitFor({ state: "visible", timeout: 15_000 })
-        .then(() => "wrong"),
-      botCheckError.waitFor({ state: "visible", timeout: 15_000 }).then(() => "bot-check"),
-    ]);
-    if (outcome !== "bot-check") return;
-    await page.waitForTimeout(800);
-  }
-  throw new Error("the bot check never produced a token");
-}
 
 test.describe("admin login", () => {
   test.describe.configure({ timeout: 90_000 });

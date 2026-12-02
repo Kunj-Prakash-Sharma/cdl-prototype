@@ -1,5 +1,5 @@
 // PRIVATE to modules/commerce: database access only. No rules live here (those are in service.ts, pricing.ts, coupons.ts).
-import { and, asc, desc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { coupons, entitlements, orders, paymentEvents } from "./schema";
 
@@ -218,4 +218,59 @@ export async function hasActiveEntitlement(userId: string, courseSlug: string): 
     )
     .limit(1);
   return row != null;
+}
+
+// ---- Admin: purchases (D100) ---------------------------------------------------------------------------------------
+
+export type AdminOrderQuery = {
+  status: OrderRow["status"] | null;
+  /** Exact matches only (see admin-orders.ts orderSearchTerms). */
+  search: { ref: string; orderId: string | null; couponCode: string } | null;
+};
+
+function adminOrderWhere({ status, search }: AdminOrderQuery): SQL | undefined {
+  const conditions: SQL[] = [];
+  if (status) conditions.push(eq(orders.status, status));
+  if (search) {
+    const any = [
+      eq(orders.paymentRef, search.ref),
+      eq(orders.providerRef, search.ref),
+      eq(orders.couponCode, search.couponCode),
+    ];
+    if (search.orderId) any.push(eq(orders.id, search.orderId));
+    conditions.push(or(...any)!);
+  }
+  return conditions.length > 0 ? and(...conditions) : undefined;
+}
+
+/** Newest first, one page, plus how many match in all. */
+export async function listOrdersForAdmin(
+  query: AdminOrderQuery,
+  limit: number,
+  offset: number,
+): Promise<{ rows: OrderRow[]; total: number }> {
+  const where = adminOrderWhere(query);
+  const [rows, [counted]] = await Promise.all([
+    db.select().from(orders).where(where).orderBy(desc(orders.createdAt), desc(orders.id)).limit(limit).offset(offset),
+    db.select({ n: count() }).from(orders).where(where),
+  ]);
+  return { rows, total: counted?.n ?? 0 };
+}
+
+/** Money totals over every order (not just the filtered page). Net = charged minus refunded, on paid/refunded orders. */
+export async function orderTotals(since: Date) {
+  const charged = sql`${orders.status} in ('paid', 'refunded')`;
+  const net = sql`${orders.amountPaise} - ${orders.refundedPaise}`;
+  const [row] = await db
+    .select({
+      netRevenuePaise: sql`coalesce(sum(${net}) filter (where ${charged}), 0)`.mapWith(Number),
+      paidOrders: sql`count(*) filter (where ${orders.status} = 'paid')`.mapWith(Number),
+      netRevenueLast7DaysPaise:
+        sql`coalesce(sum(${net}) filter (where ${charged} and ${orders.paidAt} >= ${since.toISOString()}::timestamptz), 0)`.mapWith(
+          Number,
+        ),
+      refundedPaise: sql`coalesce(sum(${orders.refundedPaise}), 0)`.mapWith(Number),
+    })
+    .from(orders);
+  return row ?? { netRevenuePaise: 0, paidOrders: 0, netRevenueLast7DaysPaise: 0, refundedPaise: 0 };
 }

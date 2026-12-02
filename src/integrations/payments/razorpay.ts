@@ -74,6 +74,11 @@ function orderIdFrom(...notes: z.infer<typeof notesSchema>[]): string | null {
 
 const STATUS: Record<string, PaymentStatus> = { created: "created", attempted: "created", paid: "paid" };
 
+/** The Razorpay dashboard (the same address in test and live mode; the mode is a switch inside the dashboard). */
+const DASHBOARD = "https://dashboard.razorpay.com/app";
+const PAYMENT_ID = /^pay_[A-Za-z0-9]{1,40}$/;
+const ORDER_ID = /^order_[A-Za-z0-9]{1,40}$/;
+
 export function createRazorpayPayments(config: RazorpayConfig): PaymentsProvider {
   let client = config.client;
   const sdk = (): RazorpayClient =>
@@ -158,6 +163,13 @@ export function createRazorpayPayments(config: RazorpayConfig): PaymentsProvider
     async refund(paymentRef, amountPaise) {
       const refund = await sdk().payments.refund(paymentRef, { amount: amountPaise });
       return { refundRef: refund.id };
+    },
+
+    dashboardUrl({ paymentRef, providerRef }) {
+      // The ids came from signed Razorpay data, but they go into an href: only the exact id shapes pass.
+      if (paymentRef && PAYMENT_ID.test(paymentRef)) return `${DASHBOARD}/payments/${paymentRef}`;
+      if (providerRef && ORDER_ID.test(providerRef)) return `${DASHBOARD}/orders/${providerRef}`;
+      return null;
     },
   };
 }

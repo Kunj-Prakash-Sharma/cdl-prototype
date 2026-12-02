@@ -21,7 +21,7 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
 11. **Login and buyer details inside the checkout (D97, D98):** one order screen holds the items, the price, the coupon and the buyer fields. A logged-out visitor types name, email and mobile there, enters the OTP inside the popup (no trip to /login), and Razorpay opens straight after the code. A known learner sees "Receipt to <email>" and taps Pay. Name and email are required to pay. Razorpay opens prefilled with the verified phone, the email and the name; phone and email are read-only there.
 
 ## Out of scope
-- **Admin orders list and manual access grant** (D50): later. Until then use the Razorpay dashboard and the DB. The `entitlements.source` enum already has `manual`, so it can be added without a migration.
+- **Manual access grant** (D50): later. The admin orders list is now `/admin/purchases` (D100); fees, settlements and refunds stay in the Razorpay dashboard. The `entitlements.source` enum already has `manual`, so it can be added without a migration.
 - A cart or any multi-course auto-discount. The demo `bundlePrice()` / `BUNDLE_DISCOUNT` are removed.
 - GST invoices. Razorpay's own receipt plus ours is enough until the client confirms their GST status (open-questions).
 - Refunds started from our app (`payments.refund` stays unused), partial-refund access rules, subscriptions, EMI settings, international cards.

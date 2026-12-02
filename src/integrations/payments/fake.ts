@@ -33,4 +33,7 @@ export const fakePayments: PaymentsProvider = {
   async refund(paymentRef) {
     return { refundRef: `fake_refund_${paymentRef}` };
   },
+  dashboardUrl() {
+    return null; // no dashboard for the fake gateway
+  },
 };
