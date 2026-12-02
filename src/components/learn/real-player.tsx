@@ -6,16 +6,17 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { getPlaybackAction, saveProgressAction } from "@/modules/catalog/actions";
 import type { LessonView, PlaybackFailCode } from "@/modules/catalog/types";
 import type { NavTarget } from "./lesson-nav";
+import { PlayerControls } from "./player-controls";
 import { UpNext } from "./up-next";
 
-/** A plain HTML5 video (native controls: seek, speed, volume, fullscreen) inside the V5 navy stage. Real files only. */
+/** An HTML5 video with the player's own controls (player-controls.tsx) inside the V5 navy stage. Real files only. */
 
 const SAVE_EVERY_MS = 15_000; // position saves while playing (the server allows 10 a minute)
 const SAVE_MIN_GAP_MS = 3_000; // pause / end / tab-hidden saves still keep this gap
 const REFRESH_BEFORE_EXPIRY_MS = 60_000; // ask for a new link a minute before the old one dies
 const COMPLETE_FRACTION = 0.9; // same threshold the server uses to mark a lesson complete
 const WATERMARK_MOVE_MS = 25_000;
-const WATERMARK_SPOTS = ["top-3 left-3", "top-3 right-3", "bottom-14 right-3", "bottom-14 left-3"];
+const WATERMARK_SPOTS = ["top-3 left-3", "top-3 right-3", "bottom-24 right-3", "bottom-24 left-3"];
 
 type Playback = { url: string; expiresAt: string; resumeSec: number; watermarkId: string | null };
 type State =
@@ -75,6 +76,7 @@ export function RealPlayer({
   const [spot, setSpot] = useState(0);
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const alive = useRef(false);
   const requested = useRef(false);
   const pendingSeek = useRef(0);
@@ -244,13 +246,20 @@ export function RealPlayer({
   }
 
   return (
-    <div className={stage} data-testid="real-player">
+    <div
+      ref={stageRef}
+      className={`${stage} outline-none focus-visible:ring-4 focus-visible:ring-sun-400/70 [&:fullscreen]:aspect-auto [&:fullscreen]:rounded-none`}
+      data-testid="real-player"
+      tabIndex={0}
+      role="group"
+      aria-label={`${lesson.title}: video player. Space plays or pauses, arrow keys jump 10 seconds, M mutes, F is full screen.`}
+    >
       <video
         ref={videoRef}
         src={state.playback.url}
         className="absolute inset-0 size-full bg-black object-contain"
-        controls
         controlsList="nodownload"
+        disablePictureInPicture
         playsInline
         preload="metadata"
         aria-label={lesson.title}
@@ -289,6 +298,7 @@ export function RealPlayer({
           {watermarkId}
         </span>
       )}
+      {!ended && <PlayerControls videoRef={videoRef} stageRef={stageRef} title={lesson.title} />}
       {ended && (
         <UpNext
           next={next}
