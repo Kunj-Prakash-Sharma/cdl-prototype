@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampPosition, decideAccess, decideResourceAccess, isCompleted, reorder, resumePosition } from "./rules";
+import { clampPosition, decideAccess, decideResourceAccess, isCompleted, reorder, resumePosition, assignPositions, isSameLessonSet } from "./rules";
 
 const base = { published: true, hasReadyVideo: true, isPreview: false, loggedIn: true, entitled: true };
 
@@ -100,5 +100,30 @@ describe("reorder", () => {
   it("does not change the input array", () => {
     reorder(ids, "b", "up");
     expect(ids).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("isSameLessonSet", () => {
+  it("accepts the same lessons in any order", () => {
+    expect(isSameLessonSet(["a", "b", "c"], ["c", "a", "b"])).toBe(true);
+  });
+  it("refuses a missing, extra, unknown or repeated id", () => {
+    expect(isSameLessonSet(["a", "b", "c"], ["a", "b"])).toBe(false); // one lesson dropped
+    expect(isSameLessonSet(["a", "b"], ["a", "b", "c"])).toBe(false); // a lesson that is not visible
+    expect(isSameLessonSet(["a", "b"], ["a", "x"])).toBe(false);
+    expect(isSameLessonSet(["a", "b", "c"], ["a", "a", "b"])).toBe(false); // same length, repeated id
+  });
+});
+
+describe("assignPositions", () => {
+  it("hands the held numbers out in the new order, gaps included", () => {
+    expect([...assignPositions([2, 5, 9], ["c", "a", "b"])]).toEqual([
+      ["c", 2],
+      ["a", 5],
+      ["b", 9],
+    ]);
+  });
+  it("does not trust the order of the numbers it is given", () => {
+    expect(assignPositions([9, 2, 5], ["x", "y", "z"]).get("x")).toBe(2);
   });
 });

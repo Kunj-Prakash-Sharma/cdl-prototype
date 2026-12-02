@@ -32,6 +32,8 @@ import {
   listVideoHistoryAction,
   makeVideoLiveAction,
   moveLessonAction,
+  previewVideoAction,
+  reorderLessonsAction,
   removeLessonAction,
   renameResourceAction,
   restoreLessonAction,
@@ -42,6 +44,7 @@ import {
   startVideoUploadAction,
   updateLessonAction,
 } from "./actions";
+import { listAudit } from "./audit";
 import { lessons } from "./schema";
 
 const COURSE = COURSES[0]!.slug;
@@ -86,6 +89,8 @@ describe("admin actions refuse non-admins", () => {
     ["deleteResource", () => deleteResourceAction({ resourceId: crypto.randomUUID() })],
     ["makeVideoLive", () => makeVideoLiveAction({ videoId: crypto.randomUUID() })],
     ["listVideoHistory", () => listVideoHistoryAction({ lessonId: crypto.randomUUID() })],
+    ["previewVideo", () => previewVideoAction({ videoId: crypto.randomUUID() })],
+    ["reorderLessons", () => reorderLessonsAction({ courseSlug: COURSE, orderedIds: [crypto.randomUUID()] })],
     [
       "setCourseContent",
       () =>
@@ -223,5 +228,28 @@ describe("learner actions", () => {
     expect(await getResourceDownloadAction({ resourceId })).toMatchObject({ ok: true, fileName: "checklist.pdf" });
     expect(await getResourceDownloadAction({ resourceId: "junk" })).toEqual({ ok: false, code: "not_found" });
     expect(await getResourceDownloadAction("garbage")).toEqual({ ok: false, code: "not_found" });
+  });
+});
+
+describe("audit trail", () => {
+  it("records who removed, restored and deleted a lesson, as ids only", async () => {
+    const admin = await makeUser();
+    asUser(admin, { role: "admin" });
+    const created = await createLessonAction({ courseSlug: COURSE, title: `Audit ${stamp}`, ...DETAILS });
+    if (!created.ok) throw new Error("create failed");
+    const lessonId = created.lessonId;
+    expect(await removeLessonAction({ lessonId })).toMatchObject({ ok: true });
+    expect(await restoreLessonAction({ lessonId })).toEqual({ ok: true });
+    expect(await removeLessonAction({ lessonId })).toMatchObject({ ok: true });
+    expect(await deleteLessonForeverAction({ lessonId })).toEqual({ ok: true });
+    expect(await removeLessonAction({ lessonId })).toEqual({ ok: false, code: "not_found" }); // a failed change is not logged
+    const mine = (await listAudit({ courseSlug: COURSE, limit: 100 })).filter((e) => e.lessonId === lessonId);
+    expect(mine.map((e) => e.action).sort()).toEqual(
+      ["lesson_deleted_forever", "lesson_removed", "lesson_removed", "lesson_restored"].sort(),
+    );
+    for (const entry of mine) {
+      expect(entry.actorId).toBe(admin);
+      expect(Object.keys(entry).sort()).toEqual(["action", "actorId", "at", "courseSlug", "id", "lessonId", "videoId"]);
+    }
   });
 });
