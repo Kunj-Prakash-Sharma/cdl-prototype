@@ -63,6 +63,8 @@ export default defineConfig({
       // Never the real video storage: `next dev` also reads .env, which may name a real bucket and key.
       VIDEO_PROVIDER: "fake",
       STORAGE_PROVIDER: "fake",
+      // The fake payments adapter even when .env switches the app to Razorpay: e2e never opens the real gateway.
+      PAYMENTS_PROVIDER: "fake",
     },
   },
 });

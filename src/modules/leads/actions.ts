@@ -5,7 +5,7 @@
 import { z } from "zod";
 import { queue } from "@/integrations/queue";
 import { createLimiter } from "@/lib/limiter";
-import { logger } from "@/lib/logger";
+import { guardAction } from "@/lib/guard-action";
 import { getLearnerPhone, getUserNames, requireAdmin, requireUser } from "@/modules/auth/service";
 import * as leads from "./service";
 import type { LeadResult } from "./types";
@@ -27,16 +27,8 @@ const loginReturnPath = (source: leads.LeadSource) => (source === "home" ? "/" :
 
 const invalid = { ok: false, code: "invalid_input" } as const;
 
-async function guarded<T extends object>(run: () => Promise<LeadResult<T>>): Promise<LeadResult<T>> {
-  try {
-    return await run();
-  } catch (err) {
-    // requireUser redirects by throwing an error Next recognises by its digest; let Next handle only those.
-    if (err && typeof err === "object" && "digest" in err && String(err.digest).startsWith("NEXT_")) throw err;
-    logger.error("callback action failed", { error: err });
-    return { ok: false, code: "unknown" };
-  }
-}
+const guarded = <T extends object>(run: () => Promise<LeadResult<T>>): Promise<LeadResult<T>> =>
+  guardAction("callback", run);
 
 export async function requestCallback(input: unknown) {
   const parsed = requestSchema.safeParse(input);

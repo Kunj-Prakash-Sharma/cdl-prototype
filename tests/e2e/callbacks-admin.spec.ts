@@ -2,7 +2,7 @@
 // TEST database. A learner asks for a callback, then an admin (a second browser context) finds it, changes its status
 // and downloads the CSV. Needs network access (Turnstile).
 import { readFileSync } from "node:fs";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, revealStreamedBoundariesAtOnce, test, type Browser, type Page } from "../support/fixtures";
 import { finishQuiz, openChat } from "../support/chat-e2e";
 import { e2eAdminPhone, leadsFor } from "../support/e2e";
 
@@ -22,6 +22,7 @@ async function learnerAsksForCallback(page: Page): Promise<string> {
 
 async function adminPage(browser: Browser, projectName: string, repeatEachIndex: number): Promise<Page> {
   const context = await browser.newContext();
+  await context.addInitScript(revealStreamedBoundariesAtOnce);
   const page = await context.newPage();
   // Index 0 of each project is used by the auth tests; this spec takes the next one (up to 2 repeat rounds).
   await openChat(page, e2eAdminPhone(projectName, repeatEachIndex + 1));

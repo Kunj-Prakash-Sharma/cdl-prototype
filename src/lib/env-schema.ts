@@ -28,6 +28,10 @@ const schema = z
     // Most OTP SMS we send in a rolling day, all learners together (D74). Production defaults to 5000; elsewhere it is off.
     SMS_DAILY_CAP: z.coerce.number().int().positive().optional(),
 
+    // How many of our proxies sit in front of the app and append to x-forwarded-for: 1 = ALB only, 2 = CloudFront + ALB.
+    // The client IP for logged-out rate limits is read that many entries from the end (src/lib/client-ip.ts).
+    TRUSTED_PROXY_HOPS: z.coerce.number().int().min(1).max(5).default(1),
+
     // Chat: inactivity before a session counts as lost (decision D58)
     CHAT_INACTIVITY_MINUTES: z.coerce.number().int().positive().default(30),
 
@@ -43,7 +47,12 @@ const schema = z
 
     // Integration adapters (src/integrations). Add vendor names as adapters land.
     SMS_PROVIDER: provider([]),
-    PAYMENTS_PROVIDER: provider([]),
+    PAYMENTS_PROVIDER: provider(["razorpay"]),
+    // Razorpay (D92, D99). Required when PAYMENTS_PROVIDER=razorpay. None is NEXT_PUBLIC_: the key id reaches the
+    // browser only inside the checkout params the server hands out; the two secrets never leave the server.
+    RAZORPAY_KEY_ID: z.string().min(1).optional(),
+    RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
     VIDEO_PROVIDER: provider(["s3"]),
     // Video on AWS (D95). Used when VIDEO_PROVIDER=s3. Credentials are not here on purpose: the AWS SDK reads
     // AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY from .env locally and the task role on ECS.
@@ -84,6 +93,12 @@ const schema = z
     }
     if (env.STORAGE_PROVIDER === "s3" && !env.STORAGE_BUCKET && !env.VIDEO_BUCKET) {
       ctx.addIssue({ code: "custom", path: ["STORAGE_BUCKET"], message: "required when STORAGE_PROVIDER=s3 (or set VIDEO_BUCKET)" });
+    }
+    if (env.PAYMENTS_PROVIDER === "razorpay") {
+      for (const key of ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"] as const) {
+        if (!env[key])
+          ctx.addIssue({ code: "custom", path: [key], message: "required when PAYMENTS_PROVIDER=razorpay" });
+      }
     }
     if (env.NODE_ENV !== "production") return;
     for (const key of ["AUTH_SECRET", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"] as const) {

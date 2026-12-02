@@ -15,13 +15,15 @@ vi.mock("@/modules/auth/service", async () => {
   const { sql } = await import("drizzle-orm");
   return {
     requireUser: async () => {
-      if (!login.userId) throw Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/login" });
+      if (!login.userId)
+        throw Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/login;307;" });
       const rows = await db.execute<{ name: string }>(sql`select name from auth_user where id = ${login.userId}`);
       return { userId: login.userId, role: "learner", name: rows.rows[0]!.name, phoneMasked: "" };
     },
     // A guest or a learner (D78); with nobody there it redirects to /discover, where Start makes the guest.
     requireLearnerOrGuest: async () => {
-      if (!login.userId) throw Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/discover" });
+      if (!login.userId)
+        throw Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/discover;307;" });
       const rows = await db.execute<{ name: string }>(sql`select name from auth_user where id = ${login.userId}`);
       return { userId: login.userId, isGuest: false, name: rows.rows[0]!.name };
     },

@@ -29,8 +29,8 @@ export type Course = {
   riasecTypes: RiasecType[];
   level: "Beginner" | "Intermediate";
   hours: number;
+  /** Whole rupees. The only price: a coupon is the only discount (D84). */
   price: number;
-  listPrice: number;
   rating: number;
   reviews: number;
   learners: number;
@@ -87,8 +87,7 @@ export const COURSES: Course[] = [
     riasecTypes: ["I", "C"],
     level: "Beginner",
     hours: 18,
-    price: 2499,
-    listPrice: 4999,
+    price: 4999,
     rating: 4.8,
     reviews: 2341,
     learners: 18400,
@@ -159,8 +158,7 @@ export const COURSES: Course[] = [
     riasecTypes: ["A", "S"],
     level: "Beginner",
     hours: 20,
-    price: 2799,
-    listPrice: 5499,
+    price: 5499,
     rating: 4.9,
     reviews: 1876,
     learners: 14200,
@@ -231,8 +229,7 @@ export const COURSES: Course[] = [
     riasecTypes: ["I", "R"],
     level: "Beginner",
     hours: 22,
-    price: 1999,
-    listPrice: 3999,
+    price: 3999,
     rating: 4.8,
     reviews: 3102,
     learners: 26800,
@@ -303,8 +300,7 @@ export const COURSES: Course[] = [
     riasecTypes: ["E", "I"],
     level: "Beginner",
     hours: 16,
-    price: 2999,
-    listPrice: 5999,
+    price: 5999,
     rating: 4.7,
     reviews: 1214,
     learners: 9600,
@@ -375,8 +371,7 @@ export const COURSES: Course[] = [
     riasecTypes: ["E", "A"],
     level: "Beginner",
     hours: 19,
-    price: 2299,
-    listPrice: 4499,
+    price: 4499,
     rating: 4.7,
     reviews: 2058,
     learners: 21300,
@@ -447,8 +442,7 @@ export const COURSES: Course[] = [
     riasecTypes: ["C", "E"],
     level: "Beginner",
     hours: 17,
-    price: 2499,
-    listPrice: 4999,
+    price: 4999,
     rating: 4.8,
     reviews: 1447,
     learners: 11900,
@@ -519,8 +513,7 @@ export const COURSES: Course[] = [
     riasecTypes: ["S", "E"],
     level: "Beginner",
     hours: 10,
-    price: 1499,
-    listPrice: 2999,
+    price: 2999,
     rating: 4.9,
     reviews: 2690,
     learners: 31500,
@@ -597,8 +590,7 @@ export const COURSES: Course[] = [
     riasecTypes: ["I", "R"],
     level: "Intermediate",
     hours: 24,
-    price: 3199,
-    listPrice: 6499,
+    price: 6499,
     rating: 4.8,
     reviews: 1689,
     learners: 13700,
@@ -669,8 +661,7 @@ export const COURSES: Course[] = [
     riasecTypes: ["I", "S"],
     level: "Beginner",
     hours: 12,
-    price: 1799,
-    listPrice: 3499,
+    price: 3499,
     rating: 4.7,
     reviews: 842,
     learners: 6300,
@@ -755,11 +746,46 @@ export function previewCount(course: Course) {
   return allLessons(course).filter((l) => l.preview).length;
 }
 
-/** Bundle pricing for a recommended learning path. */
-export const BUNDLE_DISCOUNT = 0.3;
+/**
+ * A fixed bundle (D86): its own slug, title and fixed price for a fixed list of courses. No cart, no computed discount.
+ * Prices are whole rupees, like courses; the server turns them into paise (catalog/service.ts).
+ */
+export type Bundle = {
+  slug: string;
+  title: string;
+  tagline: string;
+  courseSlugs: string[];
+  price: number;
+};
 
-export function bundlePrice(courses: Course[]) {
-  const total = courses.reduce((sum, c) => sum + c.price, 0);
-  const discounted = Math.round((total * (1 - BUNDLE_DISCOUNT)) / 100) * 100 - 1;
-  return { total, price: Math.max(discounted, 0) };
+/**
+ * SAMPLE bundles (D67, D92): the real bundles, their courses and prices are client inputs (open-questions). Bundle slugs
+ * must never clash with a course slug.
+ */
+export const BUNDLES: Bundle[] = [
+  {
+    slug: "data-career-starter",
+    title: "Data Career Starter",
+    tagline: "Analytics, Python and AI: the three courses behind most data roles.",
+    courseSlugs: ["data-analytics-foundations", "python-for-beginners", "ai-ml-foundations"],
+    price: 4999,
+  },
+  {
+    slug: "product-builder",
+    title: "Product Builder",
+    tagline: "Find the problem, design the fix and pitch it.",
+    courseSlugs: ["product-management-101", "ux-design-essentials", "communication-storytelling"],
+    price: 4999,
+  },
+  {
+    slug: "business-growth",
+    title: "Business Growth",
+    tagline: "Market it, then read the numbers behind it.",
+    courseSlugs: ["digital-marketing-masterclass", "finance-fundamentals"],
+    price: 3499,
+  },
+];
+
+export function getBundle(slug: string) {
+  return BUNDLES.find((b) => b.slug === slug);
 }

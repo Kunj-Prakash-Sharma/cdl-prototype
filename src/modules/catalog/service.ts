@@ -6,6 +6,10 @@ export { coursesForInterests } from "./course-suggestions";
 /** True when a course with this slug exists in any state: a sample course (courses.ts) or a real one (database). */
 export const courseExists = (slug: string): Promise<boolean> => courseSlugExists(slug);
 export type { CourseSuggestion, RiasecType } from "./suggestions";
+// Products for sale (commerce, D86, D99): static sample courses and fixed bundles. Pure data, in its own file so unit
+// tests need no database or storage.
+export { bundlesForCourse, courseTitles, getProductForSale, listBundles } from "./products";
+export type { Bundle, ProductForSale, ProductKind } from "./products";
 
 // Video lessons (docs/specs/video.md). Admin functions assume the caller already ran requireAdmin().
 export {

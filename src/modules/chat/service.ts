@@ -49,6 +49,8 @@ export type {
   StageProgress,
 } from "./types";
 export { CHAT_ERROR_CODES } from "./types";
+/** The name check (letters, max 30, abuse and self-harm words). Also used by the checkout's "Your details" (D101). */
+export { validateName, type NameCheck } from "./name-check";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

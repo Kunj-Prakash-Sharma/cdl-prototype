@@ -325,7 +325,7 @@ test.describe("a database course on the public pages", () => {
     page,
   }) => {
     await page.goto("/learn");
-    const cards = page.getByRole("link", { name: /.+/ }).filter({ has: page.locator("h3") });
+    const cards = page.locator("article:visible").filter({ has: page.locator("h3") }); // a card is an article (payments merge)
     await expect(cards.filter({ hasText: "E2E Live Course" })).toHaveCount(1);
     await expect(cards.filter({ hasText: "E2E Draft Course" })).toHaveCount(0);
     const firstSample = await cards.evaluateAll((els) =>

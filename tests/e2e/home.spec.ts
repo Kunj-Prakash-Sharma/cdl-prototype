@@ -1,6 +1,6 @@
 // Home features that need the backend: the mini-chat answer carried into the quiz (D87) and "Book a free call" with no
 // report (D90). Real browser, TEST database, needs network access (Turnstile). Wording is read from the question set.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../support/fixtures";
 import { CURRENT_QUESTION_SET } from "../../src/modules/chat/question-set";
 import { enterCode, requestCode } from "../support/chat-e2e";
 import { leadsFor, newLearnerPhone } from "../support/e2e";

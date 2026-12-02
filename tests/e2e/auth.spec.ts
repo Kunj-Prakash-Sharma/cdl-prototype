@@ -1,6 +1,6 @@
 // Login, guards and admin access in a real browser (375px "mobile" and "desktop" projects), against the TEST database.
 // Needs network access: the invisible Cloudflare Turnstile widget (dummy keys) loads from Cloudflare.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../support/fixtures";
 import { e2eAdminPhone, latestOtp, newLearnerPhone } from "../support/e2e";
 import { enterCode } from "../support/chat-e2e";
 

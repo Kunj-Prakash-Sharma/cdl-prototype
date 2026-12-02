@@ -1,20 +1,448 @@
-// PUBLIC interface of modules/commerce. Other modules import only this file.
-// Entitlements only (what a learner may access). Orders and payments come with the checkout spec (D17).
-// This module does NOT import catalog: the admin action checks the course slug against the course list first.
-import type { ActionResult } from "@/lib/action-result";
-import { findActive, insertIfNoActive, listActive, revokeActive } from "./repo";
+// PUBLIC interface of modules/commerce. Pages, actions, the webhook route and the worker import only this file.
+// Functions never throw for expected cases: they return `{ ok: true, ... }` or `{ ok: false, code }`.
+// Rules (docs/specs/payments.md, D17, D84, D99):
+// - Prices come only from the catalog (server) plus a coupon; the browser sends a kind, a slug and a code, never an amount.
+// - Orders (what was bought) and entitlements (what may be opened) are separate. Access = an active entitlement.
+// - A payment is granted by the browser confirm (signature checked) OR the webhook; both are idempotent, and the
+//   guarded status update lets exactly one of them through.
+// - Logs and analytics carry order ids and fixed reasons only: no names, phones, emails or coupon codes.
+import { createHash } from "node:crypto";
+import { analytics } from "@/integrations/analytics";
+import { payments as defaultPayments, type PaymentEvent, type PaymentsProvider } from "@/integrations/payments";
+import type { CheckoutParams } from "@/integrations/payments";
+import { queue } from "@/integrations/queue";
+import { env } from "@/lib/env";
+import { logger } from "@/lib/logger";
+import { getBuyerContact, type BuyerContact, type SessionView } from "@/modules/auth/service";
+import { courseTitles, getProductForSale, type ProductForSale } from "@/modules/catalog/service";
+import { normalizeCode, validateNewCoupon, type CouponRule, type NewCouponInput } from "./coupons";
+import { RECEIPT_JOB } from "./jobs";
+import { isPriced, priceOrder } from "./pricing";
+import * as repo from "./repo";
+import type {
+  BuyerView,
+  CommerceResult,
+  CouponKind,
+  CouponView,
+  Offer,
+  OrderStatus,
+  PriceBreakdown,
+  ProductKind,
+  ProductView,
+} from "./types";
 
-export type CommerceErrorCode = "invalid_input";
-export type CommerceResult = ActionResult<object, CommerceErrorCode>;
-export type AccessRow = { courseSlug: string; source: "manual" | "purchase"; grantedAt: string };
+export type {
+  BuyerView,
+  CommerceErrorCode,
+  CommerceResult,
+  CouponKind,
+  CouponRuleError,
+  CouponView,
+  Offer,
+  OrderStatus,
+  PriceBreakdown,
+  ProductKind,
+  ProductView,
+} from "./types";
+export { COMMERCE_ERROR_CODES, COUPON_KINDS, COUPON_RULE_ERRORS, MAX_PERCENT, PRODUCT_KINDS } from "./types";
+export { RECEIPT_JOB, receiptHandler } from "./jobs";
 
-/** True when the learner has an active (not revoked) entitlement for the course. */
-export async function hasAccess(userId: string, courseSlug: string): Promise<boolean> {
-  if (!userId || !courseSlug) return false;
-  return (await findActive(userId, courseSlug)) !== undefined;
+/** What the service talks to. Defaults are the real integrations; tests hand in their own. */
+export type CommerceDeps = {
+  payments: PaymentsProvider;
+  /** The provider name stored on orders and webhook events. */
+  provider: string;
+  enqueue: (job: string, payload: object, options?: { singletonKey?: string }) => Promise<void>;
+  track: typeof analytics.track;
+  now: () => Date;
+  /** The buyer's name, contact email and phone (PII), read through auth's service (D101). */
+  buyerContact: (userId: string) => Promise<BuyerContact>;
+};
+
+const defaults = (): CommerceDeps => ({
+  buyerContact: getBuyerContact,
+  payments: defaultPayments,
+  provider: env.PAYMENTS_PROVIDER,
+  enqueue: (job, payload, options) => queue.enqueue(job, payload, options),
+  track: (sessionId, event, props) => analytics.track(sessionId, event, props),
+  now: () => new Date(),
+});
+const withDefaults = (deps?: Partial<CommerceDeps>): CommerceDeps => ({ ...defaults(), ...deps });
+
+/** Pseudonymous analytics id for a user: a hash, never the raw id. */
+const analyticsId = (userId: string) => createHash("sha256").update(`commerce:${userId}`).digest("hex").slice(0, 32);
+const productId = (kind: ProductKind, slug: string) => `${kind}:${slug}`;
+
+/** Analytics must never break a payment: failures are logged (no props) and dropped. */
+function track(deps: CommerceDeps, ...args: Parameters<CommerceDeps["track"]>) {
+  void Promise.resolve()
+    .then(() => deps.track(...args))
+    .catch(() => logger.warn("analytics event dropped", { event: args[1] }));
 }
 
-/** Gives manual access. Idempotent: granting twice keeps one active row. `grantedBy` is the admin's user id. */
+const toRule = (row: repo.CouponRow): CouponRule => ({
+  kind: row.kind,
+  value: row.value,
+  productKind: row.productKind,
+  productSlug: row.productSlug,
+  endsAt: row.endsAt,
+  maxUses: row.maxUses,
+  usedCount: row.usedCount,
+  active: row.active,
+});
+
+const toProductView = (product: ProductForSale): ProductView => {
+  const titles = courseTitles(product.courseSlugs);
+  return {
+    kind: product.kind,
+    slug: product.slug,
+    title: product.title,
+    courses: product.courseSlugs.map((slug) => ({ slug, title: titles.get(slug) ?? slug })),
+  };
+};
+
+export type CheckoutInput = { kind: ProductKind; slug: string; couponCode?: string | null };
+
+/** How long an unpaid order holds a use of a limited coupon (a UPI approval can take a few minutes). */
+const COUPON_HOLD_MS = 30 * 60 * 1000;
+
+type Priced = { product: ProductForSale; price: PriceBreakdown; coupon: repo.CouponRow | null };
+
+/** Product + coupon → price, or the error code. Shared by preview and start, so both apply the same rules. */
+async function priceFor(input: CheckoutInput, now: Date): Promise<CommerceResult<Priced>> {
+  const product = getProductForSale(input.kind, input.slug);
+  if (!product) return { ok: false, code: "not_found" };
+  let coupon: repo.CouponRow | null = null;
+  if (input.couponCode != null && input.couponCode.trim() !== "") {
+    const code = normalizeCode(input.couponCode);
+    coupon = code ? ((await repo.findCouponByCode(code)) ?? null) : null;
+    if (!coupon) return { ok: false, code: "coupon_invalid" };
+  }
+  const price = priceOrder(
+    { kind: product.kind, slug: product.slug, pricePaise: product.pricePaise },
+    coupon ? toRule(coupon) : null,
+    now,
+  );
+  if (!isPriced(price)) return { ok: false, code: price.code };
+  return { ok: true, product, price, coupon };
+}
+
+/**
+ * What a product costs with an advertised code (the offer bar's), for "Get it for ₹X with code Y". Null unless the code
+ * is a real coupon that is active, unexpired, not used up, valid for this product and takes something off. Nothing is
+ * applied: the learner still types or taps the code at checkout (D84: no auto-applied offer).
+ */
+export async function offerFor(
+  kind: ProductKind,
+  slug: string,
+  code: string | null | undefined,
+  deps?: Partial<CommerceDeps>,
+): Promise<Offer | null> {
+  if (!code) return null;
+  const d = withDefaults(deps);
+  const priced = await priceFor({ kind, slug, couponCode: code }, d.now());
+  if (!priced.ok || !priced.coupon || priced.price.discountPaise <= 0) return null;
+  return { code: priced.coupon.code, amountPaise: priced.price.amountPaise };
+}
+
+/**
+ * The price breakdown for the checkout's review step, and which of the product's courses the learner already owns (for
+ * the "you already own X" note). With no coupon typed, it also says whether the advertised `offerCode` works here, so
+ * the checkout can suggest it. `buyer` is the learner's own name and email (D101), so the checkout knows whether to ask
+ * for them and where the receipt goes. With no `userId` (nobody logged in yet, D102) the price still shows; `buyer` is then
+ * null and nothing is owned. Creates nothing.
+ */
+export async function previewCheckout(
+  userId: string | null,
+  input: CheckoutInput & { offerCode?: string | null },
+  deps?: Partial<CommerceDeps>,
+): Promise<
+  CommerceResult<{
+    product: ProductView;
+    price: PriceBreakdown;
+    ownedSlugs: string[];
+    offer: Offer | null;
+    buyer: BuyerView | null;
+  }>
+> {
+  const d = withDefaults(deps);
+  const priced = await priceFor(input, d.now());
+  if (!priced.ok) return priced;
+  const [ownedList, contact] = userId
+    ? await Promise.all([repo.activeCourseSlugs(userId), d.buyerContact(userId)])
+    : [[], null];
+  const owned = new Set(ownedList);
+  const offer = priced.coupon ? null : await offerFor(input.kind, input.slug, input.offerCode, d);
+  return {
+    ok: true,
+    product: toProductView(priced.product),
+    price: priced.price,
+    ownedSlugs: priced.product.courseSlugs.filter((slug) => owned.has(slug)),
+    offer,
+    buyer: contact && { name: contact.name, email: contact.email },
+  };
+}
+
+/**
+ * Makes our order and the gateway order, and returns what the browser needs to open the hosted checkout. A single course
+ * the learner already owns is refused; a bundle that overlaps owned courses is allowed (same price, D99). The coupon is
+ * checked again here, so one switched off after the preview is refused. The buyer must have a name and a contact email
+ * (D101: the receipt needs an address); the hosted checkout is prefilled with them and the verified phone.
+ */
+export async function startCheckout(
+  userId: string,
+  input: CheckoutInput,
+  deps?: Partial<CommerceDeps>,
+): Promise<CommerceResult<{ orderId: string; checkout: CheckoutParams }>> {
+  const d = withDefaults(deps);
+  const now = d.now();
+  const priced = await priceFor(input, now);
+  if (!priced.ok) return priced;
+  const { product, price, coupon } = priced;
+  if (product.kind === "course" && (await repo.hasActiveEntitlement(userId, product.slug))) {
+    return { ok: false, code: "already_owned" };
+  }
+  const buyer = await d.buyerContact(userId);
+  if (!buyer.name.trim() || !buyer.email) return { ok: false, code: "details_required" };
+
+  const order = await repo.transaction(async (tx) => {
+    // A coupon with max uses: other learners' recent unpaid orders hold a use, so checkouts started at the same time
+    // cannot all get a limited code. The lock makes them count one after another. A held order that is paid after its
+    // hold ran out still grants (counted on paid).
+    if (coupon?.maxUses != null) {
+      const locked = await repo.lockCoupon(tx, coupon.id);
+      const held = await repo.countOpenCouponOrders(tx, coupon.id, userId, new Date(now.getTime() - COUPON_HOLD_MS));
+      if (!locked || locked.maxUses == null || locked.usedCount + held >= locked.maxUses) return null;
+    }
+    return repo.insertOrder(
+      {
+        userId,
+        productKind: product.kind,
+        productSlug: product.slug,
+        productTitle: product.title,
+        courseSlugs: product.courseSlugs,
+        pricePaise: price.pricePaise,
+        discountPaise: price.discountPaise,
+        amountPaise: price.amountPaise,
+        currency: "INR",
+        couponId: coupon?.id ?? null,
+        couponCode: coupon?.code ?? null,
+        status: "created",
+        provider: d.provider,
+        createdAt: now,
+        updatedAt: now,
+      },
+      tx,
+    );
+  });
+  if (!order) return { ok: false, code: "coupon_used_up" };
+  const pid = productId(product.kind, product.slug);
+
+  try {
+    const gateway = await d.payments.createOrder({
+      orderId: order.id,
+      amountPaise: price.amountPaise,
+      currency: "INR",
+      description: product.title,
+      notes: { orderId: order.id },
+    });
+    await repo.setProviderRef(order.id, gateway.providerRef, now);
+    track(d, analyticsId(userId), "checkout_started", { productId: pid, amountPaise: price.amountPaise });
+    // The prefill is added here, after the gateway call, so personal data never reaches the gateway's order API or notes.
+    const checkout: CheckoutParams = {
+      ...gateway.checkout,
+      prefill: { name: buyer.name, email: buyer.email, contact: buyer.phone },
+    };
+    return { ok: true, orderId: order.id, checkout };
+  } catch (err) {
+    await repo.markFailedIfCreated(order.id, now);
+    // The gateway's message may echo request data: log its name only.
+    logger.error("checkout: gateway order failed", {
+      orderId: order.id,
+      errorName: err instanceof Error ? err.name : "unknown",
+    });
+    track(d, analyticsId(userId), "payment_failed", {
+      productId: pid,
+      amountPaise: price.amountPaise,
+      gatewayResult: "gateway_error",
+    });
+    return { ok: false, code: "gateway_error" };
+  }
+}
+
+/** Marks the order paid in its own transaction, then does the after-commit work. */
+async function markPaidAndNotify(orderId: string, paymentRef: string, d: CommerceDeps): Promise<boolean> {
+  const paid = await repo.transaction((tx) => repo.markPaid(tx, orderId, paymentRef, d.now()));
+  if (paid) await afterPaid(paid, d);
+  return paid != null;
+}
+
+/**
+ * After the commit, only for the call that changed the status: the receipt job and the analytics event. Neither may undo
+ * the grant, so failures are logged (order id only); the receipt has a singleton key so it is never queued twice.
+ */
+async function afterPaid(order: repo.OrderRow, d: CommerceDeps) {
+  try {
+    await d.enqueue(RECEIPT_JOB, { orderId: order.id }, { singletonKey: order.id });
+  } catch (err) {
+    logger.error("receipt not queued", { orderId: order.id, errorName: err instanceof Error ? err.name : "unknown" });
+  }
+  track(d, analyticsId(order.userId), "payment_succeeded", {
+    productId: productId(order.productKind, order.productSlug),
+    amountPaise: order.amountPaise,
+    gatewayResult: "paid",
+  });
+}
+
+export type ConfirmInput = { orderId: string; providerRef: string; paymentRef: string; signature: string };
+
+/**
+ * The browser's confirm after the hosted checkout succeeded. The order must be the learner's own and belong to that
+ * gateway order, and the signature must verify. Returns the order's status afterwards (paid unless it was refunded).
+ */
+export async function confirmCheckout(
+  userId: string,
+  input: ConfirmInput,
+  deps?: Partial<CommerceDeps>,
+): Promise<CommerceResult<{ status: OrderStatus }>> {
+  const d = withDefaults(deps);
+  const order = await repo.getOrderForUser(input.orderId, userId);
+  if (!order || order.providerRef == null || order.providerRef !== input.providerRef) {
+    return { ok: false, code: "not_found" };
+  }
+  const verified = d.payments.verifyCheckout({
+    providerRef: input.providerRef,
+    paymentRef: input.paymentRef,
+    signature: input.signature,
+  });
+  if (!verified) {
+    logger.warn("checkout confirm: invalid signature", { orderId: order.id });
+    return { ok: false, code: "invalid_signature" };
+  }
+  await markPaidAndNotify(order.id, input.paymentRef, d);
+  const after = await repo.getOrder(order.id);
+  return { ok: true, status: after?.status ?? order.status };
+}
+
+/**
+ * Applies a verified webhook event. The event is recorded in the same transaction as its effect: a repeat delivery is a
+ * no-op, and a crash part-way rolls both back so the gateway's retry applies it. Unknown orders are logged and ignored.
+ */
+export async function applyPaymentEvent(event: PaymentEvent, deps?: Partial<CommerceDeps>): Promise<void> {
+  const d = withDefaults(deps);
+  const now = d.now();
+  const paid = await repo.transaction(async (tx) => {
+    if (!(await repo.recordEvent(tx, d.provider, event.eventId, event.type))) return undefined;
+
+    if (event.type === "payment.succeeded") {
+      const order = event.providerRef
+        ? await repo.findOrderByProviderRef(d.provider, event.providerRef, tx)
+        : undefined;
+      if (!order) {
+        logger.warn("payment event: no matching order", { reason: "order_not_found", eventType: event.type });
+        return undefined;
+      }
+      if (event.amountPaise !== order.amountPaise) {
+        logger.error("payment event: amount mismatch", { reason: "amount_mismatch", orderId: order.id });
+        return undefined;
+      }
+      return repo.markPaid(tx, order.id, event.paymentRef, now);
+    }
+
+    if (event.type === "payment.failed") {
+      const order = event.providerRef
+        ? await repo.findOrderByProviderRef(d.provider, event.providerRef, tx)
+        : undefined;
+      if (order && (await repo.markFailedIfCreated(order.id, now, tx))) {
+        track(d, analyticsId(order.userId), "payment_failed", {
+          productId: productId(order.productKind, order.productSlug),
+          amountPaise: order.amountPaise,
+          gatewayResult: "failed",
+        });
+      }
+      return undefined;
+    }
+
+    if (event.type === "refund.processed") {
+      // By payment ref; by the gateway order only when the refund beat the payment's own webhook (no payment ref saved
+      // yet). A refund of a different payment on the same gateway order (a late or duplicate UPI payment) must not count
+      // against the payment we kept, or it would revoke access the learner still paid for.
+      let order = await repo.findOrderByPaymentRef(d.provider, event.paymentRef, tx);
+      if (!order && event.providerRef) {
+        const byGatewayOrder = await repo.findOrderByProviderRef(d.provider, event.providerRef, tx);
+        if (byGatewayOrder && byGatewayOrder.paymentRef == null) order = byGatewayOrder;
+        else if (byGatewayOrder) {
+          logger.warn("refund event: other payment on the order", {
+            reason: "payment_mismatch",
+            orderId: byGatewayOrder.id,
+          });
+          return undefined;
+        }
+      }
+      if (!order) {
+        logger.warn("refund event: no matching order", { reason: "order_not_found" });
+        return undefined;
+      }
+      const after = await repo.applyRefund(tx, order.id, event.amountPaise, event.paymentRef, now);
+      if (after?.status === "refunded" && order.status !== "refunded") {
+        logger.info("order refunded, access revoked", { orderId: order.id });
+      }
+      return undefined;
+    }
+    return undefined;
+  });
+  if (paid) await afterPaid(paid, d);
+}
+
+/** The status of the learner's own order, for the browser to poll while a payment is pending. */
+export async function getOrderStatus(
+  userId: string,
+  orderId: string,
+): Promise<CommerceResult<{ status: OrderStatus }>> {
+  const order = await repo.getOrderForUser(orderId, userId);
+  return order ? { ok: true, status: order.status } : { ok: false, code: "not_found" };
+}
+
+/**
+ * The learner closed the hosted checkout without a success. Nothing changes on the order: it stays `created`, because a
+ * UPI payment approved on the phone after the popup closed still completes, and its webhook must still grant access.
+ * Returns the order's status, so the browser shows success (not "Pay" again, which could charge twice) when the
+ * payment did go through. Counted as `payment_failed: dismissed` only while the order is still unpaid.
+ */
+export async function cancelCheckout(
+  userId: string,
+  orderId: string,
+  deps?: Partial<CommerceDeps>,
+): Promise<CommerceResult<{ status: OrderStatus }>> {
+  const d = withDefaults(deps);
+  const order = await repo.getOrderForUser(orderId, userId);
+  if (!order) return { ok: false, code: "not_found" };
+  if (order.status === "created") {
+    track(d, analyticsId(userId), "payment_failed", {
+      productId: productId(order.productKind, order.productSlug),
+      amountPaise: order.amountPaise,
+      gatewayResult: "dismissed",
+    });
+  }
+  return { ok: true, status: order.status };
+}
+
+/** Courses the user may open (any active entitlement), sorted. The only source of "owned" for every screen. */
+export async function ownedCourseSlugs(userId: string): Promise<string[]> {
+  return repo.activeCourseSlugs(userId);
+}
+
+/** May this user open this paid course? For the video feature. */
+export async function hasAccess(userId: string, courseSlug: string): Promise<boolean> {
+  return repo.hasActiveEntitlement(userId, courseSlug);
+}
+
+export type AccessRow = { courseSlug: string; source: "manual" | "purchase"; grantedAt: string };
+
+/**
+ * Gives manual access (an admin's grant; `grantedBy` is the admin's user id). Idempotent: granting twice keeps one active
+ * manual row. It never writes a purchase: a paid order grants through `repo.markPaid`, in the order's own transaction.
+ */
 export async function grantAccess(input: {
   userId: string;
   courseSlug: string;
@@ -22,12 +450,7 @@ export async function grantAccess(input: {
 }): Promise<CommerceResult> {
   if (!input.userId || !input.courseSlug || !input.grantedBy) return { ok: false, code: "invalid_input" };
   try {
-    await insertIfNoActive({
-      userId: input.userId,
-      courseSlug: input.courseSlug,
-      source: "manual",
-      grantedBy: input.grantedBy,
-    });
+    await repo.insertManualIfNoActive(input);
   } catch (err) {
     // 23503 = foreign key violation: no such user
     const e = err as { code?: string; cause?: { code?: string } };
@@ -37,15 +460,111 @@ export async function grantAccess(input: {
   return { ok: true };
 }
 
-/** Ends access but keeps the row as history. Idempotent: revoking when there is no active access is still ok. */
+/**
+ * Ends ALL active access to the course for this learner, including access they paid for (the rows stay as history).
+ * Idempotent. The admin screen must warn first when the access is a purchase (handoff 22b item 3); a refund does not go
+ * through here, it ends only its own order's rows (`repo.applyRefund`).
+ */
 export async function revokeAccess(input: { userId: string; courseSlug: string }): Promise<CommerceResult> {
   if (!input.userId || !input.courseSlug) return { ok: false, code: "invalid_input" };
-  await revokeActive(input.userId, input.courseSlug, new Date());
+  await repo.revokeActive(input.userId, input.courseSlug, new Date());
   return { ok: true };
 }
 
-/** Active access for one learner, newest first. */
+/**
+ * Active access for one learner, one row per course, newest first. When a course has several active rows (a purchase and
+ * a manual grant, or a bundle and a single purchase) the row shows as a purchase if any of them is, from the earliest grant.
+ */
 export async function listAccess(userId: string): Promise<AccessRow[]> {
-  const rows = await listActive(userId);
-  return rows.map((r) => ({ courseSlug: r.courseSlug, source: r.source, grantedAt: r.grantedAt.toISOString() }));
+  const byCourse = new Map<string, AccessRow>();
+  for (const r of await repo.listActive(userId)) {
+    const row: AccessRow = { courseSlug: r.courseSlug, source: r.source, grantedAt: r.grantedAt.toISOString() };
+    const seen = byCourse.get(r.courseSlug);
+    if (!seen) byCourse.set(r.courseSlug, row);
+    else {
+      // Rows arrive newest first, so a later one is older: keep the earliest date, and "purchase" wins over "manual".
+      byCourse.set(r.courseSlug, {
+        courseSlug: r.courseSlug,
+        source: seen.source === "purchase" || row.source === "purchase" ? "purchase" : "manual",
+        grantedAt: row.grantedAt,
+      });
+    }
+  }
+  return [...byCourse.values()].sort((a, b) => b.grantedAt.localeCompare(a.grantedAt) || a.courseSlug.localeCompare(b.courseSlug));
+}
+
+// ---- Admin: coupons (the action does requireAdmin() first; this is the second lock) ------------------------------
+
+type AdminSession = Pick<SessionView, "role" | "userId">;
+const isAdmin = (session: AdminSession) => session.role === "admin";
+const COUPON_LIST_LIMIT = 500;
+
+const toCouponView = (row: repo.CouponRow): CouponView => ({
+  id: row.id,
+  code: row.code,
+  kind: row.kind,
+  value: row.value,
+  productKind: row.productKind,
+  productSlug: row.productSlug,
+  endsAt: row.endsAt.toISOString(),
+  maxUses: row.maxUses,
+  usedCount: row.usedCount,
+  active: row.active,
+  createdAt: row.createdAt.toISOString(),
+});
+
+export async function listCoupons(session: AdminSession): Promise<CommerceResult<{ coupons: CouponView[] }>> {
+  if (!isAdmin(session)) return { ok: false, code: "forbidden" };
+  return { ok: true, coupons: (await repo.listCoupons(COUPON_LIST_LIMIT)).map(toCouponView) };
+}
+
+export type CreateCouponInput = {
+  code: string;
+  kind: CouponKind;
+  /** Percent (1–90), or a fixed amount in paise. */
+  value: number;
+  product: { kind: ProductKind; slug: string } | null;
+  endsAt: Date;
+  maxUses: number | null;
+};
+
+export async function createCoupon(
+  session: AdminSession,
+  input: CreateCouponInput,
+  now: Date = new Date(),
+): Promise<CommerceResult<{ coupon: CouponView }>> {
+  if (!isAdmin(session)) return { ok: false, code: "forbidden" };
+  const checked = validateNewCoupon(
+    input satisfies NewCouponInput,
+    now,
+    (p) => getProductForSale(p.kind, p.slug)?.pricePaise ?? null,
+  );
+  if (!checked.ok) return { ok: false, code: "invalid_input", reason: checked.reason };
+  const c = checked.coupon;
+  const row = await repo.insertCoupon({
+    code: c.code,
+    kind: c.kind,
+    value: c.value,
+    productKind: c.product?.kind ?? null,
+    productSlug: c.product?.slug ?? null,
+    endsAt: c.endsAt,
+    maxUses: c.maxUses,
+    createdBy: session.userId,
+    createdAt: now,
+  });
+  if (!row) return { ok: false, code: "duplicate_code" };
+  logger.info("coupon created", { couponId: row.id });
+  return { ok: true, coupon: toCouponView(row) };
+}
+
+export async function setCouponActive(
+  session: AdminSession,
+  couponId: string,
+  active: boolean,
+): Promise<CommerceResult<{ coupon: CouponView }>> {
+  if (!isAdmin(session)) return { ok: false, code: "forbidden" };
+  const row = await repo.setCouponActive(couponId, active);
+  if (!row) return { ok: false, code: "not_found" };
+  logger.info("coupon switched", { couponId: row.id, active });
+  return { ok: true, coupon: toCouponView(row) };
 }

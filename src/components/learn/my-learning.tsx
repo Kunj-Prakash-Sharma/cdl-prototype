@@ -5,21 +5,32 @@ import { ButtonLink } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/misc";
 import { allLessons, COURSES, getCourse, type Course } from "@/modules/catalog/courses";
 import { sampleSummary } from "@/modules/catalog/course-summary";
-import { useAppState, useHydrated } from "@/lib/store";
+import { useAppState } from "@/lib/store";
 import { CourseCard } from "./course-card";
 
 /** How many not-owned courses the "More courses" section shows. */
 const MORE_LIMIT = 4;
 
 /**
- * V5 My Learning (row 10) on the sample catalog (D92). Purchases and progress still come from this browser's demo
- * store until `commerce` (entitlements) and lesson progress exist. `report` is the server-rendered report card.
+ * V5 My Learning (row 10) on the sample catalog (D92). Owned courses come from the server (commerce entitlements);
+ * `ownedSlugs` is null while they load. Lesson progress stays in this browser until the video feature. `report` is the
+ * server-rendered report card.
  */
-export function MyLearning({ report }: { report?: ReactNode }) {
+export function MyLearning({
+  ownedSlugs,
+  report,
+  siteKey,
+}: {
+  ownedSlugs: string[] | null;
+  report?: ReactNode;
+  /** Bot-check site key for the checkout's OTP step (D101), used by the course cards' Buy now. Public, not a secret. */
+  siteKey: string;
+}) {
   const state = useAppState();
-  const hydrated = useHydrated();
-  const courses = state.purchases.map(getCourse).filter((c): c is Course => !!c);
-  const more = COURSES.filter((c) => !state.purchases.includes(c.slug)).slice(0, MORE_LIMIT);
+  const hydrated = ownedSlugs !== null;
+  const owned = ownedSlugs ?? [];
+  const courses = owned.map(getCourse).filter((c): c is Course => !!c);
+  const more = COURSES.filter((c) => !owned.includes(c.slug)).slice(0, MORE_LIMIT);
 
   // "Continue learning": the first course that is started but not finished.
   const progressOf = (c: Course) => {
@@ -88,7 +99,7 @@ export function MyLearning({ report }: { report?: ReactNode }) {
           ) : (
             <div className="grid gap-4.5 sm:grid-cols-[repeat(auto-fill,minmax(270px,1fr))]">
               {courses.map((c) => (
-                <CourseCard key={c.slug} course={sampleSummary(c)} />
+                <CourseCard key={c.slug} course={sampleSummary(c)} owned={owned.includes(c.slug)} siteKey={siteKey} />
               ))}
             </div>
           )}
@@ -111,7 +122,7 @@ export function MyLearning({ report }: { report?: ReactNode }) {
             </div>
             <div className="grid gap-4.5 sm:grid-cols-[repeat(auto-fill,minmax(270px,1fr))]">
               {more.map((c) => (
-                <CourseCard key={c.slug} course={sampleSummary(c)} />
+                <CourseCard key={c.slug} course={sampleSummary(c)} owned={owned.includes(c.slug)} siteKey={siteKey} />
               ))}
             </div>
           </div>

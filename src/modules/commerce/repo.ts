@@ -1,25 +1,241 @@
-// PRIVATE to modules/commerce: database access only. No rules live here (those are in service.ts).
-import { and, desc, eq, isNull } from "drizzle-orm";
+// PRIVATE to modules/commerce: database access only. No rules live here (those are in service.ts, pricing.ts, coupons.ts).
+import { and, asc, desc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { entitlements } from "./schema";
+import { coupons, entitlements, orders, paymentEvents } from "./schema";
 
-export type EntitlementRow = typeof entitlements.$inferSelect;
+export type OrderRow = typeof orders.$inferSelect;
+export type NewOrderRow = typeof orders.$inferInsert;
+export type CouponRow = typeof coupons.$inferSelect;
+export type NewCouponRow = typeof coupons.$inferInsert;
 
-export async function findActive(userId: string, courseSlug: string): Promise<EntitlementRow | undefined> {
-  const [row] = await db
-    .select()
-    .from(entitlements)
-    .where(
-      and(eq(entitlements.userId, userId), eq(entitlements.courseSlug, courseSlug), isNull(entitlements.revokedAt)),
-    );
+/** The database, or an open transaction: functions that take one run inside the caller's transaction. */
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = typeof db | Tx;
+
+/** Runs `work` in one transaction. */
+export const transaction = <T>(work: (tx: Tx) => Promise<T>) => db.transaction(work);
+
+// ---- Coupons -------------------------------------------------------------------------------------------------------
+
+export async function findCouponByCode(code: string): Promise<CouponRow | undefined> {
+  const [row] = await db.select().from(coupons).where(eq(coupons.code, code));
   return row;
 }
 
-/** Inserts an active entitlement unless one exists. The partial unique index decides, so two racing grants make one row. */
-export async function insertIfNoActive(row: typeof entitlements.$inferInsert): Promise<void> {
-  await db.insert(entitlements).values(row).onConflictDoNothing();
+export async function listCoupons(limit: number): Promise<CouponRow[]> {
+  return db.select().from(coupons).orderBy(desc(coupons.createdAt), asc(coupons.code)).limit(limit);
 }
 
+/** Undefined when the code is taken (the unique index decides). */
+export async function insertCoupon(row: NewCouponRow): Promise<CouponRow | undefined> {
+  const [created] = await db.insert(coupons).values(row).onConflictDoNothing().returning();
+  return created;
+}
+
+export async function setCouponActive(id: string, active: boolean): Promise<CouponRow | undefined> {
+  const [row] = await db.update(coupons).set({ active }).where(eq(coupons.id, id)).returning();
+  return row;
+}
+
+// ---- Orders --------------------------------------------------------------------------------------------------------
+
+export async function insertOrder(row: NewOrderRow, tx: Executor = db): Promise<OrderRow> {
+  const [created] = await tx.insert(orders).values(row).returning();
+  return created!;
+}
+
+/** Reads the coupon with a row lock, so checkouts using it queue up behind each other until the transaction ends. */
+export async function lockCoupon(tx: Tx, id: string): Promise<CouponRow | undefined> {
+  const [row] = await tx.select().from(coupons).where(eq(coupons.id, id)).for("update");
+  return row;
+}
+
+/** Unpaid orders (created or failed) using the coupon since `since`, not counting `exceptUserId`'s own. */
+export async function countOpenCouponOrders(tx: Tx, couponId: string, exceptUserId: string, since: Date) {
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.couponId, couponId),
+        inArray(orders.status, ["created", "failed"]),
+        gte(orders.createdAt, since),
+        ne(orders.userId, exceptUserId),
+      ),
+    );
+  return row?.n ?? 0;
+}
+
+export async function setProviderRef(id: string, providerRef: string, now: Date): Promise<void> {
+  await db.update(orders).set({ providerRef, updatedAt: now }).where(eq(orders.id, id));
+}
+
+export async function getOrder(id: string, tx: Executor = db): Promise<OrderRow | undefined> {
+  const [row] = await tx.select().from(orders).where(eq(orders.id, id));
+  return row;
+}
+
+/** The learner's own order only: someone else's id finds nothing. */
+export async function getOrderForUser(id: string, userId: string): Promise<OrderRow | undefined> {
+  const [row] = await db
+    .select()
+    .from(orders)
+    .where(and(eq(orders.id, id), eq(orders.userId, userId)));
+  return row;
+}
+
+export async function findOrderByProviderRef(provider: string, providerRef: string, tx: Executor = db) {
+  const [row] = await tx
+    .select()
+    .from(orders)
+    .where(and(eq(orders.provider, provider), eq(orders.providerRef, providerRef)));
+  return row;
+}
+
+export async function findOrderByPaymentRef(provider: string, paymentRef: string, tx: Executor = db) {
+  const [row] = await tx
+    .select()
+    .from(orders)
+    .where(and(eq(orders.provider, provider), eq(orders.paymentRef, paymentRef)));
+  return row;
+}
+
+/** Only a `created` order becomes `failed`: a paid, refunded or already failed one is left alone. */
+export async function markFailedIfCreated(id: string, now: Date, tx: Executor = db): Promise<boolean> {
+  const rows = await tx
+    .update(orders)
+    .set({ status: "failed", updatedAt: now })
+    .where(and(eq(orders.id, id), eq(orders.status, "created")))
+    .returning({ id: orders.id });
+  return rows.length > 0;
+}
+
+/**
+ * Marks the order paid and grants its courses, in the caller's transaction. The guarded update lets exactly one caller
+ * through (browser confirm and webhook can race): the loser gets undefined and changes nothing. Entitlement rows are
+ * unique per (order, course), and the coupon is counted once, by the winner.
+ */
+export async function markPaid(tx: Tx, orderId: string, paymentRef: string, now: Date): Promise<OrderRow | undefined> {
+  const [paid] = await tx
+    .update(orders)
+    .set({ status: "paid", paymentRef, paidAt: now, updatedAt: now })
+    .where(and(eq(orders.id, orderId), inArray(orders.status, ["created", "failed"])))
+    .returning();
+  if (!paid) return undefined;
+  if (paid.courseSlugs.length > 0) {
+    await tx
+      .insert(entitlements)
+      .values(
+        paid.courseSlugs.map((courseSlug) => ({
+          userId: paid.userId,
+          courseSlug,
+          source: "purchase" as const,
+          orderId: paid.id,
+          grantedAt: now,
+        })),
+      )
+      .onConflictDoNothing({ target: [entitlements.orderId, entitlements.courseSlug] });
+  }
+  if (paid.couponId) {
+    await tx
+      .update(coupons)
+      .set({ usedCount: sql`${coupons.usedCount} + 1` })
+      .where(eq(coupons.id, paid.couponId));
+  }
+  return paid;
+}
+
+/**
+ * Adds a refund to the order. When the total refunded reaches the amount paid, the order becomes `refunded` and the
+ * entitlements it granted are revoked (other orders' entitlements for the same course stay). Returns the order after.
+ *
+ * Webhooks can arrive out of order: a refund may land before the payment was recorded (tab closed, `order.paid` not in
+ * yet). Then the payment ref is saved from the refund, and a full refund still makes the order `refunded`, which is
+ * final: the late `order.paid` or browser confirm finds no `created`/`failed` order and grants nothing.
+ */
+export async function applyRefund(tx: Tx, orderId: string, amountPaise: number, paymentRef: string, now: Date) {
+  const [order] = await tx
+    .update(orders)
+    .set({
+      refundedPaise: sql`${orders.refundedPaise} + ${amountPaise}`,
+      paymentRef: sql`coalesce(${orders.paymentRef}, ${paymentRef})`,
+      updatedAt: now,
+    })
+    .where(eq(orders.id, orderId))
+    .returning();
+  if (!order) return undefined;
+  if (order.status === "refunded" || order.refundedPaise < order.amountPaise) return order;
+  const [refunded] = await tx
+    .update(orders)
+    .set({ status: "refunded", refundedAt: now, updatedAt: now })
+    .where(eq(orders.id, orderId))
+    .returning();
+  if (order.status === "paid") {
+    await tx
+      .update(entitlements)
+      .set({ revokedAt: now })
+      .where(and(eq(entitlements.orderId, orderId), isNull(entitlements.revokedAt)));
+  }
+  return refunded;
+}
+
+export async function markReceiptSent(id: string, now: Date): Promise<void> {
+  await db
+    .update(orders)
+    .set({ receiptSentAt: now })
+    .where(and(eq(orders.id, id), isNull(orders.receiptSentAt)));
+}
+
+// ---- Webhook events ------------------------------------------------------------------------------------------------
+
+/** True the first time an event is seen; false for a repeat delivery. */
+export async function recordEvent(tx: Tx, provider: string, eventId: string, type: string): Promise<boolean> {
+  const rows = await tx
+    .insert(paymentEvents)
+    .values({ provider, eventId, type })
+    .onConflictDoNothing()
+    .returning({ eventId: paymentEvents.eventId });
+  return rows.length > 0;
+}
+
+// ---- Entitlements --------------------------------------------------------------------------------------------------
+
+/** Courses the user may open: any entitlement not revoked. */
+export async function activeCourseSlugs(userId: string): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ slug: entitlements.courseSlug })
+    .from(entitlements)
+    .where(and(eq(entitlements.userId, userId), isNull(entitlements.revokedAt)));
+  return rows.map((r) => r.slug).sort();
+}
+
+export async function hasActiveEntitlement(userId: string, courseSlug: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: entitlements.id })
+    .from(entitlements)
+    .where(
+      and(eq(entitlements.userId, userId), eq(entitlements.courseSlug, courseSlug), isNull(entitlements.revokedAt)),
+    )
+    .limit(1);
+  return row != null;
+}
+
+// ---- Manual access (admin) -------------------------------------------------------------------------------------------
+
+export type EntitlementRow = typeof entitlements.$inferSelect;
+
+/**
+ * Gives manual access unless a manual row is already active. The partial unique index decides, so two racing grants make
+ * one row. A paid order's row does not block it: it stays a separate row (see the schema).
+ */
+export async function insertManualIfNoActive(row: { userId: string; courseSlug: string; grantedBy: string }): Promise<void> {
+  await db
+    .insert(entitlements)
+    .values({ userId: row.userId, courseSlug: row.courseSlug, source: "manual", grantedBy: row.grantedBy })
+    .onConflictDoNothing();
+}
+
+/** Ends EVERY active row for the course, bought or manual: an admin Revoke means "no access", whatever gave it. */
 export async function revokeActive(userId: string, courseSlug: string, now: Date): Promise<void> {
   await db
     .update(entitlements)
@@ -29,6 +245,7 @@ export async function revokeActive(userId: string, courseSlug: string, now: Date
     );
 }
 
+/** Every active row of one learner, newest grant first (a course can have several: the service folds them). */
 export async function listActive(userId: string): Promise<EntitlementRow[]> {
   return db
     .select()

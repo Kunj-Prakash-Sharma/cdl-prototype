@@ -18,6 +18,7 @@ import {
   alertSweepHandler,
   callbackAlertHandler,
 } from "@/modules/leads/service";
+import { RECEIPT_JOB, receiptHandler } from "@/modules/commerce/service";
 
 /** Job name -> handler. Modules add their jobs here (e.g. "email.send", "video.sync"). */
 export const handlers: Record<string, JobHandler> = {
@@ -28,6 +29,7 @@ export const handlers: Record<string, JobHandler> = {
   [LESSON_PURGE_JOB]: lessonPurgeHandler,
   [FILES_PURGE_JOB]: filesPurgeHandler,
   [UPLOAD_SWEEP_JOB]: uploadSweepHandler,
+  [RECEIPT_JOB]: receiptHandler,
 };
 
 /** Job name -> cron (UTC). Every scheduled job must also be in `handlers`. */

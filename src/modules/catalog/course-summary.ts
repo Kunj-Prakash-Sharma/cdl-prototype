@@ -14,7 +14,7 @@ export const sampleSummary = (c: Course): CourseSummary => ({
   hours: c.hours,
   lessonCount: lessonCount(c),
   price: c.price,
-  listPrice: c.listPrice,
+  listPrice: c.price, // one price (D100): a sample course has no struck-out price
   instructorName: c.instructor.name,
   riasecTypes: c.riasecTypes,
   skills: c.skills,

@@ -9,19 +9,26 @@ import { ButtonLink } from "@/components/ui/button";
 import { Eyebrow, LogoMark } from "@/components/ui/misc";
 import { brand } from "@/config/brand";
 import { sampleChatPreview, sampleCoach, sampleLaunchOffer, sampleOffer, sampleStories } from "@/content/samples";
+import { env } from "@/lib/env";
+import { getSession } from "@/modules/auth/service";
 import { listCourses } from "@/modules/catalog/service";
 import { getHomeQuestion } from "@/modules/chat/service";
+import { ownedCourseSlugs } from "@/modules/commerce/service";
 
 // V5 home (D91). Sections: hero + guide preview, courses, student stories, career coach, FAQ, closing CTA.
 // Gaps against the artboard (see docs/prototype/reuse-map.md row 7):
 //  - The artboard's chat runs inside this page. It starts on /discover instead (client feedback 4973), so the card
 //    here is a preview: its question and quick replies come from the question set, and a tap keeps the answer in the
 //    browser so the quiz does not ask it again (D87).
-//  - Course prices, "with NEWYEAR26" prices and Buy now / cart wait for `commerce` and `catalog` (D92).
+//  - "With NEWYEAR26" prices and a cart wait for `commerce` and `catalog` (D92). Buy now opens the checkout in place.
 //  - "Book a free call" opens the callback form for a logged-in learner with no report needed (D90). The artboard's
 //    typed mobile number is not built: we call the number verified at login.
 
 const SHOP_COURSE_COUNT = 8;
+
+// The bot-check site key for the checkout's OTP step behind the course cards' Buy now (public; the test key outside
+// production, as on /login).
+const SITE_KEY = env.TURNSTILE_SITE_KEY ?? "1x00000000000000000000BB";
 
 const FAQ = [
   {
@@ -62,10 +69,19 @@ const COACH_POINTS = [
   { icon: Route, title: "Plan your next step", body: "Leave with a simple plan for the months ahead." },
 ];
 
-/** The first courses on the home page: published real courses first, then the samples (same order as the catalog). */
+/**
+ * The first courses on the home page: published real courses first, then the samples (same order as the catalog).
+ * Ownership is request-time data (session + entitlements), read inside Suspense as on /learn, so the rest of the home
+ * page stays cacheable. A learner sees "Enrolled" on a sample course they own instead of Buy now.
+ */
 async function ShopCourses() {
-  const courses = (await listCourses()).slice(0, SHOP_COURSE_COUNT);
-  return courses.map((c) => <CourseCard key={c.slug} course={c} className="h-full" />);
+  const [all, session] = await Promise.all([listCourses(), getSession()]);
+  const owned = session ? await ownedCourseSlugs(session.userId) : [];
+  return all
+    .slice(0, SHOP_COURSE_COUNT)
+    .map((c) => (
+      <CourseCard key={c.slug} course={c} siteKey={SITE_KEY} owned={owned.includes(c.slug)} className="h-full" />
+    ));
 }
 
 function ShopCoursesSkeleton() {

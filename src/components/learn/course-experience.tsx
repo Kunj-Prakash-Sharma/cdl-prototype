@@ -11,15 +11,19 @@ import {
   Layers,
   Lock,
   Play,
+  Tag,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { allLessons, getCourse, type Course, type ResourceType } from "@/modules/catalog/courses";
-import { cn, formatMinutes, formatPrice } from "@/lib/format";
-import { actions, useAppState, useHydrated } from "@/lib/store";
-import { CheckoutModal } from "./checkout-modal";
+import { cn, formatMinutes, formatPaise, formatPrice } from "@/lib/format";
+import { actions, useAppState } from "@/lib/store";
+import type { Bundle } from "@/modules/catalog/service";
+import type { Offer } from "@/modules/commerce/types";
+import { BundleCard } from "./bundle-card";
+import { LazyCheckoutModal } from "./lazy-checkout-modal";
 import { VideoPlayer } from "./video-player";
 
 const RESOURCE_ICON: Record<ResourceType, LucideIcon> = {
@@ -31,23 +35,39 @@ const RESOURCE_ICON: Record<ResourceType, LucideIcon> = {
 };
 
 /**
- * V5 course page (row 9) on the sample catalog (D92). Purchases and progress still live in this browser's demo store
- * until `catalog`, `commerce` and `video` exist.
+ * V5 course page (row 9) on the sample catalog (D92). Ownership comes from the server (commerce entitlements): `owned`
+ * is null while it loads (the cached shell), then true or false. Lesson progress still lives in this browser until `video`.
  */
-export function CourseExperience({ slug }: { slug: string }) {
+export function CourseExperience({
+  slug,
+  owned: ownedProp,
+  offer = null,
+  bundles = [],
+  siteKey,
+}: {
+  slug: string;
+  /** Bot-check site key for the checkout's OTP step (D101). Public, not a secret. */
+  siteKey: string;
+  /** null while the server reads the entitlements: no price or progress is shown yet (no flash of the wrong state). */
+  owned: boolean | null;
+  /** The offer bar's code, when it is a real coupon that works on this course: "Get it for ₹X with code Y". */
+  offer?: Offer | null;
+  /** Bundles that contain this course ("Save with the bundle"). */
+  bundles?: Bundle[];
+}) {
   const course = getCourse(slug) as Course;
   const state = useAppState();
   const toast = useToast();
   const lessons = useMemo(() => allLessons(course), [course]);
   // null until the learner picks a lesson; until then the page shows the default lesson below.
   const [lessonId, setLessonId] = useState<string | null>(null);
-  const [checkout, setCheckout] = useState(false);
+  const [checkout, setCheckout] = useState<{ kind: "course" | "bundle"; slug: string } | null>(null);
   const [tab, setTab] = useState<"overview" | "resources">("overview");
   const playerRef = useRef<HTMLDivElement>(null);
 
-  // The demo store lives in localStorage, so wait for it before showing price or progress (no flash of the wrong state).
-  const hydrated = useHydrated();
-  const owned = state.purchases.includes(slug);
+  const hydrated = ownedProp !== null;
+
+  const owned = ownedProp === true;
   const done = state.progress[slug] ?? [];
 
   // An owned course opens on the first lesson not yet done (My Learning's "Resume" lands here); otherwise lesson 1.
@@ -77,7 +97,7 @@ export function CourseExperience({ slug }: { slug: string }) {
   }, [owned, slug, lesson.id]);
 
   const unlockButton = (
-    <Button onClick={() => setCheckout(true)} className="shrink-0">
+    <Button onClick={() => setCheckout({ kind: "course", slug })} className="shrink-0">
       Unlock full course
     </Button>
   );
@@ -114,12 +134,14 @@ export function CourseExperience({ slug }: { slug: string }) {
             </div>
           ) : (
             // Phones get the sticky bar at the bottom instead.
-            <div className="hidden flex-wrap items-center justify-end gap-x-3.5 gap-y-2.5 md:flex">
-              <span className="font-display text-[32px] leading-none font-medium tracking-[-0.5px] text-ink">
-                {formatPrice(course.price)}
-              </span>
-              <span className="text-[15px] text-muted line-through">{formatPrice(course.listPrice)}</span>
-              {unlockButton}
+            <div className="hidden flex-col items-end gap-2 md:flex">
+              <div className="flex flex-wrap items-center justify-end gap-x-3.5 gap-y-2.5">
+                <span className="font-display text-[32px] leading-none font-medium tracking-[-0.5px] text-ink">
+                  {formatPrice(course.price)}
+                </span>
+                {unlockButton}
+              </div>
+              {offer && <OfferHint offer={offer} />}
             </div>
           )}
         </div>
@@ -141,7 +163,7 @@ export function CourseExperience({ slug }: { slug: string }) {
                 hasNext={index < lessons.length - 1}
                 onComplete={onComplete}
                 onNext={() => select(lessons[index + 1].id)}
-                onUnlock={() => setCheckout(true)}
+                onUnlock={() => setCheckout({ kind: "course", slug })}
                 onPreview={() => select(firstPreview.id)}
               />
             </div>
@@ -384,6 +406,16 @@ export function CourseExperience({ slug }: { slug: string }) {
                 })}
               </div>
             </div>
+            {hydrated && !owned && bundles.length > 0 && (
+              <section aria-labelledby="bundle-heading" className="mt-5 flex flex-col gap-3">
+                <h2 id="bundle-heading" className="px-1 font-display text-[22px] font-normal text-ink">
+                  Save with the <span className="text-brand-600">bundle</span>
+                </h2>
+                {bundles.map((b) => (
+                  <BundleCard key={b.slug} bundle={b} onBuy={() => setCheckout({ kind: "bundle", slug: b.slug })} />
+                ))}
+              </section>
+            )}
           </aside>
         </div>
       </main>
@@ -392,17 +424,33 @@ export function CourseExperience({ slug }: { slug: string }) {
       {hydrated && !owned && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 px-4.5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur md:hidden">
           <div className="flex items-center gap-3">
-            <span className="mr-auto flex flex-col leading-tight">
-              <span className="text-[13px] text-muted line-through">{formatPrice(course.listPrice)}</span>
-              <span className="font-display text-[22px] font-medium text-ink">{formatPrice(course.price)}</span>
+            <span className="mr-auto font-display text-[22px] leading-tight font-medium text-ink">
+              {formatPrice(course.price)}
             </span>
             {unlockButton}
           </div>
+          {offer && <OfferHint offer={offer} className="mt-2" />}
         </div>
       )}
 
-      <CheckoutModal open={checkout} onClose={() => setCheckout(false)} slugs={[slug]} />
+      <LazyCheckoutModal product={checkout} onClose={() => setCheckout(null)} siteKey={siteKey} />
     </div>
+  );
+}
+
+/** "Get it for ₹X with code Y": a hint only. The code is applied at checkout, never automatically (D84). */
+function OfferHint({ offer, className }: { offer: Offer; className?: string }) {
+  return (
+    <p
+      data-testid="offer-hint"
+      className={cn("flex items-center gap-1.5 text-[13px] leading-snug text-success", className)}
+    >
+      <Tag className="size-3.5 shrink-0" aria-hidden />
+      <span>
+        Get it for <strong className="font-bold">{formatPaise(offer.amountPaise)}</strong> with code{" "}
+        <strong className="font-bold tracking-wide">{offer.code}</strong>
+      </span>
+    </p>
   );
 }
 

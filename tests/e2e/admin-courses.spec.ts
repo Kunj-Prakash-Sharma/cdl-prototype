@@ -136,9 +136,7 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await expect(cover.getByTestId("cover-error")).toHaveCount(0);
       expect(await preview.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
       await visitorPage.goto("/learn");
-      const card = visitorPage
-        .getByRole("link", { name: /.+/ })
-        .filter({ has: visitorPage.locator("h3"), hasText: title });
+      const card = visitorPage.locator("article:visible").filter({ has: visitorPage.locator("h3"), hasText: title });
       await expect(card.getByTestId("course-cover")).toHaveAttribute("src", new RegExp(`/covers/${slug}/`));
 
       // Replacing it swaps the image; removing it brings back the generated art.

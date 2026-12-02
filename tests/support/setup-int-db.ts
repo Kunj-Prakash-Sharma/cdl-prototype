@@ -20,3 +20,6 @@ for (const key of [
 ]) {
   delete process.env[key];
 }
+
+// Payments always use the fake adapter here, even when .env switches the app to Razorpay: tests never call the gateway.
+process.env.PAYMENTS_PROVIDER = "fake";

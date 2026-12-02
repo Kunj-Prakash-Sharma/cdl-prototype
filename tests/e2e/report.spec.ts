@@ -1,6 +1,6 @@
 // The free report at /discover/report in a real browser (375px "mobile" and "desktop" projects), against the TEST
 // database. Needs network access (Turnstile). Wording is read from the page, never hardcoded here.
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../support/fixtures";
 import { finishQuiz, openChat } from "../support/chat-e2e";
 import { leadsFor } from "../support/e2e";
 

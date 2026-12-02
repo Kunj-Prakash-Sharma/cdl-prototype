@@ -3,7 +3,7 @@
 // Server actions for the quiz screens. Thin: zod-validate the input, accept a guest or a learner (a visitor with no session is sent back to /discover), rate-limit, call the service, return a typed `{ ok, code }`. Expected failures never throw, and
 // ownership of the attempt is checked inside the service on every call (a stranger's attempt id gets `not_found`).
 import { z } from "zod";
-import { logger } from "@/lib/logger";
+import { guardAction } from "@/lib/guard-action";
 import { requireLearnerOrGuest, requireUser, updateProfileName } from "@/modules/auth/service";
 import { ANSWER_LIMIT_PER_MINUTE, ANSWER_LIMIT_WINDOW_MS, createLimiter } from "./limits";
 import * as chat from "./service";
@@ -27,16 +27,8 @@ async function currentLearner(): Promise<Learner> {
 }
 
 /** A crash in the database layer must not leak details to the browser: log it, answer "unknown". */
-async function guarded<T extends object>(run: () => Promise<ChatResult<T>>): Promise<ChatResult<T>> {
-  try {
-    return await run();
-  } catch (err) {
-    // requireUser redirects by throwing an error Next recognises by its digest; let Next handle only those.
-    if (err && typeof err === "object" && "digest" in err && String(err.digest).startsWith("NEXT_")) throw err;
-    logger.error("chat action failed", { error: err });
-    return { ok: false, code: "unknown" };
-  }
-}
+const guarded = <T extends object>(run: () => Promise<ChatResult<T>>): Promise<ChatResult<T>> =>
+  guardAction("chat", run);
 
 export async function startAttempt() {
   return guarded(async () => chat.startOrResumeAttempt(await currentLearner()));

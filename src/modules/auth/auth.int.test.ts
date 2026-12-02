@@ -51,11 +51,13 @@ import { createEmailAdmin, resetEmailAdminPassword } from "./admin-accounts";
 import { auth } from "./auth";
 import { authAccount, authOtpThrottle, authSession, authUser } from "./schema";
 import {
+  getBuyerContact,
   getSession,
   listUsersForAdmin,
   parseUserFilters,
   requireAdmin,
   requireUser,
+  updateBuyerContact,
   updateProfileName,
 } from "./service";
 
@@ -196,6 +198,29 @@ describe("verify and session", () => {
     expect((await getSession())!.name).toBe("Asha");
     expect(await updateProfileName(userId, "")).toMatchObject({ ok: false, code: "invalid_input" });
     expect(await updateProfileName(userId, "x".repeat(31))).toMatchObject({ ok: false, code: "invalid_input" });
+  });
+
+  it("saves the checkout's name and contact email together, and reads them back with the phone (D101)", async () => {
+    await login();
+    const { userId } = (await getSession())!;
+    expect(await getBuyerContact(userId)).toEqual({ name: "", email: null, phone: `+91${LEARNER}` });
+    expect(await updateBuyerContact(userId, { name: " Asha Verma ", email: " Asha@Example.COM " })).toEqual({
+      ok: true,
+    });
+    expect(await getBuyerContact(userId)).toEqual({
+      name: "Asha Verma",
+      email: "asha@example.com",
+      phone: `+91${LEARNER}`,
+    });
+    // The login identity is untouched: the contact email is a separate column.
+    const [row] = await db
+      .select({ email: authUser.email })
+      .from(authUser)
+      .where(sql`id = ${userId}`);
+    expect(row!.email).not.toBe("asha@example.com");
+    expect(await updateBuyerContact(userId, { name: "", email: "a@b.co" })).toMatchObject({ code: "invalid_input" });
+    expect(await updateBuyerContact(userId, { name: "Asha", email: "nope" })).toMatchObject({ code: "invalid_input" });
+    expect(await getBuyerContact("no-such-user")).toEqual({ name: "", email: null, phone: null });
   });
 });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -27,7 +27,7 @@ export function FinishingScreen({
       <div className="relative grid size-40 place-items-center">
         <span className="absolute inset-6 animate-pulse-ring rounded-full bg-brand-400/40" />
         <span className="absolute inset-6 animate-pulse-ring rounded-full bg-sun-400/30 [animation-delay:0.7s]" />
-        <motion.span
+        <m.span
           animate={{ rotate: 360 }}
           transition={{ duration: 6, repeat: Infinity, ease: "linear" }}
           className="absolute inset-2 rounded-full border-2 border-dashed border-brand-200"

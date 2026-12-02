@@ -28,7 +28,7 @@ test.describe("video: catalog and admin lessons", () => {
 
   test("the catalog fades the sample courses and lists the real ones first", async ({ page }) => {
     await page.goto("/learn");
-    const cards = page.getByRole("link", { name: /.+/ }).filter({ has: page.locator("h3") });
+    const cards = page.locator("article:visible").filter({ has: page.locator("h3") }); // a card is an article (payments merge)
     await expect(page.getByTestId("sample-badge")).toHaveCount(9);
     await expect(cards.first()).toContainText("Interview Modules");
     await expect(cards.nth(1)).toContainText("Resume Masterclass Modules");

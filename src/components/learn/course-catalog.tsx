@@ -4,13 +4,29 @@ import { useMemo, useState } from "react";
 import { ArrowRight, Lock, Search, Target, Users } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
 import { GuideAvatar } from "@/components/ui/misc";
-import { CATEGORIES, type CourseCategory } from "@/modules/catalog/courses";
+import { BUNDLES, CATEGORIES, type CourseCategory } from "@/modules/catalog/courses";
 import type { CourseSummary } from "@/modules/catalog/types";
 import { cn } from "@/lib/format";
+import { BundleCard } from "./bundle-card";
+import type { CheckoutProduct } from "./checkout-modal";
+import { LazyCheckoutModal } from "./lazy-checkout-modal";
 import { CourseCard } from "./course-card";
 
-/** `all` arrives from the server already in catalog order (published real courses first, then the samples). */
-export function CourseCatalog({ all }: { all: CourseSummary[] }) {
+/**
+ * `all` arrives from the server already in catalog order (published real courses first, then the samples).
+ * `ownedSlugs` comes from the server (commerce entitlements); null while it loads or for a visitor not logged in.
+ * `siteKey` is the bot-check site key for the checkout's OTP step (D101; public, not a secret).
+ */
+export function CourseCatalog({
+  all,
+  ownedSlugs,
+  siteKey,
+}: {
+  all: CourseSummary[];
+  ownedSlugs: string[] | null;
+  siteKey: string;
+}) {
+  const [checkout, setCheckout] = useState<CheckoutProduct | null>(null);
   const [category, setCategory] = useState<CourseCategory | "All">("All");
   const [query, setQuery] = useState("");
 
@@ -99,7 +115,13 @@ export function CourseCatalog({ all }: { all: CourseSummary[] }) {
           </p>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-4.5">
             {courses.map((c) => (
-              <CourseCard key={c.slug} course={c} className="h-full" />
+              <CourseCard
+                key={c.slug}
+                course={c}
+                owned={ownedSlugs?.includes(c.slug)}
+                siteKey={siteKey}
+                className="h-full"
+              />
             ))}
           </div>
           {courses.length === 0 && (
@@ -119,6 +141,22 @@ export function CourseCatalog({ all }: { all: CourseSummary[] }) {
               </button>
             </div>
           )}
+
+          {/* Fixed bundles (D86). SAMPLE bundles and prices until the client gives the real ones. */}
+          <section aria-labelledby="bundles-heading" className="mt-16">
+            <p className="text-[13px] font-bold tracking-[1.4px] text-brand-600 uppercase">Bundles</p>
+            <h2
+              id="bundles-heading"
+              className="mt-2 mb-5.5 font-display text-[clamp(26px,3vw,36px)] leading-[1.1] font-normal tracking-[-1px] text-ink"
+            >
+              Learn more, <span className="text-brand-600">pay less.</span>
+            </h2>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-4.5">
+              {BUNDLES.map((b) => (
+                <BundleCard key={b.slug} bundle={b} onBuy={() => setCheckout({ kind: "bundle", slug: b.slug })} />
+              ))}
+            </div>
+          </section>
 
           {/* Phase 2 teaser */}
           <div className="mt-16 grid gap-4 md:grid-cols-2">
@@ -156,6 +194,8 @@ export function CourseCatalog({ all }: { all: CourseSummary[] }) {
           </div>
         </div>
       </section>
+
+      <LazyCheckoutModal product={checkout} onClose={() => setCheckout(null)} siteKey={siteKey} />
     </div>
   );
 }
