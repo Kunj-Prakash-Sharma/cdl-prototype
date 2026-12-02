@@ -102,6 +102,7 @@ Cost reference (US East examples from the architecture doc, India rates differ):
 | `better-auth` | Phone-OTP login, sessions, roles, admin email + password, captcha plugin (Turnstile). Only `modules/auth` imports it |
 | `razorpay` | Official Razorpay SDK (orders, order status, refunds). Only `integrations/payments/razorpay.ts` imports it; signatures are checked with Node crypto, not the SDK |
 | `motion`, `lucide-react` | Animations and icons used by the prototype UI |
+| `qrcode` | QR codes on the printable institution slips (D101). Server only, through `src/lib/qr.ts`, which draws its module matrix as SVG (no generated markup injected). Not a vendor, so no wrapper |
 
 ### Dev only
 | Package | Why |
