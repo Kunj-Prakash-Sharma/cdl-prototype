@@ -96,7 +96,13 @@ function ConfirmBody({
       <div className="text-base leading-relaxed text-body">{children}</div>
       {confirmText !== undefined && (
         <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink">
-          Type <span className="font-bold break-words">{confirmText}</span> to confirm
+          <span>
+            Type{" "}
+            <span className="rounded-md bg-brand-50 px-1.5 py-0.5 font-bold break-words text-brand-700 ring-1 ring-brand-200">
+              {confirmText}
+            </span>{" "}
+            to confirm
+          </span>
           <input
             data-autofocus
             value={typed}

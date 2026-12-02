@@ -160,7 +160,7 @@ export function LessonDetail({
               Lesson {index + 1} of {total} · {lesson.fileCount} {lesson.fileCount === 1 ? "file" : "files"} ·{" "}
               {versionText}
             </p>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2" data-testid="admin-lesson-summary-actions">
               <div className="flex items-center gap-1" role="group" aria-label={`Order of ${lesson.title}`}>
                 <Button
                   size="sm"
@@ -181,6 +181,7 @@ export function LessonDetail({
                   <ArrowDown className="size-4" aria-hidden />
                 </Button>
               </div>
+              {!hasVideo && <VideoUploader lessonId={lesson.id} hasVideo={false} />}
               <Button
                 size="sm"
                 variant={lesson.published ? "secondary" : "primary"}
@@ -361,7 +362,11 @@ export function LessonDetail({
             </div>
           </div>
           <div className="flex flex-wrap items-start gap-2">
-            <VideoUploader lessonId={lesson.id} hasVideo={hasVideo} />
+            {hasVideo ? (
+              <VideoUploader lessonId={lesson.id} hasVideo />
+            ) : (
+              <p className="text-sm text-muted">Use Upload video at the top of this lesson.</p>
+            )}
             {lesson.previousVersionCount > 0 && (
               <Button
                 size="sm"
