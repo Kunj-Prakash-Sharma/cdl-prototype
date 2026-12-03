@@ -185,7 +185,7 @@ test.describe("admin", () => {
   });
 
   test("an admin sees the user list in the admin shell, then logs out", async ({ page }, testInfo) => {
-    await signIn(page, e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex));
+    await signIn(page, e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex, testInfo.retry));
     await expect(page).toHaveURL(/\/discover$/); // wait for the login to finish before navigating away
     await page.goto("/admin");
     await expect(page).toHaveURL(/\/admin\/users$/);

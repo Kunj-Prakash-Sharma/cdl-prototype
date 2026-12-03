@@ -45,7 +45,7 @@ test.describe("video: catalog and admin lessons", () => {
     page,
   }, testInfo) => {
     // Index 0 and 1 of each project are used by the auth and callbacks specs; this one takes the next.
-    const phone = e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex + 2);
+    const phone = e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex + 2, testInfo.retry);
     await page.goto("/login?next=%2Fadmin%2Fcourses");
     await enterCode(page, await requestCode(page, phone));
     await expect(page).toHaveURL(/\/admin\/courses$/, { timeout: 15_000 });

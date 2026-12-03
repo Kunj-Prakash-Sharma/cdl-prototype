@@ -9,12 +9,15 @@ import { assertTestDbUrl } from "./test-db";
  * Numbers that become admins on the e2e server. Each Playwright project and each `--repeat-each` round gets its own,
  * because a number can only ask for a code every 30 seconds and five times a day. Six per project: slots 0 and 1 are
  * auth and callbacks, 2 video-admin, 3 admin-courses, 4 admin-workbench, 5 admin-course-access.
+ * A retry of a failed test gets a second set of 12 (so it never waits out the 30 second wait of its first try):
+ * numbers 0-11 are the first try, 12-23 the first retry.
  */
-export const E2E_ADMIN_PHONES = Array.from({ length: 12 }, (_, i) => String(9000000001 + i));
+const ADMIN_PHONES_PER_TRY = 12;
+export const E2E_ADMIN_PHONES = Array.from({ length: ADMIN_PHONES_PER_TRY * 2 }, (_, i) => String(9000000001 + i));
 
-export function e2eAdminPhone(projectName: string, repeatEachIndex: number): string {
+export function e2eAdminPhone(projectName: string, repeatEachIndex: number, retry = 0): string {
   const projectIndex = projectName === "mobile" || projectName === "learner-mobile" ? 0 : 1;
-  const phone = E2E_ADMIN_PHONES[projectIndex * 6 + repeatEachIndex];
+  const phone = E2E_ADMIN_PHONES[Math.min(retry, 1) * ADMIN_PHONES_PER_TRY + projectIndex * 6 + repeatEachIndex];
   if (!phone) throw new Error("--repeat-each is limited to 6 rounds; add more numbers to E2E_ADMIN_PHONES");
   return phone;
 }

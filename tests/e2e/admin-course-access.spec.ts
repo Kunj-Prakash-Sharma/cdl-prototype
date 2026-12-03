@@ -43,7 +43,10 @@ test.describe("admin: course access on the users page", () => {
     page = await adminContext.newPage();
     page.setDefaultTimeout(15_000);
     await page.goto("/login?next=%2Fadmin%2Fusers");
-    await enterCode(page, await requestCode(page, e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex + 5)));
+    await enterCode(
+      page,
+      await requestCode(page, e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex + 5, testInfo.retry)),
+    );
     await expect(page).toHaveURL(/\/admin\/users$/, { timeout: 15_000 });
   });
   test.afterAll(async () => {

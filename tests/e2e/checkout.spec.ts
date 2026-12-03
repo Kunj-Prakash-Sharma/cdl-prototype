@@ -181,7 +181,7 @@ test.describe("checkout", () => {
   }, testInfo) => {
     test.skip(testInfo.repeatEachIndex > 0, "the admin number for this spec has one round only");
     const code = `E2E${Date.now().toString(36).toUpperCase()}`.slice(0, 20);
-    const admin = await adminPage(browser, testInfo.project.name);
+    const admin = await adminPage(browser, testInfo.project.name, testInfo.retry);
     await admin.goto("/admin/coupons");
     await expect(admin.getByRole("heading", { name: "Coupons", level: 1 })).toBeVisible();
     await noSideScroll(admin);
@@ -225,11 +225,11 @@ test.describe("checkout", () => {
   });
 });
 
-async function adminPage(browser: Browser, projectName: string): Promise<Page> {
+async function adminPage(browser: Browser, projectName: string, retry: number): Promise<Page> {
   const context = await browser.newContext();
   await context.addInitScript(revealStreamedBoundariesAtOnce);
   const page = await context.newPage();
   // Index 0 is the auth tests', 1–2 the callbacks tests'; this spec takes the last one.
-  await signIn(page, "/admin/coupons", e2eAdminPhone(projectName, 3));
+  await signIn(page, "/admin/coupons", e2eAdminPhone(projectName, 3, retry));
   return page;
 }

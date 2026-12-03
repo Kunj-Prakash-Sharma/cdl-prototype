@@ -19,7 +19,7 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
     const title = "E2E Admin Course";
     await removeRealCourse(slug);
     try {
-      const phone = e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex + 3);
+      const phone = e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex + 3, testInfo.retry);
       await page.goto("/login?next=%2Fadmin%2Fcourses");
       await enterCode(page, await requestCode(page, phone));
       await expect(page).toHaveURL(/\/admin\/courses$/, { timeout: 15_000 });

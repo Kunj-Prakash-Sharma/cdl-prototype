@@ -43,7 +43,10 @@ test.describe("admin: the lesson workbench", () => {
     page = await context.newPage();
     page.setDefaultTimeout(15_000);
     await page.goto("/login?next=%2Fadmin%2Fcourses");
-    await enterCode(page, await requestCode(page, e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex + 4)));
+    await enterCode(
+      page,
+      await requestCode(page, e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex + 4, testInfo.retry)),
+    );
     await expect(page).toHaveURL(/\/admin\/courses$/, { timeout: 15_000 });
   });
   test.beforeEach(async () => {
