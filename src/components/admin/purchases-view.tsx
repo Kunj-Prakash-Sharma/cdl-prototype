@@ -84,7 +84,7 @@ function OrderCard({ order }: { order: AdminOrderRow }) {
         </span>
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
         <Fact label="Amount">{formatPaise(order.amountPaise)}</Fact>
         <Fact label="Coupon">
           {order.couponCode ? (
@@ -97,6 +97,11 @@ function OrderCard({ order }: { order: AdminOrderRow }) {
           ) : (
             <span className="text-slate-500">None</span>
           )}
+        </Fact>
+        <Fact label="Institution">
+          <span data-testid="purchase-institution">
+            {order.institutionName ?? <span className="text-slate-500">—</span>}
+          </span>
         </Fact>
         <Fact label={order.paidAt ? "Paid" : "Started"}>{formatWhen(order.paidAt ?? order.createdAt)}</Fact>
         <Fact label="Refunded">

@@ -681,6 +681,7 @@ describe("admin purchases list (D100)", () => {
     // A coupon code matches whatever the case; our order id matches too.
     const byCoupon = ok(await listOrdersForAdmin(ADMIN, { ...all, q: coupon.code.toLowerCase() }, deps)).view;
     expect(byCoupon.rows.map((r) => r.id)).toEqual([paidOrder.id]);
+    expect(byCoupon.rows[0]!.institutionName).toBeNull(); // an ordinary coupon has no institution
     const byId = ok(await listOrdersForAdmin(ADMIN, { ...all, q: refundedOrder.id }, deps)).view;
     expect(byId.rows.map((r) => r.status)).toEqual(["refunded"]);
 

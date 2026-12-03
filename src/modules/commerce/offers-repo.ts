@@ -204,6 +204,17 @@ export async function codeCountsFor(offerIds: string[]): Promise<Map<string, Cod
   return new Map(rows.map(({ offerId, ...counts }) => [offerId, counts]));
 }
 
+/** The institution name behind each of these offer codes (for the admin purchases list). */
+export async function institutionNamesForCodes(codeIds: string[]): Promise<Map<string, string>> {
+  if (codeIds.length === 0) return new Map();
+  const rows = await db
+    .select({ codeId: offerCodes.id, name: offers.institutionName })
+    .from(offerCodes)
+    .innerJoin(offers, eq(offers.id, offerCodes.offerId))
+    .where(inArray(offerCodes.id, codeIds));
+  return new Map(rows.map((r) => [r.codeId, r.name]));
+}
+
 /** True when an unpaid order (anyone's) since `since` holds the code: the outer query's `offer_codes` row. */
 const heldSql = (since: Date) =>
   sql<boolean>`exists (select 1 from ${orders} where ${orders.offerCodeId} = ${offerCodes.id} and ${orders.status} in ('created', 'failed') and ${orders.createdAt} >= ${at(since)})`;

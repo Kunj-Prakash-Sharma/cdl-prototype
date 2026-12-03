@@ -18,6 +18,7 @@ import {
   generateMoreCodes,
   getOfferDetails,
   listOffers,
+  listOrdersForAdmin,
   offerCodesCsv,
   offerSlips,
   ownedCourseSlugs,
@@ -264,6 +265,11 @@ describe("single use, holds and once per student", () => {
     const [code] = await db.select().from(offerCodes).where(eq(offerCodes.id, codes[0]!.id));
     expect(code).toMatchObject({ usedBy: asha });
     expect(code!.usedAt).not.toBeNull();
+
+    // The admin purchases list names the institution.
+    const filters = { status: "all" as const, q: orderId, page: 1 };
+    const [row] = ok(await listOrdersForAdmin(ADMIN, filters, deps)).view.rows;
+    expect(row).toMatchObject({ id: orderId, institutionName: NAME, couponCode: printed[0] });
 
     expect(await previewCheckout(ravi, course(printed[0]!, OTHER_COURSE), deps)).toEqual({
       ok: false,

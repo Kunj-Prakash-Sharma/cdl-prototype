@@ -802,7 +802,11 @@ export async function listOrdersForAdmin(
     repo.listOrdersForAdmin(query, ORDERS_PAGE_SIZE, (filters.page - 1) * ORDERS_PAGE_SIZE),
     repo.orderTotals(new Date(d.now().getTime() - WEEK_MS)),
   ]);
-  const names = await getUserNames([...new Set(rows.map((r) => r.userId))]);
+  const codeIds = [...new Set(rows.flatMap((r) => (r.offerCodeId ? [r.offerCodeId] : [])))];
+  const [names, institutions] = await Promise.all([
+    getUserNames([...new Set(rows.map((r) => r.userId))]),
+    offersRepo.institutionNamesForCodes(codeIds),
+  ]);
   return {
     ok: true,
     view: {
@@ -816,6 +820,7 @@ export async function listOrdersForAdmin(
         amountPaise: r.amountPaise,
         refundedPaise: r.refundedPaise,
         couponCode: r.couponCode,
+        institutionName: r.offerCodeId ? (institutions.get(r.offerCodeId) ?? null) : null,
         status: r.status,
         paymentRef: r.paymentRef,
         providerRef: r.providerRef,

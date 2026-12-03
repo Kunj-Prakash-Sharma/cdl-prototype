@@ -123,6 +123,8 @@ export type AdminOrderRow = {
   amountPaise: number;
   refundedPaise: number;
   couponCode: string | null;
+  /** The institution whose offer code this order used (D101), or null for a coupon or no code. */
+  institutionName: string | null;
   status: OrderStatus;
   paymentRef: string | null;
   providerRef: string | null;
