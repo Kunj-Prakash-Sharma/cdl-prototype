@@ -1,16 +1,18 @@
-// Orders, entitlements, coupons, institution offers and processed webhook events (docs/specs/payments.md,
-// docs/specs/institution-offers.md, D17, D84, D95, D101).
+// Orders, entitlements, coupons, the offer bar, institution offers and processed webhook events (docs/specs/payments.md,
+// docs/specs/institution-offers.md, docs/specs/offer-bar.md, D17, D84, D95, D101, D104).
 // Boundary exception, same as leads/schema.ts: this file imports `authUser` for the foreign keys ONLY. No commerce code
 // reads or writes auth tables; it goes through auth/service.ts.
 // No PII columns: orders hold our ids, the gateway's ids, amounts and a snapshot of what was sold.
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   pgEnum,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -47,6 +49,24 @@ export const coupons = pgTable(
     createdAt: at("created_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("coupons_code_unique").on(t.code)],
+);
+
+// ---- Offer bar (D104) ----------------------------------------------------------------------------------------------
+// The strip above the header: one row only (id = 1), edited at /admin/coupons/bar. No row = no bar. It advertises one
+// public coupon; "ends 15 Jan" is read from that coupon, never stored. No PII: the texts are the admin's copy.
+
+export const offerBar = pgTable(
+  "offer_bar",
+  {
+    id: smallint("id").primaryKey().default(1),
+    enabled: boolean("enabled").notNull().default(false),
+    couponId: uuid("coupon_id").references(() => coupons.id, { onDelete: "set null" }),
+    leadText: text("lead_text").notNull(), // plain text, 2–40 characters (offer-bar.ts)
+    highlight: text("highlight").notNull(), // plain text, 2–40 characters (offer-bar.ts)
+    updatedBy: text("updated_by").references(() => authUser.id, { onDelete: "set null" }),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [check("offer_bar_single_row", sql`${t.id} = 1`)],
 );
 
 // ---- Institution offers (D101) -------------------------------------------------------------------------------------

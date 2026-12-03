@@ -8,29 +8,29 @@ if (env.NODE_ENV === "production") {
   process.exit(1);
 }
 
+// The local offer bar (D104): the New Year coupon, 25% off any course or bundle until the end of 15 Jan 2027, India time
+// (midnight IST = 18:30 UTC the day before), featured in the top bar. In production an admin makes both in /admin.
+const NEW_YEAR = { code: "NEWYEAR26", kind: "percent", value: 25, endsAt: new Date("2027-01-15T18:30:00Z") } as const;
+const NEW_YEAR_BAR = { leadText: "New Year offer:", highlight: "25% off every course" };
+
 async function main() {
   // Imported after the production check, so nothing connects before it.
   const { db } = await import("@/lib/db");
-  const { coupons } = await import("@/db/schema");
-  const { sampleOffer } = await import("@/content/samples");
+  const { eq } = await import("drizzle-orm");
+  const { coupons, offerBar } = await import("@/db/schema");
 
-  // The offer bar's code as a real coupon (D84, sample content D92): 25% off any course or bundle until the end of
-  // 15 Jan 2027, India time. Without it the course page shows no "with code" price.
-  if (sampleOffer) {
-    const added = await db
-      .insert(coupons)
-      .values({
-        code: sampleOffer.code,
-        kind: "percent",
-        value: 25,
-        endsAt: new Date("2027-01-15T18:30:00Z"),
-      })
-      .onConflictDoNothing()
-      .returning({ code: coupons.code });
-    console.log(
-      added.length ? `seed: coupon ${sampleOffer.code} added` : `seed: coupon ${sampleOffer.code} already there`,
-    );
-  }
+  const added = await db.insert(coupons).values(NEW_YEAR).onConflictDoNothing().returning({ code: coupons.code });
+  console.log(added.length ? `seed: coupon ${NEW_YEAR.code} added` : `seed: coupon ${NEW_YEAR.code} already there`);
+
+  // Only when there is no bar yet: a bar you changed in /admin/coupons/bar is kept.
+  const [coupon] = await db.select({ id: coupons.id }).from(coupons).where(eq(coupons.code, NEW_YEAR.code));
+  const bar = await db
+    .insert(offerBar)
+    .values({ id: 1, enabled: true, couponId: coupon!.id, ...NEW_YEAR_BAR })
+    .onConflictDoNothing()
+    .returning({ id: offerBar.id });
+  console.log(bar.length ? "seed: offer bar added" : "seed: offer bar already there");
+
   await db.$client.end();
 }
 

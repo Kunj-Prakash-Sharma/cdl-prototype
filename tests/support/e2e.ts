@@ -121,6 +121,14 @@ export async function createOfferCodes(opts: {
 }
 
 /**
+ * Removes the offer bar (D104). It is one row for the whole site, so the spec that sets it removes it again: a failed
+ * run must never leave a live bar (and its checkout suggestion) on every page of later tests.
+ */
+export async function resetOfferBar(): Promise<void> {
+  await db().query("delete from offer_bar");
+}
+
+/**
  * Makes an email + password admin the way the team does: by running `npm run admin:create`, against the TEST database.
  * Returns the address (random, so tests never collide) and the password the script printed.
  */

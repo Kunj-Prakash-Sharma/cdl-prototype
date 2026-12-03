@@ -72,9 +72,23 @@ export const OFFER_RULE_ERRORS = [
 ] as const;
 export type OfferRuleError = (typeof OFFER_RULE_ERRORS)[number];
 
+/** Why the admin's offer bar was refused (D104). The admin form owns the wording. */
+export const OFFER_BAR_RULE_ERRORS = [
+  "bad_lead", // the lead text is not 2–40 plain characters on one line
+  "bad_highlight", // the highlight is not 2–40 plain characters on one line
+  "coupon_required", // the bar is on but has no coupon
+  "coupon_unavailable", // the bar is on, but its coupon is switched off, ended, used up or gone
+] as const;
+export type OfferBarRuleError = (typeof OFFER_BAR_RULE_ERRORS)[number];
+
 export type CommerceResult<T extends object = object> =
   | ({ ok: true } & T)
-  | { ok: false; code: CommerceErrorCode; retryAfterSec?: number; reason?: CouponRuleError | OfferRuleError };
+  | {
+      ok: false;
+      code: CommerceErrorCode;
+      retryAfterSec?: number;
+      reason?: CouponRuleError | OfferRuleError | OfferBarRuleError;
+    };
 
 export const PRODUCT_KINDS = ["course", "bundle"] as const;
 export type ProductKind = (typeof PRODUCT_KINDS)[number];
@@ -225,6 +239,44 @@ export type OfferDetailsView = {
 
 /** One printable slip. */
 export type OfferSlip = { code: string; url: string };
+
+// ---- Offer bar (D104) ----------------------------------------------------------------------------------------------
+
+/** Each of the bar's two texts is 2–40 characters. */
+export const OFFER_BAR_TEXT_MIN = 2;
+export const OFFER_BAR_TEXT_MAX = 40;
+
+/** What the site shows in the bar. Plain data; the texts are rendered as text only, never as HTML. */
+export type OfferBarView = {
+  leadText: string;
+  highlight: string;
+  code: string;
+  /** "15 Jan" (with the year only when it is not this year): the last day the coupon works, India time. */
+  lastDay: string;
+};
+
+/** The saved bar as the admin form edits it. */
+export type OfferBarSettings = {
+  enabled: boolean;
+  couponId: string | null;
+  leadText: string;
+  highlight: string;
+  updatedAt: string; // ISO
+};
+
+/** A coupon the admin can pick for the bar. */
+export type CouponOption = {
+  id: string;
+  code: string;
+  /** "25%" or "₹500". */
+  discountLabel: string;
+  /** The one product it works on, or null for every course and bundle. */
+  productTitle: string | null;
+  endsAt: string; // ISO, exclusive
+  oncePerLearner: boolean;
+  /** False only for the bar's current coupon once it is switched off, ended or used up. */
+  usable: boolean;
+};
 
 /** A coupon as the admin list shows it. */
 export type CouponView = {
