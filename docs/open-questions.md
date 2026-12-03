@@ -8,12 +8,12 @@ Update the status and date as items close. When an item closes, record the outco
 | Mixpanel plans, pricing and free-tier limits; request India data residency (region is fixed per project, so ask before creating it) | Lead architect | Week 1 | open |
 | SMS provider choice and DLT registration under the client's legal entity. **The client handles DLT himself (Nov 2, 2026).** From him we need the approved sender name and the exact approved OTP template text; the SMS provider choice is still open. **Nov 27, 2026 (D98):** ask for the template to end with a last line `@<our domain> #{code}` (WebOTP), so Android Chrome fills the checkout and login code in by itself; this needs the final domain | Client + lead | Start week 1 | client doing DLT; provider open |
 | ORVIS licence and Holland mapping: the 2010 paper (Pozzebon et al.) calls ORVIS public domain throughout; mapping matches its appendix. See [requirements/item-sources.md](requirements/item-sources.md) | Team | Before launch | **done 2026-11-03** |
-| Day-1 AWS checks in Mumbai: MediaConvert, ECS Express Mode (Bedrock check dropped, D62) | Developers | Day 1 | open |
+| Day-1 AWS checks in Mumbai: ECS Express Mode (MediaConvert check dropped, D95; Bedrock check dropped, D62) | Developers | Day 1 | open |
 | Repo `Kunj-Prakash-Sharma/cdl-prototype` is **public**: recommend making it private before production code lands (no branch protection; team follows branch + PR + green CI) | Kunj | Before real code is pushed | open |
 | How code reaches AWS: CI only checks and builds the image, there is no deploy step. CI runs on PRs into `dev` and pushes to `dev` only; add `main` when there is a release flow | Lead architect | Before first deploy | open |
 | AWS account owner and credits (client's account, or ours with a later handover) | Lead + client | Day 1 | open |
 | Database upgrade trigger (single zone → second zone) | CTO / tech lead | Before launch | open |
-| Video quality ladder and default quality (from the week-1 spike) | Developers | End of week 1 | open |
+| ~~Video quality ladder and default quality~~ | Developers | End of week 1 | **closed 2026-11-19** (D95): client supplies fixed 720p MP4, no ladder |
 | Confirm the vendors and AWS products we assumed but the docs never named: Sentry (error tracking), ECR (image registry), Secrets Manager, CloudWatch, GitHub Actions. See `architecture/integrations.md` | Lead architect | Week 1 | open |
 | IPIP permission page read by Tanu (open to use, commercial use allowed, no attribution asked). Quote in [requirements/item-sources.md](requirements/item-sources.md) | Tanu | Before launch | done 2026-10-30 |
 | Email O\*NET: is commercial use allowed, and which licence covers reworded items? (their pages disagree: CC BY 4.0 vs CC BY-ND). Draft written 2026-10-30. Only needed to upgrade RIASEC to the Mini-IP; no O\*NET wording is copied now | Tanu sends | Not blocking launch | draft ready, not sent |
@@ -23,6 +23,8 @@ From the Scope of Work. Dates are "to give" unless stated.
 | Input | Needed by | Status |
 |---|---|---|
 | First 3 to 4 courses (videos, PDFs, descriptions). Not blocking the build: we use sample videos until they arrive (D67) | Nov 5, 2026 | agreed |
+| Video file spec (D95): MP4 and 720p confirmed Nov 19, 2026. Still to confirm in writing: H.264 + AAC, bitrate (about 2.5 Mbps or less), **fast-start** (`moov` at the front, or we fix with `ffmpeg -movflags +faststart`), a poster per lecture (optional), and a sheet mapping each file to course and order. Planning size 4 courses x 10 lectures x 40 min; real size not known | to give date | partly confirmed |
+| Brand name, logo, colours, website address, name shown in login SMS | to give date | open |
 | Brand name, logo, colours, website address, name shown in login SMS | to give date | **name and logo given 2026-11-24** (D93: TEMPLE). **Colours: navy and gold from the logo (D94).** Still open: website address, SMS sender name |
 | Payment account in the client's business name (KYC; GST status) | to give date | open |
 | Privacy, terms and refund pages | to give date | open |
@@ -33,7 +35,7 @@ From the Scope of Work. Dates are "to give" unless stated.
 | Variants: the approved pool has one wording per question. For the 22 live questions we draft 2 more wordings each (3 per question, D62/D69); the client sees them before launch | Lead + client | drafts by us, client review open |
 | Helpline link and wording (also for the self-harm stop message), plus the blocked-word list for the name check (chat spec). A dummy helpline stays in place until the client gives the real one | to give date | open |
 | Final prices, bundles, maximum discounts, refund policy | to give date | open |
-| Payments (D95): which bundles to sell and their prices; launch coupons; turn on **auto-capture** in the Razorpay dashboard; live keys and the production webhook URL after KYC; GST status for receipts and invoices | to give date | open (test account exists) |
+| Payments (D99): which bundles to sell and their prices; launch coupons; turn on **auto-capture** in the Razorpay dashboard; live keys and the production webhook URL after KYC; GST status for receipts and invoices | to give date | open (test account exists) |
 | Orders and user deletion: orders block deleting a user (financial record). How long orders are kept, and what a deletion request does to them (anonymise?), needs the client and a lawyer | to give date | open |
 | One team email address for callback alerts | to give date | open |
 | Confirmation: no raw chat text stored (D18) | to give date | open |
@@ -41,6 +43,8 @@ From the Scope of Work. Dates are "to give" unless stated.
 | Confirm: free lecture previews need **no login** (D66, direction from us on Nov 2, 2026; the client has not confirmed). Replaces the earlier "first lesson needs login" question | to give date | open |
 | Confirm: login by phone **or email** with the same OTP (D65, Nov 2, 2026). Spec comes later; email needs the final domain for SES | to give date | open |
 | Admin phone numbers: how many and which (expect 2 to 4); they get the admin role at login (D64) | to give date | open |
+| Confirm the video protection level with the client: watermark code plus signed links, no DRM, no download button (D40, D96). The signed URL can still be shared for up to 2 hours | to give date | open |
+| Wording of the learner notice "Lessons are watermarked with your learner ID" (video spec, D96) and where it also appears in the terms. DRAFT in `src/config/` until the client and a lawyer confirm | Us + client | Before launch | open |
 | Legal review: no age gate with many users under 18 (DPDP Act) | client | open |
 | Report personality cards (15) are **DRAFT text** (D72). Copy the client-approved wording from the client sample page into `report-copy.ts` and remove the draft marker before any real learner sees a report | Us | Before launch | open |
 | Persona copy for the 7 personas (D81, D88): names, taglines, 3 strengths and 2 growth areas each. **DRAFT** in `report-copy.ts` until approved | Us + client | Before launch | open |
@@ -56,7 +60,7 @@ The V5 screens show things that earlier decisions rule out or that have no data 
 | **Certificates** (course card meta, "Your certificates", certificate dialog) | Out of Phase 1 (CLAUDE.md, design-system) | Yes: completion records, certificate issuing | **Decided (D92):** not built |
 | **Payment method and bank picker** on the course page | Card data never touches our servers; hosted checkout only | Yes: `commerce` module with Razorpay hosted checkout (V5 screen can only be the review step) | **Decided (D92):** not built; hosted checkout only |
 | **"How we score"** page | D72 skipped it (V2 sample) | No for a static page | **Decided (2026-11-18):** not built for now; no link to it anywhere (report, quiz rail). Add it back only when the client asks |
-| **Coupon NEWYEAR26 and 25% off prices**, offer bar | Final prices and discounts are an open client input | Yes for real coupons (`commerce`); no for a static offer bar | **Decided (D92, D96):** the code is sample content; it shows a "with code" price only when an admin coupon with that code exists. One price per course, no struck-out price |
+| **Coupon NEWYEAR26 and 25% off prices**, offer bar | Final prices and discounts are an open client input | Yes for real coupons (`commerce`); no for a static offer bar | **Decided (D92, D100):** the code is sample content; it shows a "with code" price only when an admin coupon with that code exists. One price per course, no struck-out price |
 | **Student stories** with names on the home page | Needs real, approved stories (no invented people or stats) | No | **Decided (D92):** sample content until real stories |
 | Report **persona title** ("The Curious Thinker") and **scored strengths** ("Problem solving 94") | Not in the report data; wording needs client approval (like D69) | Yes: `chat` report data and `report-copy.ts` | **Decided (D92), then D88:** the persona (name, tagline, 3 strengths, 2 growth areas, DRAFT wording) is real report data, shown on the report and PDF since 2026-11-20. Scored strengths are not built |
 | **"Choose two"** answer type in the quiz | Question set has single-choice and scale only; scoring and stored answers assume one value | Yes: `chat` question set, answer storage, scoring | **Decided (D92):** sample UI, answer not stored or scored |
@@ -69,3 +73,31 @@ The V5 screens show things that earlier decisions rule out or that have no data 
 
 ## Chat inactivity timeout
 Config `CHAT_INACTIVITY_MINUTES`, default 30. Client may tune it. (Decision D58.)
+
+## Payments + video merge (Dec 2, 2026): read before touching either flow
+`feat/payments` (PR #6) was merged into `feat/video-s3`. Entitlements are the seam between the two: a paid order writes them, the video player and downloads read them. Decisions: D99–D103 (payments D95–D98 were renumbered D99–D102; D103 is the entitlements rule).
+
+**Rules a change must not break**
+| Rule | Why | Where |
+|---|---|---|
+| Entitlements allow SEVERAL active rows per user and course (one per paid order, plus at most one manual row). Never add a one-active-row-per-course index back. | A bundle that holds an owned course must still grant it, and refunding the single order must not take away what the bundle paid for (D103) | `commerce/schema.ts`, test "refunding the SINGLE order" |
+| A purchase row always has an `order_id`; a manual row never has one (database check). Paid grants only go through `repo.markPaid`; `grantAccess` is manual only. | Traceability, idempotency (webhook vs browser confirm race) | `commerce/repo.ts`, `service.ts` |
+| Access is read only through `commerce.hasAccess` / `ownedCourseSlugs`. | One source of truth for the player, downloads, cards and My Learning | all callers |
+| Orders are never deleted; an order blocks deleting its user. | Financial record (D17, D99) | `orders.user_id` restrict |
+| New integration tests must NOT use a user id starting `commerce-test-`; the payments test cleans that prefix. Video's entitlement test uses `entitlements-test-`. | Files run in parallel against one DB | `service.int.test.ts` |
+| Migrations: `0014_payments_orders_coupons` replaces payments' own `0008`. A database that ran payments' `0008` must be reset. After any pull: `npm run db:migrate` and `npm run db:test:setup`. | Two branches both made `entitlements` | `drizzle/` |
+
+**Open items (found while merging; none blocks the merge)**
+| Item | Owner | Needed by | Status |
+|---|---|---|---|
+| **Real (database) courses cannot be bought yet.** Checkout sells sample courses and fixed bundles from `courses.ts` only; real courses keep disabled "coming soon" Buy buttons. To build: price read from `courses.price` at order time (the order already snapshots it), refuse unpublished (D98) and unpriced courses, still grant if a payment lands after an unpublish, check slug clashes between sample and real | Developers | Before launch | open |
+| **Sample courses and sample bundles are sellable in production and have no lessons there** (dev seed only; the catalog lists samples in every environment). A buyer would pay for an empty course. Decide: hide samples and bundles in production, or replace them with real courses before launch (E14-S5) | Owner + client | Before launch | open |
+| **Price display conflict:** real courses still have an admin "List price" and a struck-out price on their page; D100 says one price, no struck-out price. Cards already show one price. Decide: drop the list price from real courses, or relax D100 | Owner | Before real courses are sold | open |
+| **Admin Revoke on a bought course has no warning** and ends all active access, paid included. Build the warning; decide what a refund should do to a manual grant beside it (today: nothing, it stays) | Developers | Before live payments | open |
+| **Refund vs playback:** a refund ends access at once, but a signed playback link stays valid up to 2 hours (D96) and a resource download link until it expires; the learner is not told. Accept, or shorten links for refunded learners | Owner | Before live payments | open |
+| **One worker runs the receipt email AND the video jobs** (purge, upload sweep). The worker is not a production service yet (hardening 4), so receipts would silently stop if it is down. Needs the infra session: run the worker as a service plus an alert when it stops | Kunj / infra | Before launch | open |
+| **Razorpay webhook through CloudFront and the ALB:** `/api/webhooks/razorpay` must pass POST bodies through untouched and uncached (the signature is checked on the raw body); `TRUSTED_PROXY_HOPS` must match the real chain. Register the production webhook URL after KYC | Kunj | Before live payments | open |
+| **Rate limits are per app instance** (checkout, coupon checks, playback, progress). With several ECS tasks the real cap is limit × tasks: fine against floods, not a billing control. Decide if a shared store is needed | Developers | Before scale-out | open |
+| **Deleting a buyer's account is blocked by their orders** (financial record). The account-deletion / data-privacy flow has to anonymise instead of delete | Owner + legal | Before launch | open |
+| **`catalog` and `commerce` import each other** (playback needs `hasAccess`, checkout needs product prices). It works because the calls happen at run time; no top-level code may use the other module. Consider moving `hasAccess` behind a small interface | Developers | Later | open |
+| **Hand-test list for this merge (not done):** the merged course card (fade and Sample badge on `/learn` and Home, Buy now popup on a sample course, "View course" on a real one), full checkout on a sample course with the fake gateway then opening its lesson video, a refund then the lesson locking again, admin Course access with a bought row | Owner | Before the next merge to `dev` | open |

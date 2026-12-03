@@ -17,7 +17,7 @@ export interface PaymentEvent {
 }
 
 /**
- * The buyer's own details, filled in on the hosted checkout so they type nothing again (D97). PII: it goes only to that
+ * The buyer's own details, filled in on the hosted checkout so they type nothing again (D101). PII: it goes only to that
  * buyer's browser and the hosted page, never to the gateway's order API, its notes, or our logs. `contact` is E.164.
  */
 export type CheckoutPrefill = { name: string; email: string; contact: string | null };

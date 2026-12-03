@@ -1,4 +1,4 @@
-// Coupon rules (D84, D95). Pure functions: no database, no clock (the caller passes `now`).
+// Coupon rules (D84, D99). Pure functions: no database, no clock (the caller passes `now`).
 // A typed code at checkout, checked on the server. Percent or fixed, an end date, optional max uses, optional limit to
 // one course or bundle. No stacking, no auto-applied offer.
 import { MAX_PERCENT, MIN_AMOUNT_PAISE, type CouponKind, type CouponRuleError, type ProductKind } from "./types";

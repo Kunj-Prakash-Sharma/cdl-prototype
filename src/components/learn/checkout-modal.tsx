@@ -70,7 +70,7 @@ type Preview = {
   price: PriceBreakdown;
   ownedSlugs: string[];
   offer: Offer | null;
-  /** Null while nobody is logged in (D98): the order step then asks for the mobile too. */
+  /** Null while nobody is logged in (D102): the order step then asks for the mobile too. */
   buyer: BuyerView | null;
 };
 type Phase =
@@ -97,7 +97,7 @@ function fieldErrorFor(code: CommerceErrorCode): FieldError {
 }
 
 /**
- * V5 checkout (D92, D95, D97, D98). One order screen: items, price, coupon and the buyer's details. Logged out, it asks
+ * V5 checkout (D92, D99, D101, D102). One order screen: items, price, coupon and the buyer's details. Logged out, it asks
  * for name, email and mobile; Continue sends the OTP, and after the code Razorpay opens at once (it stops on the order
  * screen only when the total or ownership changed). Logged in, it shows where the receipt goes, and Pay opens Razorpay.
  * The payment partner's hosted page is prefilled with the buyer's details, so no card, UPI or bank fields ever sit on
@@ -143,7 +143,7 @@ function CheckoutBody({
   const [payError, setPayError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // The buyer's details, typed on the order step (D98).
+  // The buyer's details, typed on the order step (D102).
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [digits, setDigits] = useState("");
@@ -739,7 +739,7 @@ function CheckoutBody({
           )}
         </div>
 
-        {/* The buyer (D97, D98): fields when something is missing or logged out, else where the receipt goes. */}
+        {/* The buyer (D101, D102): fields when something is missing or logged out, else where the receipt goes. */}
         <form
           className="mt-5 border-t border-line pt-4"
           data-testid="checkout-buyer"
@@ -855,7 +855,7 @@ const fieldClass =
   "min-h-12 w-full min-w-0 rounded-[14px] border-[1.5px] border-line bg-white px-4 text-[15px] text-ink transition-[border-color,box-shadow] outline-none placeholder:text-muted focus:border-brand-600 focus:shadow-focus aria-invalid:border-danger";
 
 /**
- * The buyer's name and email (both required to pay, D97), plus the mobile while logged out (D98). The name gets the
+ * The buyer's name and email (both required to pay, D101), plus the mobile while logged out (D102). The name gets the
  * chat's own check on the server; the email is where the receipt goes.
  */
 function BuyerFields({

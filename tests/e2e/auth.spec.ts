@@ -127,10 +127,13 @@ test.describe("login", () => {
 
 test.describe("guards", () => {
   // /discover is open to guests (D78): there is nothing to protect there, so it is not in the list below.
-  test("a visitor with no session can open /discover and sees the Start screen, not a login page", async ({ page }) => {
+  test("a visitor with no session can open /discover and is taken into the chat, not a login page or a Start screen", async ({
+    page,
+  }) => {
     await page.goto("/discover");
     await expect(page).toHaveURL(/\/discover$/);
-    await expect(page.getByTestId("guest-start")).toBeVisible();
+    await expect(page.getByTestId("choice-0")).toBeVisible({ timeout: 40_000 });
+    await expect(page.getByRole("button", { name: "Start" })).toHaveCount(0);
   });
 
   // The proxy only checks that a session cookie EXISTS. A forged one must still never reveal a protected page.
@@ -182,7 +185,7 @@ test.describe("admin", () => {
   });
 
   test("an admin sees the user list in the admin shell, then logs out", async ({ page }, testInfo) => {
-    await signIn(page, e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex));
+    await signIn(page, e2eAdminPhone(testInfo.project.name, testInfo.repeatEachIndex, testInfo.retry));
     await expect(page).toHaveURL(/\/discover$/); // wait for the login to finish before navigating away
     await page.goto("/admin");
     await expect(page).toHaveURL(/\/admin\/users$/);
@@ -205,8 +208,11 @@ test.describe("admin", () => {
     // log out from the admin shell (phone: open the menu first)
     const menu = page.locator("summary");
     if (await menu.isVisible()) await menu.click();
-    await page.getByRole("button", { name: "Log out" }).click();
-    await expect(page).toHaveURL(/localhost:\d+\/$/);
+    // A click that lands before the page has attached its scripts does nothing: click again until we are logged out.
+    await expect(async () => {
+      await page.getByRole("button", { name: "Log out" }).click({ timeout: 2000 });
+      await expect(page).toHaveURL(/localhost:\d+\/$/, { timeout: 4000 });
+    }).toPass({ timeout: 25_000 });
     await page.goto("/admin/users");
     await expect(page).toHaveURL(/\/login/);
   });

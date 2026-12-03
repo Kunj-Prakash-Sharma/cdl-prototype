@@ -35,6 +35,9 @@ const schema = z
     // Chat: inactivity before a session counts as lost (decision D58)
     CHAT_INACTIVITY_MINUTES: z.coerce.number().int().positive().default(30),
 
+    // Chat: minutes before "Start again" is offered after a self-harm phrase ended the quiz (helpline stop)
+    CHAT_STOP_COOLDOWN_MINUTES: z.coerce.number().int().positive().default(30),
+
     // Chat: days without an answer before an unfinished attempt can no longer be continued (decision D75)
     CHAT_RESUME_DAYS: z.coerce.number().int().positive().default(30),
 
@@ -45,18 +48,56 @@ const schema = z
     // Integration adapters (src/integrations). Add vendor names as adapters land.
     SMS_PROVIDER: provider([]),
     PAYMENTS_PROVIDER: provider(["razorpay"]),
-    // Razorpay (D92, D95). Required when PAYMENTS_PROVIDER=razorpay. None is NEXT_PUBLIC_: the key id reaches the
+    // Razorpay (D92, D99). Required when PAYMENTS_PROVIDER=razorpay. None is NEXT_PUBLIC_: the key id reaches the
     // browser only inside the checkout params the server hands out; the two secrets never leave the server.
     RAZORPAY_KEY_ID: z.string().min(1).optional(),
     RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
     RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
-    VIDEO_PROVIDER: provider([]),
-    STORAGE_PROVIDER: provider([]),
+    VIDEO_PROVIDER: provider(["s3"]),
+    // Video on AWS (D95). Used when VIDEO_PROVIDER=s3. Credentials are not here on purpose: the AWS SDK reads
+    // AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY from .env locally and the task role on ECS.
+    AWS_REGION: z.string().min(1).default("ap-south-1"),
+    VIDEO_BUCKET: z.string().min(1).optional(),
+    // CloudFront in front of the bucket. All three together, or none (none = S3 presigned links, dev only).
+    VIDEO_CDN_BASE_URL: z.url().optional(),
+    CLOUDFRONT_KEY_PAIR_ID: z.string().min(1).optional(),
+    // The private key PEM. In .env it is one line with "\n" for line breaks, or the whole PEM base64-encoded.
+    CLOUDFRONT_PRIVATE_KEY: z.string().min(1).optional(),
+    // Dev only (ignored in production): which MP4 the fake video adapter plays. Put a file in public/sample/.
+    FAKE_VIDEO_SAMPLE_URL: z.string().startsWith("/").optional(),
+    STORAGE_PROVIDER: provider(["s3"]),
+    // Bucket for resource files. Optional: defaults to the video bucket (one private bucket, D95). Needed when STORAGE_PROVIDER=s3.
+    STORAGE_BUCKET: z.string().min(1).optional(),
     EMAIL_PROVIDER: provider([]),
     ANALYTICS_PROVIDER: provider([]),
     QUEUE_PROVIDER: provider(["pgboss"], "pgboss"),
   })
   .superRefine((env, ctx) => {
+    if (env.VIDEO_PROVIDER === "s3") {
+      if (!env.VIDEO_BUCKET)
+        ctx.addIssue({ code: "custom", path: ["VIDEO_BUCKET"], message: "required when VIDEO_PROVIDER=s3" });
+      const cdl = ["VIDEO_CDN_BASE_URL", "CLOUDFRONT_KEY_PAIR_ID", "CLOUDFRONT_PRIVATE_KEY"] as const;
+      const set = cdl.filter((k) => env[k]);
+      // Half a CloudFront setup is a mistake in every environment; none is allowed outside production only.
+      if (set.length > 0 || env.NODE_ENV === "production") {
+        for (const key of cdl) {
+          if (!env[key]) {
+            const why =
+              env.NODE_ENV === "production"
+                ? "required in production when VIDEO_PROVIDER=s3"
+                : "set all three CloudFront variables or none";
+            ctx.addIssue({ code: "custom", path: [key], message: why });
+          }
+        }
+      }
+    }
+    if (env.STORAGE_PROVIDER === "s3" && !env.STORAGE_BUCKET && !env.VIDEO_BUCKET) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["STORAGE_BUCKET"],
+        message: "required when STORAGE_PROVIDER=s3 (or set VIDEO_BUCKET)",
+      });
+    }
     if (env.PAYMENTS_PROVIDER === "razorpay") {
       for (const key of ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"] as const) {
         if (!env[key])

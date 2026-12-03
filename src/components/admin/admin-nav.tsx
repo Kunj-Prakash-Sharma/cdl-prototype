@@ -10,7 +10,7 @@ type Item = { label: string; href: string | null; icon: LucideIcon };
 // Sections without a page yet have no href: they show as "Soon" until their module lands.
 const ITEMS: Item[] = [
   { label: "Users", href: "/admin/users", icon: Users },
-  { label: "Courses", href: null, icon: BookOpen },
+  { label: "Courses", href: "/admin/courses", icon: BookOpen },
   { label: "Purchases", href: null, icon: CreditCard },
   { label: "Callbacks", href: "/admin/callbacks", icon: PhoneCall },
   { label: "Coupons", href: "/admin/coupons", icon: TicketPercent },

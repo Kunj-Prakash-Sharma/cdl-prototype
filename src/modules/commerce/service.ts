@@ -1,6 +1,6 @@
 // PUBLIC interface of modules/commerce. Pages, actions, the webhook route and the worker import only this file.
 // Functions never throw for expected cases: they return `{ ok: true, ... }` or `{ ok: false, code }`.
-// Rules (docs/specs/payments.md, D17, D84, D95):
+// Rules (docs/specs/payments.md, D17, D84, D99):
 // - Prices come only from the catalog (server) plus a coupon; the browser sends a kind, a slug and a code, never an amount.
 // - Orders (what was bought) and entitlements (what may be opened) are separate. Access = an active entitlement.
 // - A payment is granted by the browser confirm (signature checked) OR the webhook; both are idempotent, and the
@@ -55,7 +55,7 @@ export type CommerceDeps = {
   enqueue: (job: string, payload: object, options?: { singletonKey?: string }) => Promise<void>;
   track: typeof analytics.track;
   now: () => Date;
-  /** The buyer's name, contact email and phone (PII), read through auth's service (D97). */
+  /** The buyer's name, contact email and phone (PII), read through auth's service (D101). */
   buyerContact: (userId: string) => Promise<BuyerContact>;
 };
 
@@ -148,8 +148,8 @@ export async function offerFor(
 /**
  * The price breakdown for the checkout's review step, and which of the product's courses the learner already owns (for
  * the "you already own X" note). With no coupon typed, it also says whether the advertised `offerCode` works here, so
- * the checkout can suggest it. `buyer` is the learner's own name and email (D97), so the checkout knows whether to ask
- * for them and where the receipt goes. With no `userId` (nobody logged in yet, D98) the price still shows; `buyer` is then
+ * the checkout can suggest it. `buyer` is the learner's own name and email (D101), so the checkout knows whether to ask
+ * for them and where the receipt goes. With no `userId` (nobody logged in yet, D102) the price still shows; `buyer` is then
  * null and nothing is owned. Creates nothing.
  */
 export async function previewCheckout(
@@ -185,9 +185,9 @@ export async function previewCheckout(
 
 /**
  * Makes our order and the gateway order, and returns what the browser needs to open the hosted checkout. A single course
- * the learner already owns is refused; a bundle that overlaps owned courses is allowed (same price, D95). The coupon is
+ * the learner already owns is refused; a bundle that overlaps owned courses is allowed (same price, D99). The coupon is
  * checked again here, so one switched off after the preview is refused. The buyer must have a name and a contact email
- * (D97: the receipt needs an address); the hosted checkout is prefilled with them and the verified phone.
+ * (D101: the receipt needs an address); the hosted checkout is prefilled with them and the verified phone.
  */
 export async function startCheckout(
   userId: string,
@@ -435,6 +435,64 @@ export async function ownedCourseSlugs(userId: string): Promise<string[]> {
 /** May this user open this paid course? For the video feature. */
 export async function hasAccess(userId: string, courseSlug: string): Promise<boolean> {
   return repo.hasActiveEntitlement(userId, courseSlug);
+}
+
+export type AccessRow = { courseSlug: string; source: "manual" | "purchase"; grantedAt: string };
+
+/**
+ * Gives manual access (an admin's grant; `grantedBy` is the admin's user id). Idempotent: granting twice keeps one active
+ * manual row. It never writes a purchase: a paid order grants through `repo.markPaid`, in the order's own transaction.
+ */
+export async function grantAccess(input: {
+  userId: string;
+  courseSlug: string;
+  grantedBy: string;
+}): Promise<CommerceResult> {
+  if (!input.userId || !input.courseSlug || !input.grantedBy) return { ok: false, code: "invalid_input" };
+  try {
+    await repo.insertManualIfNoActive(input);
+  } catch (err) {
+    // 23503 = foreign key violation: no such user
+    const e = err as { code?: string; cause?: { code?: string } };
+    if (e?.code === "23503" || e?.cause?.code === "23503") return { ok: false, code: "invalid_input" };
+    throw err;
+  }
+  return { ok: true };
+}
+
+/**
+ * Ends ALL active access to the course for this learner, including access they paid for (the rows stay as history).
+ * Idempotent. The admin screen must warn first when the access is a purchase (handoff 22b item 3); a refund does not go
+ * through here, it ends only its own order's rows (`repo.applyRefund`).
+ */
+export async function revokeAccess(input: { userId: string; courseSlug: string }): Promise<CommerceResult> {
+  if (!input.userId || !input.courseSlug) return { ok: false, code: "invalid_input" };
+  await repo.revokeActive(input.userId, input.courseSlug, new Date());
+  return { ok: true };
+}
+
+/**
+ * Active access for one learner, one row per course, newest first. When a course has several active rows (a purchase and
+ * a manual grant, or a bundle and a single purchase) the row shows as a purchase if any of them is, from the earliest grant.
+ */
+export async function listAccess(userId: string): Promise<AccessRow[]> {
+  const byCourse = new Map<string, AccessRow>();
+  for (const r of await repo.listActive(userId)) {
+    const row: AccessRow = { courseSlug: r.courseSlug, source: r.source, grantedAt: r.grantedAt.toISOString() };
+    const seen = byCourse.get(r.courseSlug);
+    if (!seen) byCourse.set(r.courseSlug, row);
+    else {
+      // Rows arrive newest first, so a later one is older: keep the earliest date, and "purchase" wins over "manual".
+      byCourse.set(r.courseSlug, {
+        courseSlug: r.courseSlug,
+        source: seen.source === "purchase" || row.source === "purchase" ? "purchase" : "manual",
+        grantedAt: row.grantedAt,
+      });
+    }
+  }
+  return [...byCourse.values()].sort(
+    (a, b) => b.grantedAt.localeCompare(a.grantedAt) || a.courseSlug.localeCompare(b.courseSlug),
+  );
 }
 
 // ---- Admin: coupons (the action does requireAdmin() first; this is the second lock) ------------------------------

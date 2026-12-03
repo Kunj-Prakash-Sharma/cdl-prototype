@@ -2,7 +2,7 @@ import { cn, formatPaise } from "@/lib/format";
 import type { CouponView } from "@/modules/commerce/service";
 import { CouponActiveToggle, CreateCouponForm, type ProductOption } from "./coupons-actions";
 
-// The admin coupons page (D84, D95). Server-rendered; the create form and the on/off switch are the only client bits.
+// The admin coupons page (D84, D99). Server-rendered; the create form and the on/off switch are the only client bits.
 // Each coupon is a card row (not a wide table) so the page never scrolls sideways at 375px.
 
 const card = "rounded-3xl bg-white shadow-soft ring-1 ring-slate-200/80";

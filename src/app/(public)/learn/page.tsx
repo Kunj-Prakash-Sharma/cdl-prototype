@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { CourseCatalog } from "@/components/learn/course-catalog";
 import { env } from "@/lib/env";
 import { getSession } from "@/modules/auth/service";
+import { listCourses } from "@/modules/catalog/service";
 import { ownedCourseSlugs } from "@/modules/commerce/service";
 
 // The bot-check site key for the checkout's OTP step (public; the test key outside production, as on /login).
@@ -13,17 +14,17 @@ export const metadata: Metadata = {
   description: "Career-focused, self-paced video courses with free previews.",
 };
 
-// The session and entitlements are request-time data, so they sit inside Suspense (Cache Components). The fallback is
-// the same catalog with nothing marked owned yet, so the public page stays cacheable around this island.
+// The course list comes from the database (published real courses) plus the sample courses; the session and entitlements
+// are request-time data too, so all of it sits inside Suspense (Cache Components). The fallback is a plain skeleton.
 async function CatalogWithOwnership() {
-  const session = await getSession();
+  const [all, session] = await Promise.all([listCourses(), getSession()]);
   const owned = session ? await ownedCourseSlugs(session.userId) : [];
-  return <CourseCatalog ownedSlugs={owned} siteKey={SITE_KEY} />;
+  return <CourseCatalog all={all} ownedSlugs={owned} siteKey={SITE_KEY} />;
 }
 
 export default function LearnPage() {
   return (
-    <Suspense fallback={<CourseCatalog ownedSlugs={null} siteKey={SITE_KEY} />}>
+    <Suspense fallback={<div className="mx-auto h-96 max-w-7xl animate-pulse rounded-3xl bg-mist" aria-busy="true" />}>
       <CatalogWithOwnership />
     </Suspense>
   );

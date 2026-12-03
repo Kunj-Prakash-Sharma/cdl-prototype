@@ -143,8 +143,11 @@ export async function deleteSessionsForUser(userId: string): Promise<void> {
 }
 
 /**
- * A guest verified a phone (D80): remember which real user it became, and hand over the name the guest typed in the quiz
- * (the newest name wins). Only a guest can be linked, and never to itself; running it twice changes nothing more.
+ * A guest verified a phone (D80): remember which real user it became, and fill in the name the guest typed in the quiz
+ * only when that user has no name yet (a name already on the profile is never replaced, and the profile never changes
+ * name by itself). Only a guest can be linked, never to itself, and never to an admin or to an account with no phone
+ * (an admin who signs in by email in a tab that still holds a guest session must not inherit the guest's name or
+ * quiz). Running it twice changes nothing more.
  */
 export async function linkGuest(guestId: string, userId: string): Promise<void> {
   if (guestId === userId) return;
@@ -154,8 +157,13 @@ export async function linkGuest(guestId: string, userId: string): Promise<void> 
       .from(authUser)
       .where(eq(authUser.id, guestId));
     if (!guest?.isAnonymous) return;
+    const [target] = await tx
+      .select({ name: authUser.name, role: authUser.role, phoneNumber: authUser.phoneNumber })
+      .from(authUser)
+      .where(eq(authUser.id, userId));
+    if (!target || target.role === "admin" || !target.phoneNumber) return;
     await tx.update(authUser).set({ linkedUserId: userId, updatedAt: new Date() }).where(eq(authUser.id, guestId));
-    if (guest.name)
+    if (guest.name && target.name.trim() === "")
       await tx.update(authUser).set({ name: guest.name, updatedAt: new Date() }).where(eq(authUser.id, userId));
   });
 }
@@ -247,7 +255,7 @@ export async function findBuyerContact(
   return row ? { name: row.name, email: row.email || null, phone: row.phone ?? null } : null;
 }
 
-/** Saves the profile name and the contact email together (D97). Never touches the login `email` placeholder. */
+/** Saves the profile name and the contact email together (D101). Never touches the login `email` placeholder. */
 export async function setBuyerContact(userId: string, name: string, email: string): Promise<void> {
   await db.update(authUser).set({ name, contactEmail: email, updatedAt: new Date() }).where(eq(authUser.id, userId));
 }
@@ -297,4 +305,37 @@ export async function deleteGuestUsers(ids: string[]): Promise<number> {
     .where(and(inArray(authUser.id, ids), eq(authUser.isAnonymous, true)))
     .returning({ id: authUser.id });
   return gone.length;
+}
+
+export async function findWatermarkId(userId: string): Promise<string | null> {
+  const [row] = await db.select({ code: authUser.watermarkId }).from(authUser).where(eq(authUser.id, userId));
+  return row?.code ?? null;
+}
+
+const isUniqueViolation = (err: unknown): boolean => {
+  const e = err as { code?: string; cause?: { code?: string } };
+  return e?.code === "23505" || e?.cause?.code === "23505";
+};
+
+/**
+ * Saves `code` only if the user has none yet. "set" = saved; "taken" = another user already has that code (try a new
+ * one); "unchanged" = the user already had a code (a racing call won) or does not exist.
+ */
+export async function setWatermarkIdIfEmpty(userId: string, code: string): Promise<"set" | "taken" | "unchanged"> {
+  try {
+    const updated = await db
+      .update(authUser)
+      .set({ watermarkId: code })
+      .where(and(eq(authUser.id, userId), isNull(authUser.watermarkId)))
+      .returning({ id: authUser.id });
+    return updated.length > 0 ? "set" : "unchanged";
+  } catch (err) {
+    if (isUniqueViolation(err)) return "taken";
+    throw err;
+  }
+}
+
+export async function findUserIdByWatermarkId(code: string): Promise<string | null> {
+  const [row] = await db.select({ id: authUser.id }).from(authUser).where(eq(authUser.watermarkId, code));
+  return row?.id ?? null;
 }

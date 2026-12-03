@@ -1,4 +1,4 @@
-// The price of an order (D84, D95). A pure function of the catalog product, the coupon and the time: the browser never
+// The price of an order (D84, D99). A pure function of the catalog product, the coupon and the time: the browser never
 // sends an amount. All money is integer paise.
 import { checkCoupon, type CouponCheck, type CouponRule } from "./coupons";
 import { MIN_AMOUNT_PAISE, type PriceBreakdown, type ProductKind } from "./types";

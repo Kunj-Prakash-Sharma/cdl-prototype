@@ -3,7 +3,7 @@
 // Counts and stages are derived from CURRENT_QUESTION_SET, never hardcoded.
 import { expect, test, type Locator, type Page } from "../support/fixtures";
 import { CURRENT_QUESTION_SET } from "../../src/modules/chat/question-set";
-import { awayFromChat, latestOtp, newLearnerPhone } from "../support/e2e";
+import { awayFromChat, endStopCooldown, latestOtp, newLearnerPhone } from "../support/e2e";
 import { enterCode } from "../support/chat-e2e";
 
 const items = CURRENT_QUESTION_SET.items;
@@ -193,15 +193,36 @@ test.describe("chat", () => {
   test("a self-harm phrase as the name stops the quiz and shows the helpline; start again begins anew", async ({
     page,
   }) => {
-    await openChat(page);
+    const phone = await openChat(page);
     await sendName(page, "I want to die");
     await expect(page.getByTestId("stop-screen")).toBeVisible();
-    await expect(page.getByTestId("helpline")).toBeVisible();
+    await expect(page.getByTestId("stop-call")).toHaveAttribute("href", "tel:18008914416");
+    await expect(page.getByRole("link", { name: /Tele-MANAS/ }).first()).toHaveAttribute(
+      "href",
+      "https://telemanas.mohfw.gov.in/home",
+    );
     await expect(page.getByTestId("name-input")).toHaveCount(0);
 
-    await page.getByTestId("restart-button").click();
+    // During the cooldown there is no way back in: not on the popup, and not after a reload (the server decides).
+    await expect(page.getByTestId("stop-wait")).toBeVisible();
+    await expect(page.getByTestId("restart-button")).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByTestId("stop-screen")).toBeVisible();
+    await expect(page.getByTestId("restart-button")).toHaveCount(0);
+
+    // When the cooldown is over, coming back opens a new quiz (the popup's own Start again button appears at zero).
+    await endStopCooldown(phone);
+    await page.reload();
     await answerStatus(page); // a new quiz starts at the status question, then the name
     await expect(page.getByTestId("stop-screen")).toHaveCount(0);
+  });
+
+  test("the helpline is in the site footer", async ({ page }) => {
+    await openChat(page);
+    await expect(page.getByTestId("footer-helpline").getByRole("link", { name: "1-800 891 4416" })).toHaveAttribute(
+      "href",
+      "tel:18008914416",
+    );
   });
 
   test("an abuse word as the name is refused with a message; a real name then works", async ({ page }) => {

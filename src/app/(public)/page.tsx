@@ -10,8 +10,8 @@ import { Eyebrow, LogoMark } from "@/components/ui/misc";
 import { brand } from "@/config/brand";
 import { sampleChatPreview, sampleCoach, sampleLaunchOffer, sampleOffer, sampleStories } from "@/content/samples";
 import { env } from "@/lib/env";
-import { COURSES } from "@/modules/catalog/courses";
 import { getSession } from "@/modules/auth/service";
+import { listCourses } from "@/modules/catalog/service";
 import { getHomeQuestion } from "@/modules/chat/service";
 import { ownedCourseSlugs } from "@/modules/commerce/service";
 
@@ -69,19 +69,25 @@ const COACH_POINTS = [
   { icon: Route, title: "Plan your next step", body: "Leave with a simple plan for the months ahead." },
 ];
 
-const SHOP_COURSES = COURSES.slice(0, SHOP_COURSE_COUNT);
-
-function ShopCards({ ownedSlugs }: { ownedSlugs: string[] }) {
-  return SHOP_COURSES.map((c) => (
-    <CourseCard key={c.slug} slug={c.slug} siteKey={SITE_KEY} owned={ownedSlugs.includes(c.slug)} className="h-full" />
-  ));
+/**
+ * The first courses on the home page: published real courses first, then the samples (same order as the catalog).
+ * Ownership is request-time data (session + entitlements), read inside Suspense as on /learn, so the rest of the home
+ * page stays cacheable. A learner sees "Enrolled" on a sample course they own instead of Buy now.
+ */
+async function ShopCourses() {
+  const [all, session] = await Promise.all([listCourses(), getSession()]);
+  const owned = session ? await ownedCourseSlugs(session.userId) : [];
+  return all
+    .slice(0, SHOP_COURSE_COUNT)
+    .map((c) => (
+      <CourseCard key={c.slug} course={c} siteKey={SITE_KEY} owned={owned.includes(c.slug)} className="h-full" />
+    ));
 }
 
-// Ownership is request-time data (session + entitlements), read inside Suspense as on /learn, so the rest of the home
-// page stays cacheable. A learner sees "Enrolled" on what they own instead of Buy now.
-async function ShopCardsWithOwnership() {
-  const session = await getSession();
-  return <ShopCards ownedSlugs={session ? await ownedCourseSlugs(session.userId) : []} />;
+function ShopCoursesSkeleton() {
+  return Array.from({ length: SHOP_COURSE_COUNT }, (_, i) => (
+    <div key={i} className="h-80 animate-pulse rounded-[20px] bg-mist motion-reduce:animate-none" aria-hidden />
+  ));
 }
 
 export default function HomePage() {
@@ -169,8 +175,8 @@ export default function HomePage() {
             </p>
           </div>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-4.5">
-            <Suspense fallback={<ShopCards ownedSlugs={[]} />}>
-              <ShopCardsWithOwnership />
+            <Suspense fallback={<ShopCoursesSkeleton />}>
+              <ShopCourses />
             </Suspense>
           </div>
           <div className="mt-8 flex justify-center">

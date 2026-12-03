@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { razorpayPrefill } from "./client";
 
-describe("razorpayPrefill (D97)", () => {
+describe("razorpayPrefill (D101)", () => {
   it("fills name, email and phone, and locks phone and email", () => {
     expect(razorpayPrefill({ name: "Asha Verma", email: "asha@example.com", contact: "+919876543210" })).toEqual({
       prefill: { name: "Asha Verma", email: "asha@example.com", contact: "+919876543210" },

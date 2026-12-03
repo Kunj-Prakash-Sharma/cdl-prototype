@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/misc";
 import { allLessons, COURSES, getCourse, type Course } from "@/modules/catalog/courses";
+import { sampleSummary } from "@/modules/catalog/course-summary";
 import { useAppState } from "@/lib/store";
 import { CourseCard } from "./course-card";
 
@@ -22,7 +23,7 @@ export function MyLearning({
 }: {
   ownedSlugs: string[] | null;
   report?: ReactNode;
-  /** Bot-check site key for the checkout's OTP step (D97), used by the course cards' Buy now. Public, not a secret. */
+  /** Bot-check site key for the checkout's OTP step (D101), used by the course cards' Buy now. Public, not a secret. */
   siteKey: string;
 }) {
   const state = useAppState();
@@ -98,7 +99,7 @@ export function MyLearning({
           ) : (
             <div className="grid gap-4.5 sm:grid-cols-[repeat(auto-fill,minmax(270px,1fr))]">
               {courses.map((c) => (
-                <CourseCard key={c.slug} slug={c.slug} owned={owned.includes(c.slug)} siteKey={siteKey} />
+                <CourseCard key={c.slug} course={sampleSummary(c)} owned={owned.includes(c.slug)} siteKey={siteKey} />
               ))}
             </div>
           )}
@@ -121,7 +122,7 @@ export function MyLearning({
             </div>
             <div className="grid gap-4.5 sm:grid-cols-[repeat(auto-fill,minmax(270px,1fr))]">
               {more.map((c) => (
-                <CourseCard key={c.slug} slug={c.slug} owned={owned.includes(c.slug)} siteKey={siteKey} />
+                <CourseCard key={c.slug} course={sampleSummary(c)} owned={owned.includes(c.slug)} siteKey={siteKey} />
               ))}
             </div>
           </div>

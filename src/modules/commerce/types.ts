@@ -13,8 +13,8 @@ export const COMMERCE_ERROR_CODES = [
   "rate_limited", // too many tries in an hour (see retryAfterSec)
   "forbidden", // the caller is not an admin
   "duplicate_code", // admin: a coupon with this code exists
-  "login_required", // nobody is logged in: the checkout shows its own OTP step (D97)
-  "details_required", // the buyer has no name or no contact email yet (D97)
+  "login_required", // nobody is logged in: the checkout shows its own OTP step (D101)
+  "details_required", // the buyer has no name or no contact email yet (D101)
   "name_invalid", // the name is not a name (format or an abuse word)
   "name_blocked", // the name is a self-harm phrase: refused, and the helpline is shown (D70)
   "email_invalid", // not an email address
@@ -22,7 +22,7 @@ export const COMMERCE_ERROR_CODES = [
 ] as const;
 export type CommerceErrorCode = (typeof COMMERCE_ERROR_CODES)[number];
 
-/** Why the admin's new coupon was refused (D95). The admin form owns the wording. */
+/** Why the admin's new coupon was refused (D99). The admin form owns the wording. */
 export const COUPON_RULE_ERRORS = [
   "bad_code", // not 4–20 letters or digits
   "bad_percent", // percent outside 1–90
@@ -48,7 +48,7 @@ export type CouponKind = (typeof COUPON_KINDS)[number];
 
 /** Razorpay's smallest charge (₹1). No coupon may take an order below it. */
 export const MIN_AMOUNT_PAISE = 100;
-/** Percent coupons are 1–90 (D95). */
+/** Percent coupons are 1–90 (D99). */
 export const MAX_PERCENT = 90;
 
 /** The price breakdown the learner sees, in paise. */
@@ -69,7 +69,7 @@ export type ProductView = {
   courses: { slug: string; title: string }[];
 };
 
-/** The learner's own name and contact email, as the checkout shows them (D97). "" / null when not given yet. */
+/** The learner's own name and contact email, as the checkout shows them (D101). "" / null when not given yet. */
 export type BuyerView = { name: string; email: string | null };
 
 /** A coupon as the admin list shows it. */

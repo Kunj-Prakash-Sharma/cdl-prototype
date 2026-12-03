@@ -15,11 +15,15 @@ import {
   findNamesByUserIds,
   findContactEmailByUserId,
   findPhoneByUserId,
+  findUserIdByWatermarkId,
+  findWatermarkId,
   listUsers,
   setBuyerContact,
   setUserName,
+  setWatermarkIdIfEmpty,
   userCounts,
 } from "./repo";
+import { generateWatermarkId, WATERMARK_ID_PATTERN } from "./watermark";
 import type { ActionResult, AdminUsersView, SessionView, VisitorView } from "./types";
 
 export type {
@@ -184,6 +188,32 @@ export async function deleteGuests(ids: string[]): Promise<number> {
   return deleteGuestUsers(ids);
 }
 
+const WATERMARK_TRIES = 5;
+
+/**
+ * The learner's watermark id (`XXXX-XXXX`): created on the first call, the same one forever after. Pseudonymous: shown
+ * only inside the player and on the learner's own account page. Never log it or send it to analytics.
+ */
+export async function getWatermarkId(userId: string): Promise<string> {
+  const existing = await findWatermarkId(userId);
+  if (existing) return existing;
+  for (let i = 0; i < WATERMARK_TRIES; i++) {
+    const result = await setWatermarkIdIfEmpty(userId, generateWatermarkId());
+    if (result === "taken") continue; // rare collision with another learner's code: draw again
+    const saved = await findWatermarkId(userId); // "set", or a racing call saved one first
+    if (saved) return saved;
+    throw new Error("getWatermarkId: user not found");
+  }
+  throw new Error("getWatermarkId: could not find a free code");
+}
+
+/** For the team to trace a leaked video back to an account (script or admin search). Never shown to learners. */
+export async function findUserByWatermarkId(code: string): Promise<string | null> {
+  const clean = code.trim().toUpperCase();
+  if (!WATERMARK_ID_PATTERN.test(clean)) return null;
+  return findUserIdByWatermarkId(clean);
+}
+
 /**
  * The learner's contact email (D55), for the one email a learner gets: the purchase receipt. PII: never log it or send it
  * to analytics. Null when they never gave one (the receipt is then skipped).
@@ -195,7 +225,7 @@ export async function getLearnerContactEmail(userId: string): Promise<string | n
 export type BuyerContact = { name: string; email: string | null; phone: string | null };
 
 /**
- * The buyer's own name, contact email and phone (D97), for the checkout ("Your details", the receipt line) and the
+ * The buyer's own name, contact email and phone (D101), for the checkout ("Your details", the receipt line) and the
  * hosted checkout's prefill. PII: only ever sent to that same learner's browser; never log it or send it to analytics.
  */
 export async function getBuyerContact(userId: string): Promise<BuyerContact> {
@@ -205,7 +235,7 @@ export async function getBuyerContact(userId: string): Promise<BuyerContact> {
 const MAX_EMAIL_LENGTH = 254;
 
 /**
- * Saves the name and contact email given at checkout (D97). The caller has already run the name check (chat's
+ * Saves the name and contact email given at checkout (D101). The caller has already run the name check (chat's
  * validateName) and normalised the email; here only the basic bounds are enforced again.
  */
 export async function updateBuyerContact(
