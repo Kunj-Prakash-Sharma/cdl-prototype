@@ -81,7 +81,9 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
 
       // --- The admin can open the draft as learners will see it, with a Draft strip.
       await page.goto(`/learn/${slug}`);
-      await expect(page.getByTestId("draft-strip")).toContainText("Draft: only admins can see this course.");
+      await expect(page.locator('[data-testid="draft-strip"]:visible')).toContainText(
+        "Draft: only admins can see this course.",
+      );
       await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
       await page.goto(`/admin/courses/${slug}`);
 
@@ -196,7 +198,7 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await expect(visitorPage.getByText("E2E Admin Course Renamed")).toHaveCount(0);
       // The admin sees the strip again now that it is a draft.
       await page.goto(`/learn/${slug}`);
-      await expect(page.getByTestId("draft-strip")).toBeVisible();
+      await expect(page.locator('[data-testid="draft-strip"]:visible')).toBeVisible();
 
       // --- The course list shows it as a draft; no horizontal scroll on a phone.
       await page.goto("/admin/courses");
