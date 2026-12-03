@@ -229,7 +229,7 @@ async function adminPage(browser: Browser, projectName: string, retry: number): 
   const context = await browser.newContext();
   await context.addInitScript(revealStreamedBoundariesAtOnce);
   const page = await context.newPage();
-  // Index 0 is the auth tests', 1–2 the callbacks tests'; this spec takes the last one.
-  await signIn(page, "/admin/coupons", e2eAdminPhone(projectName, 3, retry));
+  // Slot 6 is this spec's own: slots 0-5 belong to the auth, callbacks and admin specs (see E2E_ADMIN_PHONES).
+  await signIn(page, "/admin/coupons", e2eAdminPhone(projectName, 6, retry));
   return page;
 }
