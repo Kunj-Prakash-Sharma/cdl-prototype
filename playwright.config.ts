@@ -28,7 +28,11 @@ export default defineConfig({
   expect: { timeout: ci ? 15_000 : 5_000 },
   forbidOnly: ci,
   retries: ci ? 1 : 0,
-  reporter: ci ? [["github"], ["html", { open: "never" }]] : "list",
+  // The JSON file feeds scripts/e2e-slowest.mjs (slowest and retried tests), so we can see where the time goes.
+  reporter: [
+    ...(ci ? ([["github"], ["html", { open: "never" }]] as const) : ([["list"]] as const)),
+    ["json", { outputFile: "e2e-results/results.json" }] as const,
+  ],
   use: { baseURL: `http://localhost:${port}`, trace: "on-first-retry" },
   projects: [
     {

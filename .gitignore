@@ -62,3 +62,4 @@ CLAUDE.local.md
 
 # build output of a custom dist dir
 /.next-build/
+/e2e-results/
