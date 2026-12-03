@@ -1,8 +1,10 @@
 // Orders, entitlements, coupons, the offer bar, institution offers and processed webhook events (docs/specs/payments.md,
-// docs/specs/institution-offers.md, docs/specs/offer-bar.md, D17, D84, D95, D101, D104).
+// docs/specs/institution-offers.md, docs/specs/institution-phone-lists.md, docs/specs/offer-bar.md, D17, D84, D95,
+// D101, D103, D104).
 // Boundary exception, same as leads/schema.ts: this file imports `authUser` for the foreign keys ONLY. No commerce code
 // reads or writes auth tables; it goes through auth/service.ts.
-// No PII columns: orders hold our ids, the gateway's ids, amounts and a snapshot of what was sold.
+// PII: only `offer_codes.phone_key` (PII-derived) and `offer_codes.phone_last4` (partial number), D103. Orders hold our
+// ids, the gateway's ids, amounts and a snapshot of what was sold.
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -71,7 +73,8 @@ export const offerBar = pgTable(
 
 // ---- Institution offers (D101) -------------------------------------------------------------------------------------
 // An offer for one school, college or university, with one single-use code per student. Separate from coupons, which
-// keep their own rules. No PII: an institution's name is not personal data, and `used_by` is our user id only.
+// keep their own rules. An institution's name is not personal data, and `used_by` is our user id only. The only PII is on
+// codes from a phone list (D103): a keyed hash of the number and its last 4 digits, never the number itself.
 
 export const offerDiscountKind = pgEnum("offer_discount_kind", ["percent", "fixed", "free"]);
 export const offerStatus = pgEnum("offer_status", ["active", "paused"]);
@@ -106,11 +109,25 @@ export const offerCodes = pgTable(
     // Set in the transaction that marks its order paid (markPaid). A refund does not give the code back.
     usedAt: at("used_at"),
     usedBy: text("used_by").references(() => authUser.id, { onDelete: "set null" }),
+    // D103: a code from a phone list works only for the learner logged in with that number. Both null = a plain code.
+    // PII-derived: HMAC-SHA256(PHONE_MATCH_KEY, "offer-phone:" + e164), hex, computed only by modules/auth. Never the number.
+    phoneKey: text("phone_key"),
+    // PII (partial number): the number's last 4 digits, for the admin screen and the slip ("For mobile ending 3210").
+    phoneLast4: text("phone_last4"),
   },
   (t) => [
     uniqueIndex("offer_codes_code_unique").on(t.code),
     index("offer_codes_offer_batch_idx").on(t.offerId, t.batch),
     index("offer_codes_offer_used_by_idx").on(t.offerId, t.usedBy),
+    check("offer_codes_phone_pair", sql`(${t.phoneKey} is null) = (${t.phoneLast4} is null)`),
+    // One live (uncancelled) code per number per offer: the final guard of the import (D103).
+    uniqueIndex("offer_codes_offer_phone_unique")
+      .on(t.offerId, t.phoneKey)
+      .where(sql`${t.phoneKey} is not null and ${t.cancelledAt} is null`),
+    // The checkout's suggestion: a learner's open locked codes.
+    index("offer_codes_phone_key_idx")
+      .on(t.phoneKey)
+      .where(sql`${t.phoneKey} is not null and ${t.usedAt} is null and ${t.cancelledAt} is null`),
   ],
 );
 

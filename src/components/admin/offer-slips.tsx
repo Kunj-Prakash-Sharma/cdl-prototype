@@ -7,6 +7,7 @@ import { PrintButton } from "./print-button";
 
 // Printable slips for an institution offer (D101, E15-S2): A4, 10 slips a page (2 × 5), dashed cut lines. The admin
 // prints them, or saves them as a PDF from the print window. In print, only the sheets show (the admin shell hides).
+// A code from a phone list (D103) says which number it is for, by its last 4 digits only.
 
 const PER_PAGE = 10;
 
@@ -33,10 +34,19 @@ function Slip({ offer, slip, site }: { offer: OfferView; slip: OfferSlip; site: 
           On {facts.products}. Use by {lastDay}.
         </p>
         <p className="mt-[1.5mm] font-mono text-[13pt] font-bold tracking-wide text-ink">{slip.code}</p>
+        {slip.phoneLast4 && (
+          <p data-testid="slip-mobile" className="text-[7.5pt] font-semibold text-slate-700">
+            For mobile ending {slip.phoneLast4}
+          </p>
+        )}
         <ol className="mt-auto list-decimal space-y-[0.3mm] pl-[3.5mm] text-[6.5pt] leading-snug text-slate-700">
           <li>Scan the QR code, or go to {site}/learn.</li>
           <li>Choose your course and tap Buy. Your code is filled in.</li>
-          <li>Tap Apply, then log in with your mobile number.</li>
+          <li>
+            {slip.phoneLast4
+              ? `Tap Apply, then log in with the mobile number ending ${slip.phoneLast4}.`
+              : "Tap Apply, then log in with your mobile number."}
+          </li>
         </ol>
       </div>
       <div className="flex w-[27mm] shrink-0 flex-col items-center justify-center gap-[1mm]">

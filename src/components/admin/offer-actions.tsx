@@ -1,11 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
+import { saveTextFile } from "@/lib/download";
 import { cn } from "@/lib/format";
 import {
   cancelOfferCodeAction,
+  cancelUnusedInBatchAction,
   changeOfferEndDateAction,
   generateMoreCodesAction,
   offerCodesCsvAction,
@@ -14,27 +16,32 @@ import {
 import { istDate } from "@/modules/commerce/offers";
 import type { CommerceResult, OfferRuleError } from "@/modules/commerce/types";
 
-// The interactive bits of an institution offer's page (D101, E15-S2 and S5). The page itself is a server component;
-// after each change it reloads from the server, so it always shows what was saved.
+// The interactive bits of an institution offer's page (D101, E15-S2 and S5; D103 batches). The page itself is a server
+// component; after each change it reloads from the server, so it always shows what was saved.
 
 const REASONS: Partial<Record<OfferRuleError, string>> = {
   ends_in_past: "End date can't be in the past.",
   bad_dates: "End date must be on or after the start date.",
   bad_count: "Number of students must be between 1 and 2,000.",
   too_many_codes: "An offer can have up to 10,000 codes.",
+  offer_ended: "This offer has ended. Change the end date first.",
 };
-const failed = (result: Extract<CommerceResult, { ok: false }>) =>
+export const failed = (result: Extract<CommerceResult, { ok: false }>) =>
   (result.reason && REASONS[result.reason as OfferRuleError]) ??
-  (result.code === "forbidden" ? "Only admins can change offers." : "Could not save that. Try again.");
+  (result.code === "forbidden"
+    ? "Only admins can change offers."
+    : result.code === "rate_limited"
+      ? "Too many tries. Wait a while and try again."
+      : "Could not save that. Try again.");
 
-const field =
+export const field =
   "min-h-11 w-full min-w-0 rounded-xl border-[1.5px] border-line bg-paper px-3.5 text-[15px] text-ink outline-none focus:border-brand-600 focus:shadow-focus";
-const darkButton =
+export const darkButton =
   "inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-ink px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-950 disabled:opacity-45";
-const lightButton =
+export const lightButton =
   "inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-ink ring-1 ring-slate-200 transition-colors hover:bg-slate-50 disabled:opacity-45";
 
-function Note({ text, error }: { text: string | null; error: boolean }) {
+export function Note({ text, error }: { text: string | null; error: boolean }) {
   if (!text) return null;
   return (
     <p role={error ? "alert" : "status"} className={cn("text-sm font-medium", error ? "text-danger" : "text-success")}>
@@ -229,14 +236,7 @@ export function DownloadCodesCsvButton({ offerId }: { offerId: string }) {
     try {
       const result = await offerCodesCsvAction({ offerId });
       if (!result.ok) return setError(true);
-      const url = URL.createObjectURL(new Blob([result.csv], { type: "text/csv;charset=utf-8" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = result.filename;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      saveTextFile(result.filename, result.csv);
     } catch {
       setError(true);
     } finally {
@@ -261,6 +261,63 @@ export function DownloadCodesCsvButton({ offerId }: { offerId: string }) {
           Could not make the file. Try again.
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * Cancels every unused code of one batch (D103: a wrong list was uploaded). Used codes stay. Asks first, with the safe
+ * choice focused: cancelled codes can't be used again.
+ */
+export function CancelBatchButton({ offerId, batch, open }: { offerId: string; batch: number; open: number }) {
+  const { pending, note, run } = useChange();
+  const [confirming, setConfirming] = useState(false);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirming) keepRef.current?.focus();
+  }, [confirming]);
+  const codes = `${open.toLocaleString("en-IN")} unused ${open === 1 ? "code" : "codes"}`;
+  if (confirming) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <p role="alert" className="text-sm text-slate-700">
+          Cancel the {codes} of batch {batch}? Used codes stay.
+        </p>
+        <button
+          type="button"
+          disabled={pending}
+          data-testid="batch-cancel-confirm"
+          onClick={() =>
+            void run(async () => {
+              const result = await cancelUnusedInBatchAction({ offerId, batch });
+              if (result.ok) setConfirming(false);
+              return result;
+            }, `Batch ${batch}: unused codes cancelled.`)
+          }
+          className="inline-flex min-h-11 items-center rounded-full bg-danger px-4 text-sm font-semibold text-white disabled:opacity-45"
+        >
+          Yes, cancel them
+        </button>
+        <button ref={keepRef} type="button" onClick={() => setConfirming(false)} className={lightButton}>
+          Keep
+        </button>
+        <Note text={note?.text ?? null} error={note?.error ?? false} />
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <button
+        type="button"
+        data-testid="batch-cancel"
+        disabled={open === 0}
+        onClick={() => setConfirming(true)}
+        aria-label={`Cancel unused codes of batch ${batch}`}
+        className="min-h-11 px-2 text-sm font-semibold text-danger hover:underline disabled:text-slate-400 disabled:no-underline"
+      >
+        Cancel unused codes
+      </button>
+      <Note text={note?.text ?? null} error={note?.error ?? false} />
     </div>
   );
 }

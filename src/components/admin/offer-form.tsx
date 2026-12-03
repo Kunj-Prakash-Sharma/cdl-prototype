@@ -18,9 +18,10 @@ const RULE_MESSAGES: Record<OfferRuleError, string> = {
   bad_products: "Tick at least one course, or choose All courses.",
   bad_dates: "End date must be on or after the start date.",
   ends_in_past: "End date can't be in the past.",
-  bad_count: "Number of students must be between 1 and 2,000.",
+  bad_count: "Number of students must be between 0 and 2,000 (0 = add them from a phone list later).",
   bad_prefix: "The code prefix must be 2 to 6 letters or digits.",
   too_many_codes: "An offer can have up to 10,000 codes.",
+  offer_ended: "This offer has ended. Change the end date first.",
 };
 const CODE_MESSAGES: Partial<Record<CommerceErrorCode, string>> = {
   forbidden: "Only admins can create offers.",
@@ -64,7 +65,7 @@ function localError(f: {
   if (f.endsOn < f.startsOn) return { field: "dates", message: RULE_MESSAGES.bad_dates };
   if (f.endsOn < istDate(new Date())) return { field: "dates", message: RULE_MESSAGES.ends_in_past };
   const count = Number(f.count);
-  if (!Number.isInteger(count) || count < 1 || count > 2000)
+  if (f.count.trim() === "" || !Number.isInteger(count) || count < 0 || count > 2000)
     return { field: "count", message: RULE_MESSAGES.bad_count };
   if (!/^[A-Z0-9]{2,6}$/.test(f.prefix)) return { field: "prefix", message: RULE_MESSAGES.bad_prefix };
   return null;
@@ -80,6 +81,7 @@ const FIELD_OF: Record<OfferRuleError, string> = {
   bad_count: "count",
   bad_prefix: "prefix",
   too_many_codes: "count",
+  offer_ended: "dates",
 };
 
 export function OfferForm({ products }: { products: ProductOption[] }) {
@@ -321,16 +323,18 @@ export function OfferForm({ products }: { products: ProductOption[] }) {
             name="count"
             type="number"
             inputMode="numeric"
-            min={1}
+            min={0}
             max={2000}
             step={1}
             value={count}
             onChange={(e) => setCount(e.target.value)}
-            placeholder="1–2,000"
+            placeholder="0–2,000"
             aria-invalid={invalid("count")}
             className={field}
           />
-          <span className="mt-1.5 block text-[13px] text-slate-600">One code is made for each student.</span>
+          <span className="mt-1.5 block text-[13px] text-slate-600">
+            One code is made for each student. 0 = add students from a phone list after saving.
+          </span>
           {errorFor("count")}
         </label>
         <label>

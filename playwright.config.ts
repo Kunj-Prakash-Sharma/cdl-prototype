@@ -45,6 +45,8 @@ export default defineConfig({
       ADMIN_PHONES: E2E_ADMIN_PHONES.join(","),
       // The fake payments adapter even when .env switches the app to Razorpay: e2e never opens the real gateway.
       PAYMENTS_PROVIDER: "fake",
+      // D103 locked codes need the HMAC key: a test key unless the shell sets one (a dev .env may not have it yet).
+      PHONE_MATCH_KEY: process.env.PHONE_MATCH_KEY ?? "e2e-test-only-phone-match-key-0123456789",
     },
   },
 });

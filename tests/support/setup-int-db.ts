@@ -7,3 +7,5 @@ loadDotEnv();
 process.env.DATABASE_URL = assertTestDbUrl(process.env.TEST_DATABASE_URL);
 // Payments always use the fake adapter here, even when .env switches the app to Razorpay: tests never call the gateway.
 process.env.PAYMENTS_PROVIDER = "fake";
+// D103 locked codes need the HMAC key: a fixed test key unless .env sets one, so tests never depend on a dev's .env.
+process.env.PHONE_MATCH_KEY ??= "int-test-only-phone-match-key-0123456789";

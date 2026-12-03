@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { ShieldCheck, Smartphone } from "lucide-react";
 import { sendOtp, verifyOtp } from "@/modules/auth/actions";
-import { nationalDigits } from "@/modules/auth/phone";
+import { nationalDigits } from "@/lib/phone";
 import { Button } from "@/components/ui/button";
 import { authMessage } from "./messages";
 import { OtpCodeStep, useCountdown } from "./otp-code-step";

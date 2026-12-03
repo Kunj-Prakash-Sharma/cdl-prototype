@@ -1,6 +1,6 @@
 // PRIVATE to modules/auth. Admin allow-list (D64 #9): numbers in ADMIN_PHONES are admins, everyone else is a learner.
 import { env } from "@/lib/env";
-import { parsePhoneList } from "./phone";
+import { parsePhoneList } from "@/lib/phone";
 import type { Role } from "./types";
 
 const adminPhones = parsePhoneList(env.ADMIN_PHONES);

@@ -29,7 +29,8 @@ const offer = (over: Partial<OfferRule> = {}): OfferRule => ({
   productRefs: null,
   ...over,
 });
-const fresh = { usedAt: null, cancelledAt: null };
+const fresh = { usedAt: null, cancelledAt: null, phoneKey: null };
+const locked = { ...fresh, phoneKey: "a".repeat(64) };
 const course = { kind: "course", slug: "python-for-beginners" } as const;
 const bundle = { kind: "bundle", slug: "data-career-starter" } as const;
 const DURING = new Date("2026-12-05T10:00:00Z");
@@ -42,6 +43,7 @@ const check = (over: Partial<Parameters<typeof checkOfferCode>[0]> = {}) =>
     now: DURING,
     heldByOther: false,
     studentUsedOffer: false,
+    lockedToOther: false,
     ...over,
   });
 
@@ -152,8 +154,8 @@ describe("checkOfferCode", () => {
   });
 
   it("refuses a used or cancelled code", () => {
-    expect(check({ code: { usedAt: DURING, cancelledAt: null } })).toEqual({ ok: false, code: "code_used" });
-    expect(check({ code: { usedAt: null, cancelledAt: DURING } })).toEqual({ ok: false, code: "code_used" });
+    expect(check({ code: { ...fresh, usedAt: DURING } })).toEqual({ ok: false, code: "code_used" });
+    expect(check({ code: { ...fresh, cancelledAt: DURING } })).toEqual({ ok: false, code: "code_used" });
   });
 
   it("refuses every code of a paused offer", () => {
@@ -186,12 +188,36 @@ describe("checkOfferCode", () => {
   it("says 'already used' before anything else", () => {
     expect(
       check({
-        code: { usedAt: DURING, cancelledAt: null },
+        code: { ...locked, usedAt: DURING },
         offer: offer({ paused: true }),
         now: END,
         heldByOther: true,
+        lockedToOther: true,
       }),
     ).toEqual({ ok: false, code: "code_used" });
+  });
+
+  it("refuses a code locked to another number, right after used and before everything else (D103)", () => {
+    expect(check({ code: locked, lockedToOther: true })).toEqual({ ok: false, code: "code_not_yours" });
+    expect(
+      check({
+        code: locked,
+        lockedToOther: true,
+        offer: offer({ paused: true }),
+        now: END,
+        heldByOther: true,
+        studentUsedOffer: true,
+      }),
+    ).toEqual({ ok: false, code: "code_not_yours" });
+    expect(check({ code: { ...locked, cancelledAt: DURING }, lockedToOther: true })).toEqual({
+      ok: false,
+      code: "code_used",
+    });
+  });
+
+  it("lets the owner use a locked code, and ignores the flag on a plain code", () => {
+    expect(check({ code: locked, lockedToOther: false })).toEqual({ ok: true });
+    expect(check({ code: fresh, lockedToOther: true })).toEqual({ ok: true });
   });
 });
 
@@ -257,12 +283,16 @@ describe("validateNewOffer", () => {
     expect(reason({ products: [{ kind: "course", slug: "nope" }] })).toBe("bad_products");
     expect(reason({ endsAt: START })).toBe("bad_dates");
     expect(reason({ startsAt: istDayStart("2026-11-01"), endsAt: istDayEnd("2026-11-30") })).toBe("ends_in_past");
-    expect(reason({ count: 0 })).toBe("bad_count");
+    expect(reason({ count: -1 })).toBe("bad_count");
     expect(reason({ count: 2001 })).toBe("bad_count");
     expect(reason({ count: 1.5 })).toBe("bad_count");
     expect(reason({ codePrefix: "A" })).toBe("bad_prefix");
     expect(reason({ codePrefix: "TOOLONG" })).toBe("bad_prefix");
     expect(reason({ codePrefix: "DP-S" })).toBe("bad_prefix");
+  });
+
+  it("allows an empty offer (0 students: codes come from a phone list later, D103)", () => {
+    expect(reason({ count: 0 })).toBe("ok");
   });
 
   it("allows the edges: 1 and 2,000 students, 99%, a one-day offer that started earlier today", () => {
@@ -307,6 +337,18 @@ describe("offerSummary", () => {
       "1 student of IIT Delhi gets Python free, on 1 Dec 2026. The student gets their own code, which works once.",
     );
     expect(productsText(null)).toBe("all courses and bundles");
+    expect(
+      offerSummary({
+        institutionName: "DPS Indore",
+        discount: { kind: "free", value: 0 },
+        products: null,
+        startsAt: START,
+        endsAt: END,
+        count: 0,
+      }),
+    ).toBe(
+      "Students of DPS Indore get all courses and bundles free, from 1 Dec to 15 Dec 2026. No codes yet: add students from a phone list, or generate codes, on the offer's page.",
+    );
     expect(productsText([...products, { kind: "bundle", title: "Data" }])).toBe("4 courses and bundles");
   });
 });

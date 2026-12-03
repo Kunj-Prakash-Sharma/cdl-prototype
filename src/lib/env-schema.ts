@@ -20,6 +20,12 @@ const schema = z
     // Comma-separated +91 numbers that get the admin role when they log in (D64 #9)
     ADMIN_PHONES: z.string().optional(),
 
+    // D103: the key of the HMAC that locks an institution code to a student's mobile (offer_codes.phone_key). Required in
+    // production. NOT AUTH_SECRET on purpose: that one may be rotated after a leak, while rotating THIS key breaks every
+    // locked code (we never stored the numbers, so we cannot rehash them). Never rotate it while list codes are live; if it
+    // leaks: rotate, cancel the unused list codes and upload the lists again (docs/specs/institution-phone-lists.md).
+    PHONE_MATCH_KEY: z.string().min(32).optional(),
+
     // Where the instant "new callback request" email goes (E6-S3). One team address for now (open question #4668).
     // Optional on purpose: the address is not decided yet. Without it the alert job fails loudly and is retried, and the
     // lead is still saved. Make it required in production once the client gives the address.
@@ -64,7 +70,7 @@ const schema = z
       }
     }
     if (env.NODE_ENV !== "production") return;
-    for (const key of ["AUTH_SECRET", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"] as const) {
+    for (const key of ["AUTH_SECRET", "PHONE_MATCH_KEY", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"] as const) {
       if (!env[key]) ctx.addIssue({ code: "custom", path: [key], message: "required in production" });
     }
   });
