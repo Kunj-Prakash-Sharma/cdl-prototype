@@ -1,7 +1,7 @@
 // The "Course access" control on /admin/users in a real browser (375px "mobile" and "desktop" projects), against the
 // TEST database. A learner logs in once (so they exist), then an admin finds them, gives access to a sample course,
 // sees it listed, and revokes it after a confirm. Needs network access (Turnstile) for the logins.
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, revealStreamedBoundariesAtOnce, test, type BrowserContext, type Page } from "../support/fixtures";
 import { enterCode, requestCode } from "../support/chat-e2e";
 import { activeAccessByPhone, e2eAdminPhone, newLearnerPhone, removeAccessByPhone, tid } from "../support/e2e";
 
@@ -33,6 +33,7 @@ test.describe("admin: course access on the users page", () => {
     // The learner only needs to exist: log in once in a throwaway context.
     learnerPhone = newLearnerPhone();
     const learnerContext = await browser.newContext(testInfo.project.use);
+    await learnerContext.addInitScript(revealStreamedBoundariesAtOnce);
     const learnerPage = await learnerContext.newPage();
     await learnerPage.goto("/login?next=%2Flearn");
     await enterCode(learnerPage, await requestCode(learnerPage, learnerPhone));
@@ -40,6 +41,7 @@ test.describe("admin: course access on the users page", () => {
     await learnerContext.close();
 
     adminContext = await browser.newContext(testInfo.project.use);
+    await adminContext.addInitScript(revealStreamedBoundariesAtOnce);
     page = await adminContext.newPage();
     page.setDefaultTimeout(15_000);
     await page.goto("/login?next=%2Fadmin%2Fusers");

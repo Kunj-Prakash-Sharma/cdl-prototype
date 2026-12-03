@@ -3,7 +3,7 @@
 // tests would otherwise count. Lessons are seeded straight into the database (the test browser cannot decode an MP4).
 // Needs network access (Turnstile) for the admin login.
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, revealStreamedBoundariesAtOnce, test } from "../support/fixtures";
 import { enterCode, requestCode } from "../support/chat-e2e";
 import { e2eAdminPhone, removeRealCourse, seedLearnerLessons, tid } from "../support/e2e";
 
@@ -93,6 +93,7 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
 
       // --- A visitor cannot see the draft.
       const visitor = await browser.newContext();
+      await visitor.addInitScript(revealStreamedBoundariesAtOnce);
       const visitorPage = await visitor.newPage();
       await visitorPage.goto(`/learn/${slug}`);
       await expect(visitorPage.getByText(title)).toHaveCount(0);

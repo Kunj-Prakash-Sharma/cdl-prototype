@@ -3,7 +3,7 @@
 // ones first), the admin Courses pages (add, rename, publish needs a video, reorder) and the learner page for a real
 // course with no published lessons. The real upload and playback are hand-tested against the dev bucket.
 // Needs network access (Turnstile) for the admin login.
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "../support/fixtures";
 import { enterCode, requestCode } from "../support/chat-e2e";
 import { e2eAdminPhone, seedVideoHistory, tid } from "../support/e2e";
 

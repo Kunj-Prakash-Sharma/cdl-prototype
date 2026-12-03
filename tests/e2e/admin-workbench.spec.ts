@@ -4,7 +4,7 @@
 // course. Needs network access (Turnstile) for the admin login. The video here is a tiny WebM sent as an MP4: the test
 // browser cannot decode H.264, but the upload, the length reading and the frame capture work the same way.
 import path from "node:path";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, revealStreamedBoundariesAtOnce, test, type BrowserContext, type Page } from "../support/fixtures";
 import { enterCode, requestCode } from "../support/chat-e2e";
 import {
   e2eAdminPhone,
@@ -40,6 +40,7 @@ test.describe("admin: the lesson workbench", () => {
   test.beforeAll(async ({ browser }, testInfo) => {
     slug = `e2e-wb-${testInfo.project.name}`;
     context = await browser.newContext(testInfo.project.use);
+    await context.addInitScript(revealStreamedBoundariesAtOnce);
     page = await context.newPage();
     page.setDefaultTimeout(15_000);
     await page.goto("/login?next=%2Fadmin%2Fcourses");

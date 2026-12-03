@@ -5,7 +5,7 @@
 // published lessons into a real course that those specs also use. Fake providers, test database only.
 import { randomInt } from "node:crypto";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../support/fixtures";
 import { enterCode, requestCode } from "../support/chat-e2e";
 import {
   grantAccessByPhone,
