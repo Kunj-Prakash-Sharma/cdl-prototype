@@ -22,6 +22,10 @@ export default defineConfig({
   fullyParallel: true,
   // One dev server compiles pages on demand; more than two browsers at once make it slow enough to time tests out.
   workers: 2,
+  // A CI runner is slower than a laptop and the dev server compiles a page or server action the first time it is used,
+  // so a login (or any first step) can take longer than Playwright's defaults of 30 s per test and 5 s per check.
+  timeout: ci ? 90_000 : 30_000,
+  expect: { timeout: ci ? 15_000 : 5_000 },
   forbidOnly: ci,
   retries: ci ? 1 : 0,
   reporter: ci ? [["github"], ["html", { open: "never" }]] : "list",
