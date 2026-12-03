@@ -7,18 +7,23 @@ import { assertTestDbUrl } from "./test-db";
 
 /**
  * Numbers that become admins on the e2e server. Each Playwright project and each `--repeat-each` round gets its own,
- * because a number can only ask for a code every 30 seconds and five times a day. Six per project: slots 0 and 1 are
- * auth and callbacks, 2 video-admin, 3 admin-courses, 4 admin-workbench, 5 admin-course-access.
- * A retry of a failed test gets a second set of 12 (so it never waits out the 30 second wait of its first try):
- * numbers 0-11 are the first try, 12-23 the first retry.
+ * because a number can only ask for a code every 30 seconds and five times a day. Eight slots per project: 0 and 1
+ * are auth and callbacks, 2 video-admin, 3 admin-courses, 4 admin-workbench, 5 admin-course-access, 6 checkout.
+ * A retry of a failed test gets a second set of 16 (so it never waits out the 30 second wait of its first try):
+ * numbers 0-15 are the first try, 16-31 the first retry. "mobile" and "learner-mobile" share a set (they never run at
+ * the same time), and so do "desktop" and "learner-desktop".
  */
-const ADMIN_PHONES_PER_TRY = 12;
+const ADMIN_SLOTS_PER_PROJECT = 8;
+const ADMIN_PHONES_PER_TRY = ADMIN_SLOTS_PER_PROJECT * 2;
 export const E2E_ADMIN_PHONES = Array.from({ length: ADMIN_PHONES_PER_TRY * 2 }, (_, i) => String(9000000001 + i));
 
 export function e2eAdminPhone(projectName: string, repeatEachIndex: number, retry = 0): string {
   const projectIndex = projectName === "mobile" || projectName === "learner-mobile" ? 0 : 1;
-  const phone = E2E_ADMIN_PHONES[Math.min(retry, 1) * ADMIN_PHONES_PER_TRY + projectIndex * 6 + repeatEachIndex];
-  if (!phone) throw new Error("--repeat-each is limited to 6 rounds; add more numbers to E2E_ADMIN_PHONES");
+  const phone =
+    E2E_ADMIN_PHONES[
+      Math.min(retry, 1) * ADMIN_PHONES_PER_TRY + projectIndex * ADMIN_SLOTS_PER_PROJECT + repeatEachIndex
+    ];
+  if (!phone) throw new Error("too many --repeat-each rounds or slots; add more numbers to E2E_ADMIN_PHONES");
   return phone;
 }
 
@@ -259,11 +264,16 @@ export async function awayFromChat(nationalNumber: string, minutes: number): Pro
 }
 
 /**
- * Pretends the helpline-stop cooldown has run out (every stop is moved back an hour), so "Start again" can be tested
+ * Pretends the helpline-stop cooldown has run out (this learner's stops are moved back an hour; other learners', such as
+ * the same test in the other project running at the same time, are left alone), so "Start again" can be tested
  * without waiting. The server measures the cooldown from the saved time, so this is the same as really waiting.
  */
-export async function endStopCooldown(): Promise<void> {
-  await db().query(`update chat_attempts set stopped_at = now() - interval '1 hour' where stopped_at is not null`);
+export async function endStopCooldown(nationalNumber: string): Promise<void> {
+  await db().query(
+    `update chat_attempts set stopped_at = now() - interval '1 hour'
+     where stopped_at is not null and user_id = (select id from auth_user where "phoneNumber" = $1)`,
+    [`+91${nationalNumber}`],
+  );
 }
 
 /**

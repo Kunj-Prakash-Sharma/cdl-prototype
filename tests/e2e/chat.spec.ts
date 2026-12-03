@@ -193,7 +193,7 @@ test.describe("chat", () => {
   test("a self-harm phrase as the name stops the quiz and shows the helpline; start again begins anew", async ({
     page,
   }) => {
-    await openChat(page);
+    const phone = await openChat(page);
     await sendName(page, "I want to die");
     await expect(page.getByTestId("stop-screen")).toBeVisible();
     await expect(page.getByTestId("stop-call")).toHaveAttribute("href", "tel:18008914416");
@@ -211,7 +211,7 @@ test.describe("chat", () => {
     await expect(page.getByTestId("restart-button")).toHaveCount(0);
 
     // When the cooldown is over, coming back opens a new quiz (the popup's own Start again button appears at zero).
-    await endStopCooldown();
+    await endStopCooldown(phone);
     await page.reload();
     await answerStatus(page); // a new quiz starts at the status question, then the name
     await expect(page.getByTestId("stop-screen")).toHaveCount(0);
