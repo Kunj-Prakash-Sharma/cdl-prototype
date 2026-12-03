@@ -1,6 +1,6 @@
 # Spec: Payments (commerce module, Razorpay)
 
-- **Status:** draft
+- **Status:** implemented (2026-12-03) for sample courses and bundles. Open: real database courses still show "Payments coming soon" (price from `courses.price` at order time is the next step).
 - **Owner:** Tanvi
 - **Related decisions:** D17, D50, D55, D83, D84, D86, D92, **D99** (this spec's choices), D100, **D101** (login and buyer details inside the checkout), **D102** (the shorter checkout: one screen, OTP, Razorpay)
 

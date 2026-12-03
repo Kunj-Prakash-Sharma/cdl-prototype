@@ -1,6 +1,6 @@
 # Spec: Video (lessons, upload, signed playback)
 
-- **Status:** draft
+- **Status:** implemented (2026-12-03). Open: the worker as a production service, prod CloudFront and bucket, the hand-test of the admin redesign, and the watermark (a 4-spot jump today, not the drift in D96; accepted for now).
 - **Owner:** Tanu
 - **Related decisions:** D95 (MP4, no transcoding), D96 (this spec's choices), D66 (free previews), D83 (buying needs login), D40 (no DRM, watermark), D17 (orders ≠ entitlements), D44 (pg-boss), D18 (no PII in logs or events)
 
