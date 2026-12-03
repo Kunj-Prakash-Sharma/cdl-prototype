@@ -5,7 +5,7 @@
 import path from "node:path";
 import { expect, revealStreamedBoundariesAtOnce, test } from "../support/fixtures";
 import { enterCode, requestCode } from "../support/chat-e2e";
-import { e2eAdminPhone, removeRealCourse, seedLearnerLessons, tid } from "../support/e2e";
+import { e2eAdminPhone, removeRealCourse, seedLearnerLessons } from "../support/e2e";
 
 test.describe("admin: add, edit, publish and unpublish a course", () => {
   test.describe.configure({ timeout: 120_000, mode: "serial" });
@@ -73,15 +73,15 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
 
       // --- It lands on the new course's page, as a draft.
       await expect(page).toHaveURL(new RegExp(`/admin/courses/${slug}$`), { timeout: 15_000 });
-      await expect(tid(page, "admin-course-title")).toHaveText(title);
-      await expect(tid(page, "course-state")).toHaveText("Draft");
+      await expect(page.getByTestId("admin-course-title")).toHaveText(title);
+      await expect(page.getByTestId("course-state")).toHaveText("Draft");
 
       // --- Publish is NOT greyed out: the server refuses and the page says why.
       const publish = page.getByRole("button", { name: "Publish course" });
       await expect(publish).toBeEnabled();
       await publish.click();
-      await expect(tid(page, "course-error")).toContainText("Publish at least one lesson first");
-      await expect(tid(page, "course-state")).toHaveText("Draft");
+      await expect(page.getByTestId("course-error")).toContainText("Publish at least one lesson first");
+      await expect(page.getByTestId("course-state")).toHaveText("Draft");
 
       // --- The admin can open the draft as learners will see it, with a Draft strip.
       await page.goto(`/learn/${slug}`);
@@ -103,21 +103,21 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await seedLearnerLessons(slug);
       await page.reload();
       await page.getByRole("button", { name: "Publish course" }).click();
-      await expect(tid(page, "course-state")).toHaveText("Published");
-      await expect(tid(page, "course-error")).toHaveCount(0);
+      await expect(page.getByTestId("course-state")).toHaveText("Published");
+      await expect(page.getByTestId("course-error")).toHaveCount(0);
       await visitorPage.goto(`/learn/${slug}`);
       await expect(visitorPage.getByRole("heading", { level: 1 })).toContainText(title);
       // A published course carries no Draft strip, not even for an admin.
       await page.goto(`/learn/${slug}`);
       await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
-      await expect(tid(page, "draft-strip")).toHaveCount(0);
+      await expect(page.getByTestId("draft-strip")).toHaveCount(0);
       await page.goto(`/admin/courses/${slug}`);
 
       // --- Cover image: a bad file is refused with a plain message and changes nothing.
       // The cover control sits in a dialog opened from the compact settings row (docs/specs/admin-redesign.md).
-      const cover = tid(page, "cover-control");
+      const cover = page.getByTestId("cover-control");
       await expect(async () => {
-        await tid(page, "cover-button").click();
+        await page.getByTestId("cover-button").click();
         await expect(cover).toBeVisible({ timeout: 1500 });
       }).toPass({ timeout: 15_000 });
       // The course page must fit the screen (a phone is 375px wide): nothing may push it wider.
@@ -180,9 +180,9 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await edit.getByLabel("Price (₹)", { exact: true }).fill("1800");
       await edit.getByRole("button", { name: "Save changes" }).click();
       await expect(edit).toBeHidden();
-      await expect(tid(page, "admin-course-title")).toHaveText("E2E Admin Course Renamed");
+      await expect(page.getByTestId("admin-course-title")).toHaveText("E2E Admin Course Renamed");
       await page.reload();
-      await expect(tid(page, "admin-course-title")).toHaveText("E2E Admin Course Renamed");
+      await expect(page.getByTestId("admin-course-title")).toHaveText("E2E Admin Course Renamed");
       await visitorPage.goto(`/learn/${slug}`);
       await expect(visitorPage.getByRole("heading", { level: 1 })).toContainText("E2E Admin Course Renamed");
 
@@ -192,13 +192,13 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await expect(confirm).toContainText("people who already bought it keep their access");
       await confirm.getByRole("button", { name: "Cancel" }).click();
       await expect(confirm).toBeHidden();
-      await expect(tid(page, "course-state")).toHaveText("Published");
-      await tid(page, "course-controls").getByRole("button", { name: "Unpublish course" }).click();
+      await expect(page.getByTestId("course-state")).toHaveText("Published");
+      await page.getByTestId("course-controls").getByRole("button", { name: "Unpublish course" }).click();
       await page
         .getByRole("dialog", { name: "Unpublish this course?" })
         .getByRole("button", { name: "Unpublish course" })
         .click();
-      await expect(tid(page, "course-state")).toHaveText("Draft");
+      await expect(page.getByTestId("course-state")).toHaveText("Draft");
       await visitorPage.goto(`/learn/${slug}`);
       await expect(visitorPage.getByText("E2E Admin Course Renamed")).toHaveCount(0);
       // The admin sees the strip again now that it is a draft.
@@ -207,8 +207,8 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
 
       // --- The course list shows it as a draft; no horizontal scroll on a phone.
       await page.goto("/admin/courses");
-      await expect(tid(page, "admin-courses")).toContainText("E2E Admin Course Renamed");
-      await expect(tid(page, "admin-courses").getByText("Draft").first()).toBeVisible();
+      await expect(page.getByTestId("admin-courses")).toContainText("E2E Admin Course Renamed");
+      await expect(page.getByTestId("admin-courses").getByText("Draft").first()).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
       await visitor.close();
     } finally {

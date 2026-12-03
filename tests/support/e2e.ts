@@ -1,7 +1,6 @@
 // Helpers for the Playwright tests. They talk to the TEST database only (assertTestDbUrl refuses anything else).
 import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
-import type { Locator, Page } from "@playwright/test";
 import { Pool } from "pg";
 import { assertTestDbUrl } from "./test-db";
 
@@ -341,13 +340,4 @@ export async function seedExtraLesson(courseSlug: string, title: string): Promis
     `insert into lessons (course_slug, title, position) values ($1, $2, (select coalesce(max(position), 0) + 1 from lessons where course_slug = $1))`,
     [courseSlug, title],
   );
-}
-
-/**
- * `page.getByTestId`, but only the copy a user can see. In the dev server a page can briefly or permanently hold a
- * hidden second copy of its content (Cache Components keeps a hidden copy next to the visible one), and Playwright's
- * strict mode then refuses to pick between the two. Do not use it for file inputs, which are hidden on purpose.
- */
-export function tid(scope: Page | Locator, id: string): Locator {
-  return scope.getByTestId(id).filter({ visible: true });
 }

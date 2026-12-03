@@ -5,7 +5,7 @@
 // Needs network access (Turnstile) for the admin login.
 import { expect, test, type Locator, type Page } from "../support/fixtures";
 import { enterCode, requestCode } from "../support/chat-e2e";
-import { e2eAdminPhone, seedVideoHistory, tid } from "../support/e2e";
+import { e2eAdminPhone, seedVideoHistory } from "../support/e2e";
 
 /** Nothing may be wider than the screen. (A phone-emulating browser grows its layout to fit wide content, so scrollWidth alone can lie: check every element's right edge against the real screen width.) */
 async function expectFitsScreen(page: Page) {
@@ -28,7 +28,7 @@ test.describe("video: catalog and admin lessons", () => {
   test("the catalog fades the sample courses and lists the real ones first", async ({ page }) => {
     await page.goto("/learn");
     const cards = page.locator("article:visible").filter({ has: page.locator("h3") }); // a card is an article (payments merge)
-    await expect(tid(page, "sample-badge")).toHaveCount(9);
+    await expect(page.getByTestId("sample-badge")).toHaveCount(9);
     await expect(cards.first()).toContainText("Interview Modules");
     await expect(cards.nth(1)).toContainText("Resume Masterclass Modules");
     await expect(cards.first().getByTestId("sample-badge")).toHaveCount(0);
@@ -49,11 +49,11 @@ test.describe("video: catalog and admin lessons", () => {
     await page.goto("/login?next=%2Fadmin%2Fcourses");
     await enterCode(page, await requestCode(page, phone));
     await expect(page).toHaveURL(/\/admin\/courses$/, { timeout: 15_000 });
-    await expect(tid(page, "admin-courses")).toContainText("Interview Modules");
+    await expect(page.getByTestId("admin-courses")).toContainText("Interview Modules");
     // Each project works on its own course, so the two projects running at the same time do not count each other's lessons.
     const courseTitle = testInfo.project.name === "mobile" ? "Resume Masterclass Modules" : "Interview Modules";
     await page.getByRole("link", { name: new RegExp(courseTitle) }).click();
-    await expect(tid(page, "admin-course-title")).toHaveText(courseTitle);
+    await expect(page.getByTestId("admin-course-title")).toHaveText(courseTitle);
 
     // Course page text: the dialog opens with the text learners see now; empty fields show errors and move focus;
     // a valid save is kept after a reload; Escape returns focus to the button.
@@ -87,9 +87,9 @@ test.describe("video: catalog and admin lessons", () => {
     await expect(editPage).toBeFocused();
 
     const stamp = `E2E ${Date.now()}`;
-    const cards = tid(page, "admin-lesson");
+    const cards = page.getByTestId("admin-lesson");
     const before = await cards.count();
-    const addButton = tid(page, "add-lesson"); // the header button (the rail has its own, "add-lesson-rail")
+    const addButton = page.getByTestId("add-lesson"); // the header button (the rail has its own, "add-lesson-rail")
     const addDialog = page.getByRole("dialog", { name: "Add lesson" });
     const submitAdd = addDialog.getByRole("button", { name: "Add lesson", exact: true });
 
@@ -162,7 +162,7 @@ test.describe("video: catalog and admin lessons", () => {
       return route.continue();
     });
     await submitAdd.click();
-    const progress = tid(page, "resource-upload-progress");
+    const progress = page.getByTestId("resource-upload-progress");
     await expect(progress.getByText("did not go through")).toBeVisible({ timeout: 20_000 });
     await expect(progress).toContainText("The lesson is saved");
     await expect(progress.getByText("Uploaded")).toHaveCount(1); // notes.pdf got through
@@ -172,7 +172,7 @@ test.describe("video: catalog and admin lessons", () => {
 
     // The two new lessons are the last two rows of the rail. Address them by position: a row's text changes while it is edited.
     // Picking a row shows that lesson on the right (and puts it in the address, so a refresh keeps it).
-    const detail = tid(page, "admin-lesson-detail");
+    const detail = page.getByTestId("admin-lesson-detail");
     const pick = async (row: Locator) => {
       await row.getByTestId("admin-lesson-title").click();
     };
@@ -358,13 +358,13 @@ test.describe("video: catalog and admin lessons", () => {
 
     // Trash: the amber chip and the tab show it; the lesson waits there with its erase date (30 days is not "soon").
     // Restore puts it back in the SAME place.
-    const trashChip = tid(page, "trash-chip");
+    const trashChip = page.getByTestId("trash-chip");
     await expect(trashChip).toContainText(
       `Trash: ${trashedBefore + 1} ${trashedBefore === 0 ? "lesson," : "lessons,"}`,
     );
     await trashChip.click();
     await expect(page.getByRole("tab", { name: /^Trash/ })).toHaveAttribute("aria-selected", "true");
-    const trashed = tid(page, "trash-lesson").filter({ hasText: `${stamp} renamed` });
+    const trashed = page.getByTestId("trash-lesson").filter({ hasText: `${stamp} renamed` });
     await expect(trashed).toHaveCount(1);
     await expect(trashed.getByTestId("trash-erase-pill")).toContainText("Erased in 30 days");
     await expect(trashed).toHaveAttribute("data-soon", "false");
