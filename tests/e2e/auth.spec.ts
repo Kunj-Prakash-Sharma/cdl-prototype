@@ -208,8 +208,11 @@ test.describe("admin", () => {
     // log out from the admin shell (phone: open the menu first)
     const menu = page.locator("summary");
     if (await menu.isVisible()) await menu.click();
-    await page.getByRole("button", { name: "Log out" }).click();
-    await expect(page).toHaveURL(/localhost:\d+\/$/);
+    // A click that lands before the page has attached its scripts does nothing: click again until we are logged out.
+    await expect(async () => {
+      await page.getByRole("button", { name: "Log out" }).click({ timeout: 2000 });
+      await expect(page).toHaveURL(/localhost:\d+\/$/, { timeout: 4000 });
+    }).toPass({ timeout: 25_000 });
     await page.goto("/admin/users");
     await expect(page).toHaveURL(/\/login/);
   });
