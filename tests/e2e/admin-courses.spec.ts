@@ -25,8 +25,12 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await expect(page).toHaveURL(/\/admin\/courses$/, { timeout: 15_000 });
 
       // --- Add course: errors first, all at once, focus on the first.
-      await page.getByRole("button", { name: "Add course" }).click();
       const dialog = page.getByRole("dialog", { name: "Add course" });
+      // A click before the page has finished loading its scripts does nothing: click again until the dialog is there.
+      await expect(async () => {
+        await page.getByRole("button", { name: "Add course" }).click();
+        await expect(dialog).toBeVisible({ timeout: 2000 });
+      }).toPass({ timeout: 20_000 });
       await dialog.getByRole("button", { name: "Create course" }).click();
       await expect(dialog.getByText("Enter a title.")).toBeVisible();
       await expect(dialog.getByText("Enter a short description.")).toBeVisible();
