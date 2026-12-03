@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { expect, revealStreamedBoundariesAtOnce, test, type Browser, type Page } from "../support/fixtures";
 import { finishQuiz, openChat } from "../support/chat-e2e";
-import { e2eAdminPhone, leadsFor } from "../support/e2e";
+import { e2eAdminPhone, leadsFor, tid } from "../support/e2e";
 
 const screenPhone = (national: string) => `+91 ${national.slice(0, 5)} ${national.slice(5)}`;
 const sheetPhone = (national: string) => `91 ${national.slice(0, 5)} ${national.slice(5)}`;
@@ -13,10 +13,10 @@ const sheetPhone = (national: string) => `91 ${national.slice(0, 5)} ${national.
 async function learnerAsksForCallback(page: Page): Promise<string> {
   const phone = await openChat(page);
   await finishQuiz(page);
-  await page.getByTestId("callback-time-evening").click();
-  await page.getByTestId("callback-consent").check();
-  await page.getByTestId("callback-submit").click();
-  await expect(page.getByTestId("callback-done")).toBeVisible();
+  await tid(page, "callback-time-evening").click();
+  await tid(page, "callback-consent").check();
+  await tid(page, "callback-submit").click();
+  await expect(tid(page, "callback-done")).toBeVisible();
   return phone;
 }
 

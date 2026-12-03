@@ -3,7 +3,7 @@
 // sees it listed, and revokes it after a confirm. Needs network access (Turnstile) for the logins.
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { enterCode, requestCode } from "../support/chat-e2e";
-import { activeAccessByPhone, e2eAdminPhone, newLearnerPhone, removeAccessByPhone } from "../support/e2e";
+import { activeAccessByPhone, e2eAdminPhone, newLearnerPhone, removeAccessByPhone, tid } from "../support/e2e";
 
 const COURSE_SLUG = "ux-design-essentials";
 const COURSE_TITLE = "UX Design Essentials"; // sample course (courses.ts); check below that the title matches
@@ -60,7 +60,7 @@ test.describe("admin: course access on the users page", () => {
     expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
     // The first click can land before React attached its handlers.
-    const dialog = page.getByTestId("course-access-dialog");
+    const dialog = tid(page, "course-access-dialog");
     await expect(async () => {
       await open.click();
       await expect(dialog).toBeVisible({ timeout: 1500 });
@@ -81,7 +81,7 @@ test.describe("admin: course access on the users page", () => {
     await expect(item).toHaveCount(1);
     await expect(item).toContainText(COURSE_TITLE);
     await expect(item).toContainText("Given by an admin");
-    await expect(page.getByTestId("course-access-open").first()).toContainText("Course access (1)");
+    await expect(tid(page, "course-access-open").first()).toContainText("Course access (1)");
     expect(await activeAccessByPhone(learnerPhone)).toEqual([COURSE_SLUG]);
     // A course already held is no longer offered.
     await expect(select.locator(`option[value="${COURSE_SLUG}"]`)).toHaveCount(0);
@@ -105,13 +105,13 @@ test.describe("admin: course access on the users page", () => {
 
     // The list comes from the server: it is still correct after a reload.
     await page.reload();
-    await expect(page.getByTestId("course-access-open").first()).toContainText("Course access (0)");
+    await expect(tid(page, "course-access-open").first()).toContainText("Course access (0)");
   });
 
   test("a failed action shows a clear error and keeps the dialog", async () => {
     await page.goto(`/admin/users?q=${learnerPhone}`);
-    const open = page.getByTestId("course-access-open").first();
-    const dialog = page.getByTestId("course-access-dialog");
+    const open = tid(page, "course-access-open").first();
+    const dialog = tid(page, "course-access-dialog");
     await expect(async () => {
       await open.click();
       await expect(dialog).toBeVisible({ timeout: 1500 });
