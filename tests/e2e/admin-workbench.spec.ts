@@ -6,7 +6,14 @@
 import path from "node:path";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { enterCode, requestCode } from "../support/chat-e2e";
-import { e2eAdminPhone, removeRealCourse, seedExtraLesson, seedRealCourse, seedWorkbenchLessons } from "../support/e2e";
+import {
+  e2eAdminPhone,
+  removeRealCourse,
+  seedExtraLesson,
+  seedRealCourse,
+  seedWorkbenchLessons,
+  tid,
+} from "../support/e2e";
 
 /** Nothing may be wider than the screen (a phone-emulating browser grows its layout, so scrollWidth alone can lie). */
 async function expectFitsScreen(page: Page) {
@@ -43,34 +50,34 @@ test.describe("admin: the lesson workbench", () => {
     await seedRealCourse(slug, "E2E Workbench", "draft");
     await seedWorkbenchLessons(slug);
     await page.goto(`/admin/courses/${slug}`);
-    await expect(page.getByTestId("admin-course-title")).toHaveText("E2E Workbench");
+    await expect(tid(page, "admin-course-title")).toHaveText("E2E Workbench");
   });
   test.afterAll(async () => {
     await context?.close();
     if (slug) await removeRealCourse(slug);
   });
 
-  const rows = () => page.getByTestId("admin-lesson");
+  const rows = () => tid(page, "admin-lesson");
   const titles = () => rows().getByTestId("admin-lesson-title").allTextContents();
 
   test("the header, the Needs content filter and Save and edit next", async () => {
-    await expect(page.getByTestId("admin-course-counts")).toHaveText("3 lessons · 0 published · 3 drafts");
+    await expect(tid(page, "admin-course-counts")).toHaveText("3 lessons · 0 published · 3 drafts");
     await expect(rows()).toHaveCount(3);
     expect(await titles()).toEqual(["WB needs one", "WB needs two", "WB complete"]);
     await expectFitsScreen(page);
 
     // The filter shows only the lessons that need content, and turns drag off (a part of the list cannot be put in order).
-    const filter = page.getByTestId("needs-content-filter");
+    const filter = tid(page, "needs-content-filter");
     await expect(async () => {
       await filter.click(); // retried: the first click can land before the page is interactive
       await expect(filter).toHaveAttribute("aria-pressed", "true", { timeout: 1500 });
     }).toPass({ timeout: 15_000 });
     await expect(filter).toContainText("2");
     await expect(rows()).toHaveCount(2);
-    await expect(page.getByTestId("lesson-drag-handle")).toHaveCount(0);
+    await expect(tid(page, "lesson-drag-handle")).toHaveCount(0);
 
     // The first one needing content is open. Fill it and Save and edit next: the next one opens.
-    const detail = page.getByTestId("admin-lesson-detail");
+    const detail = tid(page, "admin-lesson-detail");
     await expect(detail.getByTestId("admin-lesson-heading")).toHaveText("WB needs one");
     await expect(detail.getByTestId("needs-content-note")).toBeVisible();
     await detail.getByLabel("Description").fill("A description that is long enough to be saved.");
@@ -89,12 +96,12 @@ test.describe("admin: the lesson workbench", () => {
     await expect(filter).toHaveCount(0);
     await expect(detail.getByTestId("needs-content-note")).toHaveCount(0);
     await expect(rows()).toHaveCount(3); // the rail shows every lesson again
-    await expect(page.getByTestId("lesson-drag-handle")).toHaveCount(3);
+    await expect(tid(page, "lesson-drag-handle")).toHaveCount(3);
     await expectFitsScreen(page);
   });
 
   test("Trash shows its counts, the amber chip and the 3-day rule", async () => {
-    const chip = page.getByTestId("trash-chip");
+    const chip = tid(page, "trash-chip");
     await expect(chip).toHaveText("Trash: 1 lesson, 1 erased in 1 day");
     await expect(chip).toHaveAttribute("data-soon", "true");
     await expect(async () => {
@@ -103,7 +110,7 @@ test.describe("admin: the lesson workbench", () => {
         timeout: 1500,
       });
     }).toPass({ timeout: 15_000 });
-    const row = page.getByTestId("trash-lesson");
+    const row = tid(page, "trash-lesson");
     await expect(row).toHaveCount(1);
     await expect(row).toHaveAttribute("data-soon", "true"); // outlined amber: it goes tomorrow
     await expect(row.getByTestId("trash-erase-pill")).toContainText("Erased in 1 day");
@@ -113,8 +120,7 @@ test.describe("admin: the lesson workbench", () => {
 
     // The course list shows the same facts, with the same amber rule.
     await page.goto("/admin/courses");
-    const erase = page
-      .getByTestId("admin-courses")
+    const erase = tid(page, "admin-courses")
       .locator("li", { hasText: "E2E Workbench" })
       .getByTestId("admin-course-erase");
     await expect(erase).toHaveText("Trash: 1");
@@ -124,10 +130,14 @@ test.describe("admin: the lesson workbench", () => {
 
   test("dragging by keyboard and by mouse is saved; a stale list is refused with a plain message", async () => {
     await expect(rows()).toHaveCount(3);
+    const moved = ["WB needs one", "WB complete", "WB needs two"];
+    // dnd-kit starts and moves asynchronously, so wait for each step to show (the handle's aria-pressed) instead of
+    // pressing keys on a timer. An attempt that finds the order already moved does nothing, so a retry never moves a row twice.
     const key = async (handleIndex: number, arrow: "ArrowUp" | "ArrowDown") => {
-      await rows().nth(handleIndex).getByTestId("lesson-drag-handle").focus();
-      await page.keyboard.press("Space"); // dnd-kit starts and moves asynchronously: give each key a moment
-      await page.waitForTimeout(400);
+      const handle = rows().nth(handleIndex).getByTestId("lesson-drag-handle");
+      await handle.focus();
+      await page.keyboard.press("Space");
+      await expect(handle).toHaveAttribute("aria-pressed", "true", { timeout: 3000 });
       await page.keyboard.press(arrow);
       await page.waitForTimeout(400);
       await page.keyboard.press("Space");
@@ -135,12 +145,13 @@ test.describe("admin: the lesson workbench", () => {
 
     // By keyboard: the last lesson moves up one place, and it is still there after a reload.
     await expect(async () => {
-      await key(2, "ArrowUp");
-      await expect.poll(() => titles(), { timeout: 2500 }).toEqual(["WB needs one", "WB complete", "WB needs two"]);
-    }).toPass({ timeout: 20_000 });
+      await page.keyboard.press("Escape"); // drop any drag a failed attempt left open
+      if (JSON.stringify(await titles()) !== JSON.stringify(moved)) await key(2, "ArrowUp");
+      await expect.poll(() => titles(), { timeout: 4000 }).toEqual(moved);
+    }).toPass({ timeout: 25_000 });
     await expect(async () => {
       await page.reload();
-      expect(await titles()).toEqual(["WB needs one", "WB complete", "WB needs two"]);
+      expect(await titles()).toEqual(moved);
     }).toPass({ timeout: 15_000 });
 
     // By mouse (desktop) or by finger (phone): take the third row to the top, holding the handle.
@@ -177,7 +188,7 @@ test.describe("admin: the lesson workbench", () => {
     await seedExtraLesson(slug, "WB added elsewhere");
     await expect(async () => {
       await key(2, "ArrowUp");
-      await expect(page.getByTestId("reorder-note")).toContainText("The lesson list changed in the meantime", {
+      await expect(tid(page, "reorder-note")).toContainText("The lesson list changed in the meantime", {
         timeout: 3000,
       });
     }).toPass({ timeout: 20_000 });
@@ -188,7 +199,7 @@ test.describe("admin: the lesson workbench", () => {
   });
 
   test("a lesson with no video shows Upload video in view right after it is picked, no scrolling by hand", async () => {
-    const detail = page.getByTestId("admin-lesson-detail");
+    const detail = tid(page, "admin-lesson-detail");
     await expect(detail.getByTestId("admin-lesson-video")).toHaveText("No video");
     const button = detail.getByTestId("admin-lesson-summary-actions").getByRole("button", { name: "Upload video" });
     const inView = () =>
@@ -207,7 +218,7 @@ test.describe("admin: the lesson workbench", () => {
   });
 
   test("a video upload carries its thumbnail, which the admin then sees", async () => {
-    const detail = page.getByTestId("admin-lesson-detail");
+    const detail = tid(page, "admin-lesson-detail");
     await expect(detail.getByTestId("admin-lesson-heading")).toHaveText("WB needs one");
     await expect(detail.getByTestId("admin-lesson-video")).toHaveText("No video");
     await expect(detail.getByTestId("lesson-preview").locator("img")).toHaveCount(0);
