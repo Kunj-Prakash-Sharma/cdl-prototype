@@ -1,49 +1,23 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { APTITUDE_QUESTIONS, LIKERT_ITEMS } from "@/modules/chat/legacy/questions";
 
 /**
- * Local, demo-only app state. Everything lives in localStorage so the
- * prototype can simulate a journey (discovery → results). Purchases are NOT here: ownership comes from the server
- * (commerce entitlements). Lesson progress stays here until the video feature,
- * without a backend.
+ * Local, demo-only state for the SAMPLE courses. Everything lives in localStorage. Purchases are NOT here: ownership
+ * comes from the server (commerce entitlements), and real courses keep their progress in the database. Only the lesson
+ * progress of the sample courses stays here, without a backend. (The old prototype quiz state was removed: the chat is
+ * the real one in modules/chat.)
  */
-
-export type Stage = "intro" | "about" | "personality" | "aptitude" | "values" | "analyzing" | "results";
-
-export type Profile = {
-  name: string;
-  stage: string;
-  background: string;
-  interests: string[];
-  strengths: string[];
-  goal: string;
-};
 
 export type AppState = {
   version: 1;
-  stage: Stage;
-  chatStep: number;
-  profile: Partial<Profile>;
-  likert: Record<string, number>;
-  aptitude: Record<string, number>;
-  values: string[];
-  completedAt: string | null;
   progress: Record<string, string[]>;
 };
 
 const STORAGE_KEY = "self-cdl-demo-v1";
 
-export const DEFAULT_STATE: AppState = {
+const DEFAULT_STATE: AppState = {
   version: 1,
-  stage: "intro",
-  chatStep: 0,
-  profile: {},
-  likert: {},
-  aptitude: {},
-  values: [],
-  completedAt: null,
   progress: {},
 };
 
@@ -56,7 +30,9 @@ function readStorage(): AppState {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_STATE;
     const parsed = JSON.parse(raw) as Partial<AppState>;
-    return parsed.version === 1 ? { ...DEFAULT_STATE, ...parsed } : DEFAULT_STATE;
+    if (parsed.version !== 1) return DEFAULT_STATE;
+    // Only the progress is kept; fields an older version saved (quiz answers) are dropped.
+    return { ...DEFAULT_STATE, progress: parsed.progress ?? {} };
   } catch {
     return DEFAULT_STATE;
   }
@@ -96,7 +72,7 @@ function getServerSnapshot() {
   return DEFAULT_STATE;
 }
 
-export function setAppState(update: (s: AppState) => AppState) {
+function setAppState(update: (s: AppState) => AppState) {
   ensureLoaded();
   state = update(state);
   try {
@@ -111,81 +87,12 @@ export function useAppState() {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
 
-const noopSubscribe = () => () => {};
-
-/** False during SSR and hydration, true once running on the client. */
-export function useHydrated() {
-  return useSyncExternalStore(
-    noopSubscribe,
-    () => true,
-    () => false,
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Actions                                                             */
-/* ------------------------------------------------------------------ */
-
 export const actions = {
-  setStage(stage: Stage) {
-    setAppState((s) => ({ ...s, stage }));
-  },
-  answerChat<K extends keyof Profile>(key: K, value: Profile[K]) {
-    setAppState((s) => ({ ...s, profile: { ...s.profile, [key]: value }, chatStep: s.chatStep + 1 }));
-  },
-  chatBack() {
-    setAppState((s) => ({ ...s, chatStep: Math.max(0, s.chatStep - 1) }));
-  },
-  answerLikert(id: string, value: number) {
-    setAppState((s) => ({ ...s, likert: { ...s.likert, [id]: value } }));
-  },
-  answerAptitude(id: string, choice: number) {
-    setAppState((s) => ({ ...s, aptitude: { ...s.aptitude, [id]: choice } }));
-  },
-  setValues(values: string[]) {
-    setAppState((s) => ({ ...s, values }));
-  },
-  completeDiscovery() {
-    setAppState((s) => ({ ...s, stage: "results", completedAt: new Date().toISOString() }));
-  },
-  restartDiscovery() {
-    setAppState((s) => ({ ...DEFAULT_STATE, progress: s.progress, stage: "about" }));
-  },
-  fillDemoAnswers() {
-    const likert: Record<string, number> = {};
-    const demo: Record<string, number> = { I: 5, A: 4, S: 4, E: 3, C: 3, R: 2 };
-    LIKERT_ITEMS.forEach((item, i) => {
-      likert[item.id] = Math.max(1, Math.min(5, demo[item.dim] + (i % 3 === 0 ? 0 : i % 2 === 0 ? -1 : 0)));
-    });
-    const aptitude: Record<string, number> = {};
-    APTITUDE_QUESTIONS.forEach((q, i) => {
-      aptitude[q.id] = i === 3 ? (q.answer + 1) % q.options.length : q.answer;
-    });
-    setAppState((s) => ({
-      ...s,
-      stage: "analyzing",
-      chatStep: 6,
-      profile: {
-        name: "Aarav",
-        stage: "ug",
-        background: "engineering",
-        interests: ["tech", "data", "design"],
-        strengths: ["problem", "creative", "explain"],
-        goal: "first-job",
-      },
-      likert,
-      aptitude,
-      values: ["growth", "creativity", "impact"],
-    }));
-  },
   completeLesson(slug: string, lessonId: string) {
     setAppState((s) => {
       const done = s.progress[slug] ?? [];
       if (done.includes(lessonId)) return s;
       return { ...s, progress: { ...s.progress, [slug]: [...done, lessonId] } };
     });
-  },
-  resetEverything() {
-    setAppState(() => DEFAULT_STATE);
   },
 };
