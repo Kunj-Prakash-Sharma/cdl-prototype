@@ -270,9 +270,9 @@ describe("importing a phone list", () => {
     });
     expect(await cancelUnusedInBatch(LEARNER_SESSION, offerId, 1, NOW)).toEqual({ ok: false, code: "forbidden" });
     expect(await findOfferCodesByPhone(LEARNER_SESSION, numbers[0]!, NOW)).toEqual({ ok: false, code: "forbidden" });
-    expect(await importPhoneList(ADMIN, "00000000-0000-4000-8000-000000000000", { numbers, dryRun: true }, NOW)).toEqual(
-      { ok: false, code: "not_found" },
-    );
+    expect(
+      await importPhoneList(ADMIN, "00000000-0000-4000-8000-000000000000", { numbers, dryRun: true }, NOW),
+    ).toEqual({ ok: false, code: "not_found" });
   });
 });
 

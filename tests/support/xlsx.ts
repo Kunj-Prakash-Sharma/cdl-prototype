@@ -51,7 +51,9 @@ export function buildXlsx(rows: XlsxCell[][], sheetName = "Students"): Buffer {
       `${XML}<Relationships xmlns="${PKG_RELS}">` +
         `<Relationship Id="rId1" Type="${DOC_RELS}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
     ),
-    "xl/worksheets/sheet1.xml": strToU8(`${XML}<worksheet xmlns="${MAIN}"><sheetData>${sheetRows}</sheetData></worksheet>`),
+    "xl/worksheets/sheet1.xml": strToU8(
+      `${XML}<worksheet xmlns="${MAIN}"><sheetData>${sheetRows}</sheetData></worksheet>`,
+    ),
   };
   return Buffer.from(zipSync(files));
 }
