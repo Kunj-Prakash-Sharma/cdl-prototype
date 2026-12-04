@@ -94,7 +94,7 @@ export async function awayFromChat(nationalNumber: string, minutes: number): Pro
 }
 
 /**
- * An institution offer (D101) with `count` fresh codes, made straight in the test database (the admin screens have their
+ * An institution offer (D105) with `count` fresh codes, made straight in the test database (the admin screens have their
  * own spec). Runs from yesterday to next week, India time does not matter at that range. Returns the codes as printed.
  */
 export async function createOfferCodes(opts: {
@@ -121,7 +121,7 @@ export async function createOfferCodes(opts: {
 }
 
 /**
- * Removes the offer bar (D104). It is one row for the whole site, so the spec that sets it removes it again: a failed
+ * Removes the offer bar (D108). It is one row for the whole site, so the spec that sets it removes it again: a failed
  * run must never leave a live bar (and its checkout suggestion) on every page of later tests.
  */
 export async function resetOfferBar(): Promise<void> {

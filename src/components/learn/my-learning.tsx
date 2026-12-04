@@ -22,7 +22,7 @@ export function MyLearning({
 }: {
   ownedSlugs: string[] | null;
   report?: ReactNode;
-  /** Bot-check site key for the checkout's OTP step (D97), used by the course cards' Buy now. Public, not a secret. */
+  /** Bot-check site key for the checkout's OTP step (D101), used by the course cards' Buy now. Public, not a secret. */
   siteKey: string;
 }) {
   const state = useAppState();

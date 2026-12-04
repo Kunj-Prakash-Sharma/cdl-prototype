@@ -26,7 +26,7 @@ async function signIn(page: Page, next: string, phone = newLearnerPhone()) {
   return phone;
 }
 
-/** The buyer's name and email on the order screen (D97, D98): a new learner has neither yet. */
+/** The buyer's name and email on the order screen (D101, D102): a new learner has neither yet. */
 async function fillDetails(page: Page, name = "Asha Verma", email = "asha@example.com") {
   const buyer = page.getByTestId("checkout-buyer");
   await buyer.getByLabel("Full name").fill(name);
@@ -46,7 +46,7 @@ async function openCheckout(page: Page) {
 }
 
 /**
- * Logged out (D98): Continue checks the details and sends the OTP. The invisible bot check sometimes needs a second try,
+ * Logged out (D102): Continue checks the details and sends the OTP. The invisible bot check sometimes needs a second try,
  * as in requestCode. Returns the code from the test SMS log.
  */
 async function continueToCode(page: Page, phone: string): Promise<string> {
@@ -79,7 +79,7 @@ test.describe("checkout", () => {
       await expect(page.getByRole("dialog")).toBeVisible({ timeout: 2000 });
     }).toPass({ timeout: 20_000 });
 
-    // D98: one order screen with the price and the buyer's name, email and mobile; nothing else before the OTP.
+    // D102: one order screen with the price and the buyer's name, email and mobile; nothing else before the OTP.
     const buyer = page.getByTestId("checkout-buyer");
     await expect(buyer).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("checkout-total")).toHaveText(`₹${course.price.toLocaleString("en-IN")}`);
@@ -156,7 +156,7 @@ test.describe("checkout", () => {
 
     const dialog = page.getByRole("dialog");
     await expect(page.getByTestId("checkout-pay")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("checkout-pay")).toBeDisabled(); // a new learner: name and email first (D97)
+    await expect(page.getByTestId("checkout-pay")).toBeDisabled(); // a new learner: name and email first (D101)
     await fillDetails(page);
     for (const slug of BUNDLE.courseSlugs) await expect(dialog).toContainText(getCourse(slug)!.title);
     await expect(page.getByTestId("checkout-total")).toHaveText(`₹${BUNDLE.price.toLocaleString("en-IN")}`);

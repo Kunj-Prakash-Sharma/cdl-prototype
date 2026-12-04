@@ -1,4 +1,4 @@
-// The admin's offer bar (D104) in a real browser, against the TEST database with the fake payments adapter. Needs
+// The admin's offer bar (D108) in a real browser, against the TEST database with the fake payments adapter. Needs
 // network access (the Turnstile widget on the admin login loads from Cloudflare).
 //
 // The bar is ONE row for the whole site, so this spec runs once (in the "desktop" project) and opens a 375px phone and

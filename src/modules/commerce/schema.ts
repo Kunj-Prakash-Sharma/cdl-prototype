@@ -1,5 +1,5 @@
 // Orders, entitlements, coupons, the offer bar, institution offers and processed webhook events (docs/specs/payments.md,
-// docs/specs/institution-offers.md, docs/specs/offer-bar.md, D17, D84, D95, D101, D104).
+// docs/specs/institution-offers.md, docs/specs/offer-bar.md, D17, D84, D99, D105, D108).
 // Boundary exception, same as leads/schema.ts: this file imports `authUser` for the foreign keys ONLY. No commerce code
 // reads or writes auth tables; it goes through auth/service.ts.
 // No PII columns: orders hold our ids, the gateway's ids, amounts and a snapshot of what was sold.
@@ -41,8 +41,8 @@ export const coupons = pgTable(
     productSlug: text("product_slug"),
     endsAt: at("ends_at").notNull(),
     maxUses: integer("max_uses"),
-    usedCount: integer("used_count").notNull().default(0), // counted on paid (D95)
-    // D102: each learner may use it once (a paid or refunded order with it). Off = the D84 behaviour.
+    usedCount: integer("used_count").notNull().default(0), // counted on paid (D99)
+    // D106: each learner may use it once (a paid or refunded order with it). Off = the D84 behaviour.
     oncePerLearner: boolean("once_per_learner").notNull().default(false),
     active: boolean("active").notNull().default(true),
     createdBy: text("created_by").references(() => authUser.id, { onDelete: "set null" }),
@@ -51,7 +51,7 @@ export const coupons = pgTable(
   (t) => [uniqueIndex("coupons_code_unique").on(t.code)],
 );
 
-// ---- Offer bar (D104) ----------------------------------------------------------------------------------------------
+// ---- Offer bar (D108) ----------------------------------------------------------------------------------------------
 // The strip above the header: one row only (id = 1), edited at /admin/coupons/bar. No row = no bar. It advertises one
 // public coupon; "ends 15 Jan" is read from that coupon, never stored. No PII: the texts are the admin's copy.
 
@@ -69,7 +69,7 @@ export const offerBar = pgTable(
   (t) => [check("offer_bar_single_row", sql`${t.id} = 1`)],
 );
 
-// ---- Institution offers (D101) -------------------------------------------------------------------------------------
+// ---- Institution offers (D105) -------------------------------------------------------------------------------------
 // An offer for one school, college or university, with one single-use code per student. Separate from coupons, which
 // keep their own rules. No PII: an institution's name is not personal data, and `used_by` is our user id only.
 
@@ -131,10 +131,10 @@ export const orders = pgTable(
     amountPaise: integer("amount_paise").notNull(),
     currency: text("currency").notNull().default("INR"),
     couponId: uuid("coupon_id").references(() => coupons.id, { onDelete: "set null" }),
-    couponCode: text("coupon_code"), // the coupon, or the institution code as printed (D101)
+    couponCode: text("coupon_code"), // the coupon, or the institution code as printed (D105)
     offerCodeId: uuid("offer_code_id").references(() => offerCodes.id, { onDelete: "restrict" }),
     status: orderStatus("status").notNull().default("created"),
-    provider: text("provider").notNull(), // the gateway, or "free" for a ₹0 enrolment (D101)
+    provider: text("provider").notNull(), // the gateway, or "free" for a ₹0 enrolment (D105)
     providerRef: text("provider_ref"), // the gateway's order id
     paymentRef: text("payment_ref"), // the gateway's payment id
     refundedPaise: integer("refunded_paise").notNull().default(0),

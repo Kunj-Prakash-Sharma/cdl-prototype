@@ -19,7 +19,7 @@ import type { CommerceResult } from "./types";
 const HOUR = 60 * 60 * 1000;
 const startLimiter = createLimiter(10, HOUR);
 const couponLimiter = createLimiter(20, HOUR); // previews WITH a code: stops code guessing (per learner, or per IP)
-const checkLimiter = createLimiter(60, HOUR); // logged-out name/email checks before the OTP (D98), per IP
+const checkLimiter = createLimiter(60, HOUR); // logged-out name/email checks before the OTP (D102), per IP
 const confirmLimiter = createLimiter(60, HOUR);
 const statusLimiter = createLimiter(60, HOUR);
 const detailsLimiter = createLimiter(20, HOUR);
@@ -43,7 +43,7 @@ const detailsSchema = z.object({ name: z.string().max(200), email: z.string().ma
 const MAX_EMAIL_LENGTH = 254;
 
 const invalid: Extract<CommerceResult, { ok: false }> = { ok: false, code: "invalid_input" };
-// Nobody logged in: the checkout asks for the mobile and the OTP itself instead of leaving the page (D97, D98).
+// Nobody logged in: the checkout asks for the mobile and the OTP itself instead of leaving the page (D101, D102).
 const loginRequired: Extract<CommerceResult, { ok: false }> = { ok: false, code: "login_required" };
 const limited = (retryAfterSec: number): Extract<CommerceResult, { ok: false }> => ({
   ok: false,
@@ -52,7 +52,7 @@ const limited = (retryAfterSec: number): Extract<CommerceResult, { ok: false }> 
 });
 
 /**
- * The caller's IP, for limits on logged-out calls (D98): the `x-forwarded-for` entry added by the outermost of our
+ * The caller's IP, for limits on logged-out calls (D102): the `x-forwarded-for` entry added by the outermost of our
  * TRUSTED_PROXY_HOPS proxies (2 behind CloudFront + ALB), never one the client sent. Local dev has no header, so
  * everyone shares one key there.
  */
@@ -62,7 +62,7 @@ async function ipKey(): Promise<string> {
 
 type DetailsCheck = { ok: true; name: string; email: string } | Extract<CommerceResult, { ok: false }>;
 
-/** The checkout's name (chat's own check, D97) and receipt email checks, shared by the check and the save. */
+/** The checkout's name (chat's own check, D101) and receipt email checks, shared by the check and the save. */
 function checkDetails(input: { name: string; email: string }): DetailsCheck {
   const name = validateName(input.name);
   if (!name.ok) return { ok: false, code: name.reason === "blocked" ? "name_blocked" : "name_invalid" };
@@ -79,13 +79,13 @@ export async function previewCheckoutAction(input: unknown) {
   const parsed = productSchema.safeParse(input);
   if (!parsed.success) return invalid;
   return guarded(async () => {
-    // Logged out is fine here (D98): the popup shows the price before the OTP. Nothing is owned and there is no buyer.
+    // Logged out is fine here (D102): the popup shows the price before the OTP. Nothing is owned and there is no buyer.
     const session = await getSession();
     if (parsed.data.couponCode?.trim()) {
       const limit = couponLimiter.hit(session?.userId ?? (await ipKey()), performance.now());
       if (!limit.ok) return limited(limit.retryAfterSec);
     }
-    // The suggested code is the offer bar's, read on the server (D104), never sent by the browser.
+    // The suggested code is the offer bar's, read on the server (D108), never sent by the browser.
     return commerce.previewCheckout(session?.userId ?? null, parsed.data);
   });
 }
@@ -103,7 +103,7 @@ export async function startCheckoutAction(input: unknown) {
 }
 
 /**
- * A free enrolment with an institution code (D101): the total is ₹0, so the payment gateway never opens. Same login,
+ * A free enrolment with an institution code (D105): the total is ₹0, so the payment gateway never opens. Same login,
  * limit and buyer-details rules as starting a payment; the server checks the code again before enrolling.
  */
 export async function enrolFreeAction(input: unknown) {
@@ -119,7 +119,7 @@ export async function enrolFreeAction(input: unknown) {
 }
 
 /**
- * Checks the name and email a logged-out buyer typed, before the OTP is sent (D98), so a bad name is caught before an
+ * Checks the name and email a logged-out buyer typed, before the OTP is sent (D102), so a bad name is caught before an
  * SMS goes out. Saves nothing and needs no login; the save after the OTP checks again. The values are never logged.
  */
 export async function checkBuyerDetailsAction(input: unknown): Promise<CommerceResult> {
@@ -134,7 +134,7 @@ export async function checkBuyerDetailsAction(input: unknown): Promise<CommerceR
 }
 
 /**
- * The checkout's buyer details (D97): the name (chat's own check) and the receipt email, saved on the learner's
+ * The checkout's buyer details (D101): the name (chat's own check) and the receipt email, saved on the learner's
  * profile. The values are never logged.
  */
 export async function saveBuyerDetailsAction(input: unknown): Promise<CommerceResult> {
@@ -200,7 +200,7 @@ const createCouponSchema = z.object({
   /** The last day the coupon works (India time), as YYYY-MM-DD. */
   endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   maxUses: z.number().int().min(0).max(1_000_000).nullable(),
-  /** D102: each learner may use it once. */
+  /** D106: each learner may use it once. */
   oncePerLearner: z.boolean().default(false),
 });
 
@@ -226,7 +226,7 @@ export async function createCouponAction(input: unknown) {
   });
 }
 
-// ---- Admin: institution offers (D101). requireAdmin first on every one; the service checks the role again ---------
+// ---- Admin: institution offers (D105). requireAdmin first on every one; the service checks the role again ---------
 // Pages read lists and details on the server; these are the changes and the CSV download.
 
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -321,7 +321,7 @@ export async function offerCodesCsvAction(input: unknown) {
   });
 }
 
-// ---- Admin: offer bar (D104). requireAdmin first; the service checks the role again --------------------------------
+// ---- Admin: offer bar (D108). requireAdmin first; the service checks the role again --------------------------------
 
 // Loose bounds here; the real text rule (2–40 plain characters on one line) is the service's, in offer-bar.ts.
 const offerBarSchema = z.object({

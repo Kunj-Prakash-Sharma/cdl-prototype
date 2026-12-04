@@ -20,7 +20,7 @@ import { ownedCourseSlugs } from "@/modules/commerce/service";
 //  - The artboard's chat runs inside this page. It starts on /discover instead (client feedback 4973), so the card
 //    here is a preview: its question and quick replies come from the question set, and a tap keeps the answer in the
 //    browser so the quiz does not ask it again (D87).
-//  - The artboard's "with NEWYEAR26" lines are not built: the offer bar above every page shows the admin's code (D104),
+//  - The artboard's "with NEWYEAR26" lines are not built: the offer bar above every page shows the admin's code (D108),
 //    and this page stays fully static. No cart: Buy now opens the checkout in place.
 //  - "Book a free call" opens the callback form for a logged-in learner with no report needed (D90). The artboard's
 //    typed mobile number is not built: we call the number verified at login.

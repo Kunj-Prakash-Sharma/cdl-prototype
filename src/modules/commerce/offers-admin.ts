@@ -1,4 +1,4 @@
-// PRIVATE to modules/commerce: the admin side of institution offers (D101, docs/specs/institution-offers.md). Pages and
+// PRIVATE to modules/commerce: the admin side of institution offers (D105, docs/specs/institution-offers.md). Pages and
 // actions reach it only through service.ts, which re-exports these functions. Every function takes the session and
 // checks the admin role again (the page or action has already called requireAdmin()).
 // Logs carry offer ids and counts only: no institution names, codes or student data.

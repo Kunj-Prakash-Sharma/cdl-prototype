@@ -1,6 +1,6 @@
 // SAMPLE CONTENT (D92). Everything in this file is made up so the screens can match the V5 design before the real
 // content exists. Each item is replaced or removed before launch (E14-S5); search for `samples` to find every use.
-// Never put real personal data here. The offer bar is no longer sample content: an admin sets it (D104).
+// Never put real personal data here. The offer bar is no longer sample content: an admin sets it (D108).
 
 // ---- Home page (V5-Home) ----
 

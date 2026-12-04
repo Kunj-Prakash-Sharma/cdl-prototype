@@ -35,7 +35,7 @@ const NOW = new Date("2026-12-01T10:00:00Z");
 const ADMIN = { role: "admin" as const, userId: "commerce-test-admin" };
 
 let counter = 0;
-/** A learner with a name and a contact email (the checkout needs both, D97); `bare` leaves both empty. */
+/** A learner with a name and a contact email (the checkout needs both, D101); `bare` leaves both empty. */
 async function makeUser(opts: { bare?: boolean; phone?: string } = {}): Promise<string> {
   const id = `commerce-test-${Date.now()}-${counter++}`;
   const name = opts.bare ? "" : "Asha Verma";
@@ -112,7 +112,7 @@ const event = (over: Partial<PaymentEvent>): PaymentEvent => ({
   ...over,
 });
 
-/** Sets the one offer bar (D104) as an admin would, on with the given coupon unless `over` says otherwise. */
+/** Sets the one offer bar (D108) as an admin would, on with the given coupon unless `over` says otherwise. */
 async function setBar(over: Partial<SaveOfferBarInput> & { couponId: string | null }, deps?: Partial<CommerceDeps>) {
   const input = { enabled: true, leadText: "New Year offer:", highlight: "25% off every course", ...over };
   return ok(await saveOfferBar(ADMIN, input, deps ?? makeDeps().deps)).bar;
@@ -204,7 +204,7 @@ describe("checkout and confirm", () => {
   });
 });
 
-describe("buyer details (D97)", () => {
+describe("buyer details (D101)", () => {
   it("refuses to start a payment without a name or an email, and makes no order", async () => {
     const { deps } = makeDeps();
     const bare = await makeUser({ bare: true });
@@ -250,7 +250,7 @@ describe("buyer details (D97)", () => {
     });
   });
 
-  it("previews the price for a logged-out visitor (D98): no buyer, nothing owned, the offer and coupons still work", async () => {
+  it("previews the price for a logged-out visitor (D102): no buyer, nothing owned, the offer and coupons still work", async () => {
     const { deps } = makeDeps();
     const coupon = await makeCoupon({ value: 10 });
     const plain = ok(await previewCheckout(null, { kind: "course", slug: COURSE }, deps));
@@ -352,7 +352,7 @@ describe("ownership", () => {
     });
     const preview = ok(await previewCheckout(user, { kind: "bundle", slug: BUNDLE.slug }, deps));
     expect(preview.ownedSlugs).toEqual([COURSE]);
-    expect(preview.price.amountPaise).toBe(BUNDLE.price * 100); // same price (D95)
+    expect(preview.price.amountPaise).toBe(BUNDLE.price * 100); // same price (D99)
     expect(preview.product.courses.map((c) => c.slug)).toEqual(BUNDLE.courseSlugs);
     ok(await startCheckout(user, { kind: "bundle", slug: BUNDLE.slug }, deps));
   });
@@ -649,7 +649,7 @@ describe("coupons", () => {
   });
 });
 
-describe("offer bar (D104)", () => {
+describe("offer bar (D108)", () => {
   // The end of 15 Jan 2027, India time: the bar says "ends 15 Jan 2027" on NOW (1 Dec 2026).
   const ENDS = new Date("2027-01-15T18:30:00Z");
   const at = (now: Date) => makeDeps({ now: () => now }).deps;
@@ -689,7 +689,7 @@ describe("offer bar (D104)", () => {
     expect(ok(await previewCheckout(user, { kind: "course", slug: COURSE }, deps)).offer).toBeNull();
   });
 
-  it("does not suggest a once-per-person coupon to a learner who used it (D102); others still get it", async () => {
+  it("does not suggest a once-per-person coupon to a learner who used it (D106); others still get it", async () => {
     const [used, fresh] = [await makeUser(), await makeUser()];
     const { deps } = makeDeps();
     const coupon = await makeCoupon({ value: 20, endsAt: ENDS, oncePerLearner: true });
@@ -784,7 +784,7 @@ describe("offer bar (D104)", () => {
   });
 });
 
-describe("admin purchases list (D100)", () => {
+describe("admin purchases list (D104)", () => {
   const all = { status: "all" as const, q: "", page: 1 };
 
   it("refuses non-admins", async () => {
@@ -852,7 +852,7 @@ describe("admin purchases list (D100)", () => {
   });
 });
 
-describe("once-per-person coupons (D102)", () => {
+describe("once-per-person coupons (D106)", () => {
   const OTHER = "sustainability-esg";
   const product = (slug: string, couponCode: string) => ({ kind: "course" as const, slug, couponCode });
 

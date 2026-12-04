@@ -10,7 +10,7 @@ const SIX_DIGITS = /^\d{6}$/;
 type OtpCredentialLike = { code?: string } | null;
 
 /**
- * The "enter the 6-digit code" part of the phone login, shared by /login and the checkout popup (D98). The parent owns
+ * The "enter the 6-digit code" part of the phone login, shared by /login and the checkout popup (D102). The parent owns
  * the code, the sending and the checking; this draws the box, sends six digits on their own, and fills the code in by
  * itself where the phone allows it: `autocomplete="one-time-code"` on iOS, the WebOTP API on Android Chrome (only once
  * the SMS ends with the `@<domain> #<code>` line, see open-questions).

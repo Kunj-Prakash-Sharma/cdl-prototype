@@ -2,7 +2,7 @@ import { Gift } from "lucide-react";
 import { CopyCode } from "@/components/site/copy-code";
 import type { OfferBarView } from "@/modules/commerce/types";
 
-// V5 offer bar (D104): a near-black (ink) strip above the header. Presentational only, shared by the site (offer-bar.tsx)
+// V5 offer bar (D108): a near-black (ink) strip above the header. Presentational only, shared by the site (offer-bar.tsx)
 // and the admin's live preview (offer-bar-form.tsx), so the two cannot drift apart. The admin's texts are rendered as
 // plain text (React escapes them). Container queries instead of screen breakpoints: the strip is full width on the site,
 // so it looks the same there, and the admin's 375px preview shows the phone layout even on a desktop screen.

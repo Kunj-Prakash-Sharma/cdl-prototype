@@ -1,4 +1,4 @@
-// Institution codes at checkout (D101, E15-S3 and S6) in a real browser at 375px ("mobile") and desktop, against the TEST
+// Institution codes at checkout (D105, E15-S3 and S6) in a real browser at 375px ("mobile") and desktop, against the TEST
 // database with the fake payments adapter. Needs network access (the Turnstile widget loads from Cloudflare).
 import { expect, test, type Page } from "../support/fixtures";
 import { getCourse } from "../../src/modules/catalog/courses";

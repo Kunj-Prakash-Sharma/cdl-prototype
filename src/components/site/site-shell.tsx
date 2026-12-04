@@ -6,7 +6,7 @@ import { OfferBar } from "@/components/site/offer-bar";
 
 // The learner-facing frame: offer bar, navbar, page, footer. Used by the (public), (learner) and (quiz) route groups.
 // The admin area has its own shell and must not show the public navbar or footer. The offer bar is request-time data
-// (D104), so it streams in after the shell; with no bar, nothing is shown.
+// (D108), so it streams in after the shell; with no bar, nothing is shown.
 export function SiteShell({ children }: { children: React.ReactNode }) {
   return (
     <>

@@ -7,7 +7,7 @@ import { getOfferBarSettings } from "@/modules/commerce/service";
 
 export const metadata: Metadata = { title: "Top bar" };
 
-// The offer bar above every public page (D104). The session and the database are request-time work, so they sit inside
+// The offer bar above every public page (D108). The session and the database are request-time work, so they sit inside
 // Suspense (Cache Components). The layout checks the role too; the save action and the service check it again.
 async function TopBar() {
   const session = await requireAdmin("/admin/coupons/bar");

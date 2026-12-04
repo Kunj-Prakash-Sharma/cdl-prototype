@@ -8,7 +8,7 @@ if (env.NODE_ENV === "production") {
   process.exit(1);
 }
 
-// The local offer bar (D104): the New Year coupon, 25% off any course or bundle until the end of 15 Jan 2027, India time
+// The local offer bar (D108): the New Year coupon, 25% off any course or bundle until the end of 15 Jan 2027, India time
 // (midnight IST = 18:30 UTC the day before), featured in the top bar. In production an admin makes both in /admin.
 const NEW_YEAR = { code: "NEWYEAR26", kind: "percent", value: 25, endsAt: new Date("2027-01-15T18:30:00Z") } as const;
 const NEW_YEAR_BAR = { leadText: "New Year offer:", highlight: "25% off every course" };

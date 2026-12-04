@@ -55,7 +55,7 @@ const MESSAGES: Partial<Record<CommerceErrorCode, string>> = {
   email_invalid: "Please enter a valid email address.",
   login_required: "Please verify your mobile number to continue.",
   details_required: "Please add your name and email to continue.",
-  // Institution codes (D101).
+  // Institution codes (D105).
   code_not_active_yet: "This code is not active yet.",
   code_used: "This code has already been used.",
   code_in_use: "Someone is paying with this code right now. If it's yours, try again in 30 minutes.",
@@ -82,7 +82,7 @@ type Preview = {
   price: PriceBreakdown;
   ownedSlugs: string[];
   offer: Offer | null;
-  /** Null while nobody is logged in (D98): the order step then asks for the mobile too. */
+  /** Null while nobody is logged in (D102): the order step then asks for the mobile too. */
   buyer: BuyerView | null;
 };
 type Phase =
@@ -91,7 +91,7 @@ type Phase =
   | { step: "order" }
   | { step: "code" }
   | { step: "paying" }
-  | { step: "enrolling" } // a ₹0 total: enrolling without the payment page (D101)
+  | { step: "enrolling" } // a ₹0 total: enrolling without the payment page (D105)
   | { step: "pending"; slow: boolean }
   | { step: "failed" }
   | { step: "success" };
@@ -110,7 +110,7 @@ function fieldErrorFor(code: CommerceErrorCode): FieldError {
 }
 
 /**
- * V5 checkout (D92, D95, D97, D98). One order screen: items, price, coupon and the buyer's details. Logged out, it asks
+ * V5 checkout (D92, D99, D101, D102). One order screen: items, price, coupon and the buyer's details. Logged out, it asks
  * for name, email and mobile; Continue sends the OTP, and after the code Razorpay opens at once (it stops on the order
  * screen only when the total or ownership changed). Logged in, it shows where the receipt goes, and Pay opens Razorpay.
  * The payment partner's hosted page is prefilled with the buyer's details, so no card, UPI or bank fields ever sit on
@@ -149,7 +149,7 @@ function CheckoutBody({
   const { container, getToken } = useTurnstile(siteKey);
   const [phase, setPhase] = useState<Phase>({ step: "loading" });
   const [preview, setPreview] = useState<Preview | null>(null);
-  // A code from a slip's QR link is filled in (D101), never applied: the student taps Apply. This body mounts only
+  // A code from a slip's QR link is filled in (D105), never applied: the student taps Apply. This body mounts only
   // after a tap, in the browser, so reading the tab's storage here cannot differ from a server render.
   const [couponInput, setCouponInput] = useState(() => savedOfferCode() ?? "");
   const [appliedCode, setAppliedCode] = useState<string | null>(null);
@@ -158,7 +158,7 @@ function CheckoutBody({
   const [payError, setPayError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // The buyer's details, typed on the order step (D98).
+  // The buyer's details, typed on the order step (D102).
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [digits, setDigits] = useState("");
@@ -418,7 +418,7 @@ function CheckoutBody({
     setPhase({ step: "order" });
   }
 
-  /** A ₹0 total (an institution code, D101): enrol at once, the payment page never opens. */
+  /** A ₹0 total (an institution code, D105): enrol at once, the payment page never opens. */
   async function enrolForFree() {
     const res = await enrolFreeAction({ kind: product.kind, slug: product.slug, couponCode: appliedCode });
     if (res.ok && res.status === "paid") return succeed();
@@ -635,7 +635,7 @@ function CheckoutBody({
     const fieldsReady =
       name.trim().length > 0 && EMAIL_SHAPE.test(email.trim()) && (!loggedOut || PHONE_SHAPE.test(digits));
     const busy = phase.step !== "order" || sending;
-    // A ₹0 total (an institution code, D101): "Enrol for free", and the payment page never opens.
+    // A ₹0 total (an institution code, D105): "Enrol for free", and the payment page never opens.
     const free = price.amountPaise === 0;
 
     return (
@@ -782,7 +782,7 @@ function CheckoutBody({
           )}
         </div>
 
-        {/* The buyer (D97, D98): fields when something is missing or logged out, else where the receipt goes. */}
+        {/* The buyer (D101, D102): fields when something is missing or logged out, else where the receipt goes. */}
         <form
           className="mt-5 border-t border-line pt-4"
           data-testid="checkout-buyer"
@@ -923,7 +923,7 @@ const fieldClass =
   "min-h-12 w-full min-w-0 rounded-[14px] border-[1.5px] border-line bg-white px-4 text-[15px] text-ink transition-[border-color,box-shadow] outline-none placeholder:text-muted focus:border-brand-600 focus:shadow-focus aria-invalid:border-danger";
 
 /**
- * The buyer's name and email (both required to pay, D97), plus the mobile while logged out (D98). The name gets the
+ * The buyer's name and email (both required to pay, D101), plus the mobile while logged out (D102). The name gets the
  * chat's own check on the server; the email is where the receipt goes.
  */
 function BuyerFields({

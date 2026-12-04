@@ -13,7 +13,7 @@ import {
 } from "./offer-actions";
 import { card, CodeStateBadge, Fact, formatWhen, OfferStateBadge, offerFacts } from "./offer-bits";
 
-// One institution offer (D101, E15-S2 and S5): summary, downloads, changes, usage and its codes. Server-rendered; the
+// One institution offer (D105, E15-S2 and S5): summary, downloads, changes, usage and its codes. Server-rendered; the
 // actions are small client islands. Cards, not wide tables, so nothing scrolls sideways at 375px.
 
 const FILTERS: { value: CodeStateFilter; label: string }[] = [
