@@ -34,7 +34,7 @@ export function CourseCard({
   className,
 }: {
   slug: string;
-  /** Bot-check site key for the checkout's OTP step (D97). Public, not a secret. */
+  /** Bot-check site key for the checkout's OTP step (D101). Public, not a secret. */
   siteKey: string;
   /** From the server (commerce entitlements). */
   owned?: boolean;

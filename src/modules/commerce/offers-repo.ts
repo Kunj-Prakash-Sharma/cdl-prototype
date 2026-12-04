@@ -1,4 +1,4 @@
-// PRIVATE to modules/commerce: database access for institution offers (D101). No rules live here (see offers.ts and
+// PRIVATE to modules/commerce: database access for institution offers (D105). No rules live here (see offers.ts and
 // service.ts). All queries go through Drizzle; the few raw fragments are `sql` templates with bound parameters.
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";

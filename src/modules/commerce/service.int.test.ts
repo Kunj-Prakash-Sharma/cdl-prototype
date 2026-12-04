@@ -31,7 +31,7 @@ const NOW = new Date("2026-12-01T10:00:00Z");
 const ADMIN = { role: "admin" as const, userId: "commerce-test-admin" };
 
 let counter = 0;
-/** A learner with a name and a contact email (the checkout needs both, D97); `bare` leaves both empty. */
+/** A learner with a name and a contact email (the checkout needs both, D101); `bare` leaves both empty. */
 async function makeUser(opts: { bare?: boolean; phone?: string } = {}): Promise<string> {
   const id = `commerce-test-${Date.now()}-${counter++}`;
   const name = opts.bare ? "" : "Asha Verma";
@@ -192,7 +192,7 @@ describe("checkout and confirm", () => {
   });
 });
 
-describe("buyer details (D97)", () => {
+describe("buyer details (D101)", () => {
   it("refuses to start a payment without a name or an email, and makes no order", async () => {
     const { deps } = makeDeps();
     const bare = await makeUser({ bare: true });
@@ -238,7 +238,7 @@ describe("buyer details (D97)", () => {
     });
   });
 
-  it("previews the price for a logged-out visitor (D98): no buyer, nothing owned, the offer and coupons still work", async () => {
+  it("previews the price for a logged-out visitor (D102): no buyer, nothing owned, the offer and coupons still work", async () => {
     const { deps } = makeDeps();
     const coupon = await makeCoupon({ value: 10 });
     const plain = ok(await previewCheckout(null, { kind: "course", slug: COURSE }, deps));
@@ -340,7 +340,7 @@ describe("ownership", () => {
     });
     const preview = ok(await previewCheckout(user, { kind: "bundle", slug: BUNDLE.slug }, deps));
     expect(preview.ownedSlugs).toEqual([COURSE]);
-    expect(preview.price.amountPaise).toBe(BUNDLE.price * 100); // same price (D95)
+    expect(preview.price.amountPaise).toBe(BUNDLE.price * 100); // same price (D99)
     expect(preview.product.courses.map((c) => c.slug)).toEqual(BUNDLE.courseSlugs);
     ok(await startCheckout(user, { kind: "bundle", slug: BUNDLE.slug }, deps));
   });
@@ -641,7 +641,7 @@ describe("coupons", () => {
   });
 });
 
-describe("admin purchases list (D100)", () => {
+describe("admin purchases list (D104)", () => {
   const all = { status: "all" as const, q: "", page: 1 };
 
   it("refuses non-admins", async () => {
@@ -709,7 +709,7 @@ describe("admin purchases list (D100)", () => {
   });
 });
 
-describe("once-per-person coupons (D102)", () => {
+describe("once-per-person coupons (D106)", () => {
   const OTHER = "sustainability-esg";
   const product = (slug: string, couponCode: string) => ({ kind: "course" as const, slug, couponCode });
 

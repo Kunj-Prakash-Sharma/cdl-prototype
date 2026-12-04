@@ -5,7 +5,7 @@ import type { OfferSlip, OfferView } from "@/modules/commerce/service";
 import { offerFacts } from "./offer-bits";
 import { PrintButton } from "./print-button";
 
-// Printable slips for an institution offer (D101, E15-S2): A4, 10 slips a page (2 × 5), dashed cut lines. The admin
+// Printable slips for an institution offer (D105, E15-S2): A4, 10 slips a page (2 × 5), dashed cut lines. The admin
 // prints them, or saves them as a PDF from the print window. In print, only the sheets show (the admin shell hides).
 
 const PER_PAGE = 10;

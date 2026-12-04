@@ -1,4 +1,4 @@
-// Razorpay adapter (D92, D95). The only server file that imports the `razorpay` SDK. Hosted Standard Checkout: card and
+// Razorpay adapter (D92, D99). The only server file that imports the `razorpay` SDK. Hosted Standard Checkout: card and
 // bank details are typed on Razorpay's page, never ours. Amounts stay in paise, as Razorpay sends them.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import Razorpay from "razorpay";

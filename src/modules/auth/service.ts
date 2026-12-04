@@ -195,7 +195,7 @@ export async function getLearnerContactEmail(userId: string): Promise<string | n
 export type BuyerContact = { name: string; email: string | null; phone: string | null };
 
 /**
- * The buyer's own name, contact email and phone (D97), for the checkout ("Your details", the receipt line) and the
+ * The buyer's own name, contact email and phone (D101), for the checkout ("Your details", the receipt line) and the
  * hosted checkout's prefill. PII: only ever sent to that same learner's browser; never log it or send it to analytics.
  */
 export async function getBuyerContact(userId: string): Promise<BuyerContact> {
@@ -205,7 +205,7 @@ export async function getBuyerContact(userId: string): Promise<BuyerContact> {
 const MAX_EMAIL_LENGTH = 254;
 
 /**
- * Saves the name and contact email given at checkout (D97). The caller has already run the name check (chat's
+ * Saves the name and contact email given at checkout (D101). The caller has already run the name check (chat's
  * validateName) and normalised the email; here only the basic bounds are enforced again.
  */
 export async function updateBuyerContact(

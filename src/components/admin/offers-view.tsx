@@ -5,7 +5,7 @@ import type { OfferListFilters, OffersListView, OfferView } from "@/modules/comm
 import { CouponsTabs } from "./coupons-tabs";
 import { card, CodeStateBadge, Fact, OfferStateBadge, offerFacts } from "./offer-bits";
 
-// The institution offers list (D101, E15-S5). Server-rendered, no client code: search is a GET form, paging is links.
+// The institution offers list (D105, E15-S5). Server-rendered, no client code: search is a GET form, paging is links.
 // Each offer is a card row (not a wide table) so the page never scrolls sideways at 375px.
 
 function listHref({ q, page }: OfferListFilters): string {

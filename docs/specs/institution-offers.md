@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Owner:** Tanvi
 - **Epic:** E15 (Odoo 5405, stories E15-S1 to E15-S7)
-- **Related decisions:** D84, D95, D96, D97, D98, **D101** (this spec's choices)
+- **Related decisions:** D84, D99, D100, D101, D102, **D105** (this spec's choices)
 
 ## Goal
 When the client visits a school, college or university, an admin creates a discount only for that institution's students in a few clicks. The admin enters how many students the offer is for, the app generates one **single-use code per student**, and the admin prints them as slips (or downloads a CSV). Each code works once, for one student, between a start and an end day, on all products or the selected ones. At 100% off the student enrols free without the payment page.
@@ -15,13 +15,13 @@ When the client visits a school, college or university, an admin creates a disco
 4. **Admin form (S4):** "New institution offer" with a plain-English summary before saving.
 5. **Manage offers (S5):** list with "Used X of N" and a status, search by institution or code, pause/resume, change the end date, generate more, cancel a code, usage numbers.
 6. **Student messages (S6):** a fixed message per refusal; the QR link fills in the checkout's code box.
-7. **Docs and security review (S7):** D101, this spec, `/security-review` before merge.
+7. **Docs and security review (S7):** D105, this spec, `/security-review` before merge.
 
 ## Out of scope
-- Changing coupons: the 90% cap, the one-product limit and max uses stay (D84, D95). Offers are separate.
+- Changing coupons: the 90% cap, the one-product limit and max uses stay (D84, D99). Offers are separate.
 - Stacking a coupon and an offer code (one code per order, as D84).
 - Giving a code back after a refund. A refunded order's code stays used.
-- A server-made PDF file: slips are printed or saved as PDF by the browser, like the report (D101).
+- A server-made PDF file: slips are printed or saved as PDF by the browser, like the report (D105).
 - Student names or phones on the CSV or slips.
 
 ## Data model (`src/modules/commerce/schema.ts`, migration 0009)

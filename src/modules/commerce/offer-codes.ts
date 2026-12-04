@@ -1,4 +1,4 @@
-// Making institution codes (D101). Server only: it needs a cryptographically secure random source, so a code cannot be
+// Making institution codes (D105). Server only: it needs a cryptographically secure random source, so a code cannot be
 // predicted from the ones on other slips.
 import { randomInt } from "node:crypto";
 import { CODE_ALPHABET, CODE_RANDOM_LENGTH } from "./offers";

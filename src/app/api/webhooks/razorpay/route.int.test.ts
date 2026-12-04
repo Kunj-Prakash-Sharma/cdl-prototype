@@ -22,7 +22,7 @@ const cleanup = async () => {
 };
 beforeEach(async () => {
   await cleanup();
-  // A name and a contact email: the checkout needs both (D97).
+  // A name and a contact email: the checkout needs both (D101).
   await db.execute(
     sql`insert into auth_user (id, name, email, "contactEmail") values (${USER}, 'Webhook Buyer', 'webhook-route@phone.invalid', 'buyer@example.com')`,
   );

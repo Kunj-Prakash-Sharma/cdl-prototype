@@ -14,7 +14,7 @@ import {
 import { istDate } from "@/modules/commerce/offers";
 import type { CommerceResult, OfferRuleError } from "@/modules/commerce/types";
 
-// The interactive bits of an institution offer's page (D101, E15-S2 and S5). The page itself is a server component;
+// The interactive bits of an institution offer's page (D105, E15-S2 and S5). The page itself is a server component;
 // after each change it reloads from the server, so it always shows what was saved.
 
 const REASONS: Partial<Record<OfferRuleError, string>> = {

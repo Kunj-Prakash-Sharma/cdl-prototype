@@ -60,7 +60,7 @@ describe("checkCoupon", () => {
   });
 });
 
-describe("once per person (D102)", () => {
+describe("once per person (D106)", () => {
   it("refuses a learner who already used a once-per-person coupon, after the other checks", () => {
     const once = rule({ oncePerLearner: true });
     expect(checkCoupon(once, course, NOW, false)).toEqual({ ok: true });

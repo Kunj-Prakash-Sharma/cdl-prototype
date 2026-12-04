@@ -2,7 +2,7 @@ import { cn } from "@/lib/format";
 import { dateRangeText, discountLabel, productsText } from "@/modules/commerce/offers";
 import type { CodeState, OfferState, OfferView } from "@/modules/commerce/service";
 
-// Small server-rendered pieces shared by the offers list and an offer's page (D101).
+// Small server-rendered pieces shared by the offers list and an offer's page (D105).
 
 export const card = "rounded-3xl bg-white shadow-soft ring-1 ring-slate-200/80";
 

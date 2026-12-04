@@ -1,4 +1,4 @@
-// Institution offer rules (D101, docs/specs/institution-offers.md). Pure functions: no database, no clock (the caller
+// Institution offer rules (D105, docs/specs/institution-offers.md). Pure functions: no database, no clock (the caller
 // passes `now`), no Node APIs, so the admin form can use the same summary and prefix rules in the browser.
 // Code generation needs a secure random source and lives in offer-codes.ts (server only).
 import { formatPaise } from "@/lib/format";

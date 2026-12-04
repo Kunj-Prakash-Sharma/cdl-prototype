@@ -1,4 +1,4 @@
-// Integration test for institution offers (D101): real commerce service + real Postgres (the `self_test` database).
+// Integration test for institution offers (D105): real commerce service + real Postgres (the `self_test` database).
 // The gateway, queue and analytics are injected fakes. Run with: npm run test:int
 import { eq, inArray, like, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";

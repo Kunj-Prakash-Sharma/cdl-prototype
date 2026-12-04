@@ -1,4 +1,4 @@
-// Once-per-person coupons (D102) in a real browser at 375px ("mobile") and desktop, against the TEST database with the
+// Once-per-person coupons (D106) in a real browser at 375px ("mobile") and desktop, against the TEST database with the
 // fake payments adapter. Needs network access (the Turnstile widget loads from Cloudflare).
 import { expect, revealStreamedBoundariesAtOnce, test, type Browser, type Page } from "../support/fixtures";
 import { getCourse } from "../../src/modules/catalog/courses";

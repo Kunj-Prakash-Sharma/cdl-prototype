@@ -94,7 +94,7 @@ export async function awayFromChat(nationalNumber: string, minutes: number): Pro
 }
 
 /**
- * An institution offer (D101) with `count` fresh codes, made straight in the test database (the admin screens have their
+ * An institution offer (D105) with `count` fresh codes, made straight in the test database (the admin screens have their
  * own spec). Runs from yesterday to next week, India time does not matter at that range. Returns the codes as printed.
  */
 export async function createOfferCodes(opts: {

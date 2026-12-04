@@ -46,7 +46,7 @@ export function CourseExperience({
   siteKey,
 }: {
   slug: string;
-  /** Bot-check site key for the checkout's OTP step (D97). Public, not a secret. */
+  /** Bot-check site key for the checkout's OTP step (D101). Public, not a secret. */
   siteKey: string;
   /** null while the server reads the entitlements: no price or progress is shown yet (no flash of the wrong state). */
   owned: boolean | null;

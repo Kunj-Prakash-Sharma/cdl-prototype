@@ -2,7 +2,7 @@
 
 // Browser side of the payments integration: the only browser code that knows the vendor. It opens the hosted checkout
 // (D92): card, UPI and bank details are typed on the gateway's own page. The buyer's verified phone, email and name are
-// prefilled (D97), with phone and email read-only, so the paying number and receipt address match our records.
+// prefilled (D101), with phone and email read-only, so the paying number and receipt address match our records.
 import { FAKE_VALID_SIGNATURE } from "./fake-signature";
 import type { CheckoutParams, CheckoutPrefill } from "./types";
 
@@ -56,7 +56,7 @@ function loadRazorpay(): Promise<RazorpayConstructor> {
 }
 
 /**
- * Razorpay's prefill options (D97). A field is locked only when we actually fill it, so the learner is never stuck with
+ * Razorpay's prefill options (D101). A field is locked only when we actually fill it, so the learner is never stuck with
  * an empty read-only box.
  */
 export function razorpayPrefill(prefill: CheckoutPrefill | undefined) {

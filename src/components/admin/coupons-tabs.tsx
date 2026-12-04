@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { cn } from "@/lib/format";
 
-// The two parts of the admin coupons section: shared coupons and institution offers (D101).
+// The two parts of the admin coupons section: shared coupons and institution offers (D105).
 const TABS = [
   { key: "coupons", label: "Coupons", href: "/admin/coupons" },
   { key: "offers", label: "Institution offers", href: "/admin/coupons/offers" },
