@@ -68,6 +68,11 @@ export interface PaymentsProvider {
   getStatus(providerRef: string): Promise<PaymentStatus>;
   /** Refunds a payment (by its payment ref). Unused in Phase 1: refunds are issued from the gateway dashboard. */
   refund(paymentRef: string, amountPaise: number): Promise<{ refundRef: string }>;
+  /**
+   * Where an admin opens this payment in the gateway's own dashboard (D104): the payment when there is one, else the
+   * gateway order. Null when the gateway has no dashboard (fake) or the refs do not look like the gateway's ids.
+   */
+  dashboardUrl(refs: { paymentRef: string | null; providerRef: string | null }): string | null;
 }
 
 /** Thrown by `parseWebhook` for a missing or wrong signature, so callers can tell it from a bug. */

@@ -11,7 +11,7 @@ type Item = { label: string; href: string | null; icon: LucideIcon };
 const ITEMS: Item[] = [
   { label: "Users", href: "/admin/users", icon: Users },
   { label: "Courses", href: "/admin/courses", icon: BookOpen },
-  { label: "Purchases", href: null, icon: CreditCard },
+  { label: "Purchases", href: "/admin/purchases", icon: CreditCard },
   { label: "Callbacks", href: "/admin/callbacks", icon: PhoneCall },
   { label: "Coupons", href: "/admin/coupons", icon: TicketPercent },
 ];

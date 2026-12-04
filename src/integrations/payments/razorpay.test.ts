@@ -154,3 +154,22 @@ describe("razorpay parseWebhook", () => {
     expect(make().parseWebhook(raw, headers)?.eventId).toBe("order.paid:pay_P1");
   });
 });
+
+describe("razorpay dashboardUrl", () => {
+  it("links the payment, or the gateway order when there is no payment yet", () => {
+    const p = make();
+    expect(p.dashboardUrl({ paymentRef: "pay_P1abc", providerRef: "order_O1" })).toBe(
+      "https://dashboard.razorpay.com/app/payments/pay_P1abc",
+    );
+    expect(p.dashboardUrl({ paymentRef: null, providerRef: "order_O1" })).toBe(
+      "https://dashboard.razorpay.com/app/orders/order_O1",
+    );
+  });
+
+  it("gives no link for missing or odd-looking ids (they end up in an href)", () => {
+    const p = make();
+    expect(p.dashboardUrl({ paymentRef: null, providerRef: null })).toBeNull();
+    expect(p.dashboardUrl({ paymentRef: "pay_x/../../evil", providerRef: "javascript:alert(1)" })).toBeNull();
+    expect(p.dashboardUrl({ paymentRef: "order_O1", providerRef: null })).toBeNull();
+  });
+});

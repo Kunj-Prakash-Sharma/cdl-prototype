@@ -16,6 +16,7 @@ import {
   getOrderStatus,
   grantAccess,
   hasAccess,
+  listOrdersForAdmin,
   listAccess,
   offerFor,
   ownedCourseSlugs,
@@ -686,5 +687,72 @@ describe("coupons", () => {
       ok: false,
       code: "forbidden",
     });
+  });
+});
+
+describe("admin purchases list (D104)", () => {
+  const all = { status: "all" as const, q: "", page: 1 };
+
+  it("refuses non-admins", async () => {
+    expect(await listOrdersForAdmin({ role: "learner", userId: "x" }, all)).toEqual({ ok: false, code: "forbidden" });
+  });
+
+  it("lists orders with the buyer name, coupon and status; filters by status and exact search; totals net of refunds", async () => {
+    const { deps } = makeDeps();
+    const before = ok(await listOrdersForAdmin(ADMIN, all, deps)).view.stats;
+
+    const user = await makeUser();
+    const coupon = await makeCoupon({ value: 10 });
+    const paid = await buy(user, { kind: "course", slug: COURSE, couponCode: coupon.code }, deps);
+    const refunded = await buy(user, { kind: "bundle", slug: BUNDLE.slug }, deps);
+    const refundedOrder = await orderRow(refunded.started.orderId);
+    await applyPaymentEvent(
+      event({ type: "refund.processed", paymentRef: refunded.paymentRef, amountPaise: refundedOrder.amountPaise }),
+      deps,
+    );
+    const pending = ok(await startCheckout(await makeUser(), { kind: "course", slug: COURSE }, deps));
+    const paidOrder = await orderRow(paid.started.orderId);
+
+    const byPayment = ok(await listOrdersForAdmin(ADMIN, { ...all, q: paid.paymentRef }, deps)).view;
+    expect(byPayment.total).toBe(1);
+    expect(byPayment.rows[0]).toMatchObject({
+      id: paidOrder.id,
+      buyerName: "Asha Verma",
+      status: "paid",
+      couponCode: coupon.code,
+      discountPaise: paidOrder.discountPaise,
+      amountPaise: paidOrder.amountPaise,
+      paymentRef: paid.paymentRef,
+      dashboardUrl: null, // the fake gateway has no dashboard
+    });
+    expect(paidOrder.discountPaise).toBeGreaterThan(0);
+
+    // A coupon code matches whatever the case; our order id matches too.
+    const byCoupon = ok(await listOrdersForAdmin(ADMIN, { ...all, q: coupon.code.toLowerCase() }, deps)).view;
+    expect(byCoupon.rows.map((r) => r.id)).toEqual([paidOrder.id]);
+    const byId = ok(await listOrdersForAdmin(ADMIN, { ...all, q: refundedOrder.id }, deps)).view;
+    expect(byId.rows.map((r) => r.status)).toEqual(["refunded"]);
+
+    const pendingOnly = ok(await listOrdersForAdmin(ADMIN, { ...all, status: "created" }, deps)).view;
+    expect(pendingOnly.rows.map((r) => r.id)).toContain(pending.orderId);
+    expect(pendingOnly.rows.every((r) => r.status === "created")).toBe(true);
+
+    const after = ok(await listOrdersForAdmin(ADMIN, all, deps)).view.stats;
+    expect(after.paidOrders - before.paidOrders).toBe(1);
+    expect(after.netRevenuePaise - before.netRevenuePaise).toBe(paidOrder.amountPaise); // the refund nets to zero
+    expect(after.refundedPaise - before.refundedPaise).toBe(refundedOrder.amountPaise);
+    expect(after.netRevenueLast7DaysPaise - before.netRevenueLast7DaysPaise).toBe(paidOrder.amountPaise);
+  });
+
+  it("links each order to the gateway's dashboard only for the gateway that made it", async () => {
+    const { deps } = makeDeps();
+    const { paymentRef } = await buy(await makeUser(), { kind: "course", slug: COURSE }, deps);
+    const linked = { ...deps, payments: { ...fakePayments, dashboardUrl: () => "https://dashboard.example/pay" } };
+    const row = ok(await listOrdersForAdmin(ADMIN, { ...all, q: paymentRef }, linked)).view.rows[0]!;
+    expect(row.dashboardUrl).toBe("https://dashboard.example/pay");
+    const otherGateway = ok(
+      await listOrdersForAdmin(ADMIN, { ...all, q: paymentRef }, { ...linked, provider: "razorpay" }),
+    );
+    expect(otherGateway.view.rows[0]!.dashboardUrl).toBeNull();
   });
 });

@@ -72,6 +72,41 @@ export type ProductView = {
 /** The learner's own name and contact email, as the checkout shows them (D101). "" / null when not given yet. */
 export type BuyerView = { name: string; email: string | null };
 
+/** One order as the admin purchases list shows it (D104). Plain data. */
+export type AdminOrderRow = {
+  id: string;
+  productKind: ProductKind;
+  productTitle: string;
+  /** The buyer's name (PII, admin screen only). "" when they never gave one. */
+  buyerName: string;
+  pricePaise: number;
+  discountPaise: number;
+  amountPaise: number;
+  refundedPaise: number;
+  couponCode: string | null;
+  status: OrderStatus;
+  paymentRef: string | null;
+  providerRef: string | null;
+  /** This payment in the gateway's dashboard, or null (fake gateway, or no gateway id yet). */
+  dashboardUrl: string | null;
+  createdAt: string; // ISO
+  paidAt: string | null; // ISO
+};
+
+export type AdminOrdersView = {
+  rows: AdminOrderRow[];
+  total: number; // matching the filters
+  page: number;
+  pageCount: number;
+  stats: {
+    /** Paid and refunded orders, minus what was refunded. */
+    netRevenuePaise: number;
+    paidOrders: number;
+    netRevenueLast7DaysPaise: number;
+    refundedPaise: number;
+  };
+};
+
 /** A coupon as the admin list shows it. */
 export type CouponView = {
   id: string;
