@@ -1,4 +1,4 @@
-// Pure helpers for the admin purchases list (D100): turn raw URL params into safe filters. No database, no Next.
+// Pure helpers for the admin purchases list (D104): turn raw URL params into safe filters. No database, no Next.
 
 import { ORDER_STATUSES, type OrderStatus } from "./types";
 

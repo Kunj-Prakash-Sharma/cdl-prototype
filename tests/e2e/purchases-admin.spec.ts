@@ -1,4 +1,4 @@
-// The admin purchases list (D100) in a real browser (375px "mobile" and "desktop" projects), against the TEST database
+// The admin purchases list (D104) in a real browser (375px "mobile" and "desktop" projects), against the TEST database
 // with the fake payments adapter. Covers the whole loop: an admin makes a coupon, a learner pays with it, and the order
 // shows on /admin/purchases. Needs network access (the Turnstile widget loads from Cloudflare).
 import { expect, revealStreamedBoundariesAtOnce, test, type Browser, type Page } from "../support/fixtures";

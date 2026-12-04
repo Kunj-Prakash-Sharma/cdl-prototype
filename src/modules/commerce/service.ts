@@ -1,6 +1,6 @@
 // PUBLIC interface of modules/commerce. Pages, actions, the webhook route and the worker import only this file.
 // Functions never throw for expected cases: they return `{ ok: true, ... }` or `{ ok: false, code }`.
-// Rules (docs/specs/payments.md, D17, D84, D95):
+// Rules (docs/specs/payments.md, D17, D84, D99):
 // - Prices come only from the catalog (server) plus a coupon; the browser sends a kind, a slug and a code, never an amount.
 // - Orders (what was bought) and entitlements (what may be opened) are separate. Access = an active entitlement.
 // - A payment is granted by the browser confirm (signature checked) OR the webhook; both are idempotent, and the
@@ -61,7 +61,7 @@ export type CommerceDeps = {
   enqueue: (job: string, payload: object, options?: { singletonKey?: string }) => Promise<void>;
   track: typeof analytics.track;
   now: () => Date;
-  /** The buyer's name, contact email and phone (PII), read through auth's service (D97). */
+  /** The buyer's name, contact email and phone (PII), read through auth's service (D101). */
   buyerContact: (userId: string) => Promise<BuyerContact>;
 };
 
@@ -154,8 +154,8 @@ export async function offerFor(
 /**
  * The price breakdown for the checkout's review step, and which of the product's courses the learner already owns (for
  * the "you already own X" note). With no coupon typed, it also says whether the advertised `offerCode` works here, so
- * the checkout can suggest it. `buyer` is the learner's own name and email (D97), so the checkout knows whether to ask
- * for them and where the receipt goes. With no `userId` (nobody logged in yet, D98) the price still shows; `buyer` is then
+ * the checkout can suggest it. `buyer` is the learner's own name and email (D101), so the checkout knows whether to ask
+ * for them and where the receipt goes. With no `userId` (nobody logged in yet, D102) the price still shows; `buyer` is then
  * null and nothing is owned. Creates nothing.
  */
 export async function previewCheckout(
@@ -191,9 +191,9 @@ export async function previewCheckout(
 
 /**
  * Makes our order and the gateway order, and returns what the browser needs to open the hosted checkout. A single course
- * the learner already owns is refused; a bundle that overlaps owned courses is allowed (same price, D95). The coupon is
+ * the learner already owns is refused; a bundle that overlaps owned courses is allowed (same price, D99). The coupon is
  * checked again here, so one switched off after the preview is refused. The buyer must have a name and a contact email
- * (D97: the receipt needs an address); the hosted checkout is prefilled with them and the verified phone.
+ * (D101: the receipt needs an address); the hosted checkout is prefilled with them and the verified phone.
  */
 export async function startCheckout(
   userId: string,
@@ -519,7 +519,7 @@ export async function setCouponActive(
   return { ok: true, coupon: toCouponView(row) };
 }
 
-// ---- Admin: purchases (D100). The page calls requireAdmin() first; this is the second lock -------------------------
+// ---- Admin: purchases (D104). The page calls requireAdmin() first; this is the second lock -------------------------
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 

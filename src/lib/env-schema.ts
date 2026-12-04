@@ -45,7 +45,7 @@ const schema = z
     // Integration adapters (src/integrations). Add vendor names as adapters land.
     SMS_PROVIDER: provider([]),
     PAYMENTS_PROVIDER: provider(["razorpay"]),
-    // Razorpay (D92, D95). Required when PAYMENTS_PROVIDER=razorpay. None is NEXT_PUBLIC_: the key id reaches the
+    // Razorpay (D92, D99). Required when PAYMENTS_PROVIDER=razorpay. None is NEXT_PUBLIC_: the key id reaches the
     // browser only inside the checkout params the server hands out; the two secrets never leave the server.
     RAZORPAY_KEY_ID: z.string().min(1).optional(),
     RAZORPAY_KEY_SECRET: z.string().min(1).optional(),

@@ -13,7 +13,7 @@ import { CourseCard } from "./course-card";
 
 /**
  * `ownedSlugs` comes from the server (commerce entitlements); null while it loads or for a visitor not logged in.
- * `siteKey` is the bot-check site key for the checkout's OTP step (D97; public, not a secret).
+ * `siteKey` is the bot-check site key for the checkout's OTP step (D101; public, not a secret).
  */
 export function CourseCatalog({ ownedSlugs, siteKey }: { ownedSlugs: string[] | null; siteKey: string }) {
   const [checkout, setCheckout] = useState<CheckoutProduct | null>(null);

@@ -220,7 +220,7 @@ export async function hasActiveEntitlement(userId: string, courseSlug: string): 
   return row != null;
 }
 
-// ---- Admin: purchases (D100) ---------------------------------------------------------------------------------------
+// ---- Admin: purchases (D104) ---------------------------------------------------------------------------------------
 
 export type AdminOrderQuery = {
   status: OrderRow["status"] | null;

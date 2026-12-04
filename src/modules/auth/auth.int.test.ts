@@ -200,7 +200,7 @@ describe("verify and session", () => {
     expect(await updateProfileName(userId, "x".repeat(31))).toMatchObject({ ok: false, code: "invalid_input" });
   });
 
-  it("saves the checkout's name and contact email together, and reads them back with the phone (D97)", async () => {
+  it("saves the checkout's name and contact email together, and reads them back with the phone (D101)", async () => {
     await login();
     const { userId } = (await getSession())!;
     expect(await getBuyerContact(userId)).toEqual({ name: "", email: null, phone: `+91${LEARNER}` });

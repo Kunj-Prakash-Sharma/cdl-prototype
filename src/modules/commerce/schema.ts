@@ -1,4 +1,4 @@
-// Orders, entitlements, coupons and processed webhook events (docs/specs/payments.md, D17, D84, D95).
+// Orders, entitlements, coupons and processed webhook events (docs/specs/payments.md, D17, D84, D99).
 // Boundary exception, same as leads/schema.ts: this file imports `authUser` for the foreign keys ONLY. No commerce code
 // reads or writes auth tables; it goes through auth/service.ts.
 // No PII columns: orders hold our ids, the gateway's ids, amounts and a snapshot of what was sold.
@@ -38,7 +38,7 @@ export const coupons = pgTable(
     productSlug: text("product_slug"),
     endsAt: at("ends_at").notNull(),
     maxUses: integer("max_uses"),
-    usedCount: integer("used_count").notNull().default(0), // counted on paid (D95)
+    usedCount: integer("used_count").notNull().default(0), // counted on paid (D99)
     active: boolean("active").notNull().default(true),
     createdBy: text("created_by").references(() => authUser.id, { onDelete: "set null" }),
     createdAt: at("created_at").notNull().defaultNow(),

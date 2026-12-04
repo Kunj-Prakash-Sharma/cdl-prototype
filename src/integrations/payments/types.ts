@@ -17,7 +17,7 @@ export interface PaymentEvent {
 }
 
 /**
- * The buyer's own details, filled in on the hosted checkout so they type nothing again (D97). PII: it goes only to that
+ * The buyer's own details, filled in on the hosted checkout so they type nothing again (D101). PII: it goes only to that
  * buyer's browser and the hosted page, never to the gateway's order API, its notes, or our logs. `contact` is E.164.
  */
 export type CheckoutPrefill = { name: string; email: string; contact: string | null };
@@ -69,7 +69,7 @@ export interface PaymentsProvider {
   /** Refunds a payment (by its payment ref). Unused in Phase 1: refunds are issued from the gateway dashboard. */
   refund(paymentRef: string, amountPaise: number): Promise<{ refundRef: string }>;
   /**
-   * Where an admin opens this payment in the gateway's own dashboard (D100): the payment when there is one, else the
+   * Where an admin opens this payment in the gateway's own dashboard (D104): the payment when there is one, else the
    * gateway order. Null when the gateway has no dashboard (fake) or the refs do not look like the gateway's ids.
    */
   dashboardUrl(refs: { paymentRef: string | null; providerRef: string | null }): string | null;
