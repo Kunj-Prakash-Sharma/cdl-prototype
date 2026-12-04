@@ -59,3 +59,7 @@ CLAUDE.local.md
 
 # local screenshots (ui-port checks)
 /.shots/
+
+# build output of a custom dist dir
+/.next-build/
+/e2e-results/

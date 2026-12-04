@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Logo } from "@/components/ui/misc";
 import { brand } from "@/config/brand";
+import { helpline } from "@/config/helpline";
 
 // V5 footer, dark single-row form (D91). Privacy, Terms and Refunds links are added when those pages exist.
 const LINKS = [
@@ -27,6 +28,20 @@ export function Footer() {
           ))}
         </nav>
         <p className="w-full text-[13px] text-white/60 sm:w-auto">© 2026 {brand.name} · India</p>
+        <p className="w-full border-t border-white/10 pt-4 text-[13px] text-white/70" data-testid="footer-helpline">
+          {helpline.prompt}{" "}
+          <a
+            href={helpline.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-white underline underline-offset-2"
+          >
+            {helpline.name}
+          </a>{" "}
+          <a href={`tel:${helpline.phone}`} className="font-semibold text-white">
+            {helpline.phoneDisplay}
+          </a>
+        </p>
       </div>
     </footer>
   );

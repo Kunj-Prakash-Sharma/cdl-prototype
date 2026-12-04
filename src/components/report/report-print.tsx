@@ -422,7 +422,7 @@ export function ReportPrint({ report }: { report: LatestReport }) {
         <p className="mt-2 grid grid-cols-[150px_1fr] gap-5 border-y border-mist py-3 text-[13px] leading-[1.55]">
           <b className="text-ink">Feeling low?</b>
           <span className="text-body">
-            {helpline.name}: <b className="text-ink">{helpline.phoneDisplay}</b>
+            {helpline.name}: <b className="text-ink">{helpline.phoneDisplay}</b> · {helpline.url}
             {helpline.placeholder && <span className="ml-2 text-xs font-bold text-sun-700">placeholder</span>}
           </span>
         </p>

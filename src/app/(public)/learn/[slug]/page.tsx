@@ -1,26 +1,31 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
+import type { Metadata } from "next";
 import { connection } from "next/server";
 import { CourseExperience } from "@/components/learn/course-experience";
+import { RealCourse, RealCourseSkeleton } from "@/components/learn/real-course";
 import { env } from "@/lib/env";
 import { getSession } from "@/modules/auth/service";
-import { COURSES, getCourse } from "@/modules/catalog/courses";
-import { bundlesForCourse } from "@/modules/catalog/service";
+import { COURSES } from "@/modules/catalog/courses";
+import { sampleSummaryFor } from "@/modules/catalog/course-summary";
+import { bundlesForCourse, getCourseSummary } from "@/modules/catalog/service";
 import { hasAccess, offerFor } from "@/modules/commerce/service";
 
 // Everything on this page depends on the slug, so the shared App Shell (Partial Prefetching) would be an empty
 // skeleton. Let navigation wait for the course instead; reading params outside Suspense also keeps notFound() a real 404.
 export const instant = false;
 
+// Only the sample courses are built ahead of time. A real course is a database row (D98), so its page is made on the
+// first request for its slug.
 export function generateStaticParams() {
   return COURSES.map((c) => ({ slug: c.slug }));
 }
 
 export async function generateMetadata({ params }: PageProps<"/learn/[slug]">): Promise<Metadata> {
   const { slug } = await params;
-  const course = getCourse(slug);
-  return { title: course?.title ?? "Course", description: course?.tagline };
+  const course = await getCourseSummary(slug);
+  // A draft's name must not leak into the page title of a page that is not found for visitors.
+  if (!course || course.state !== "published") return { title: "Course" };
+  return { title: course.title, description: course.tagline };
 }
 
 // The bot-check site key for the checkout's OTP step (public; the test key outside production, as on /login).
@@ -44,12 +49,22 @@ async function CourseWithOwnership({ slug }: { slug: string }) {
 
 export default async function CoursePage({ params }: PageProps<"/learn/[slug]">) {
   const { slug } = await params;
-  if (!getCourse(slug)) notFound();
+  // A sample course reads no course data from the database, only the learner's ownership (inside Suspense).
+  if (sampleSummaryFor(slug)) {
+    return (
+      <Suspense
+        fallback={<CourseExperience slug={slug} owned={null} bundles={bundlesForCourse(slug)} siteKey={SITE_KEY} />}
+      >
+        <CourseWithOwnership slug={slug} />
+      </Suspense>
+    );
+  }
+  // Anything else is a real course (or nothing): it reads the database at request time, so inside Suspense. RealCourse
+  // answers "not found" for an unknown slug and for a course that is not published (admins excepted). Real courses are
+  // not sold yet (checkout sells sample courses and bundles only, D99).
   return (
-    <Suspense
-      fallback={<CourseExperience slug={slug} owned={null} bundles={bundlesForCourse(slug)} siteKey={SITE_KEY} />}
-    >
-      <CourseWithOwnership slug={slug} />
+    <Suspense fallback={<RealCourseSkeleton />}>
+      <RealCourse slug={slug} />
     </Suspense>
   );
 }

@@ -24,7 +24,7 @@ When the client visits a school, college or university, an admin creates a disco
 - A server-made PDF file: slips are printed or saved as PDF by the browser, like the report (D105).
 - Student names or phones on the CSV or slips.
 
-## Data model (`src/modules/commerce/schema.ts`, migration 0009)
+## Data model (`src/modules/commerce/schema.ts`, migration 0015)
 
 | Table | Columns | Notes |
 |---|---|---|

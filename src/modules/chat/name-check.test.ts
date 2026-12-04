@@ -128,6 +128,17 @@ describe("validateName: blocked words", () => {
     "Sûicide", // accent
     "k i l l  m y s e l f", // spread out
     "end my life",
+    "kill",
+    "Kill.",
+    "die",
+    "DEAD",
+    "kill me",
+    "end it all",
+    "hang myself",
+    "better off dead",
+    "I don't want to live",
+    "i wanna die",
+    "take my own life",
     "Mujhe marna hai",
     "main jeena nahi chahta",
     "मैं मरना चाहता हूँ",
@@ -158,7 +169,7 @@ describe("validateName: blocked words", () => {
 
   it("does not block harmless names that only contain a blocked term as part of a word", () => {
     // whole-word matching: "Diego" contains "die" and "Shitij" starts with "shit", but neither is a blocked word
-    for (const name of ["Diego", "Dieter", "Ida", "Cassidy", "Shitij"]) {
+    for (const name of ["Diego", "Dieter", "Ida", "Cassidy", "Shitij", "Killian", "Deadra", "Kilimanjaro"]) {
       expect(validateName(name).ok, name).toBe(true);
     }
   });
