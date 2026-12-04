@@ -141,6 +141,31 @@ describe("linking a guest to a phone", () => {
     expect(await linkedGuestIds(existing)).toEqual([guest]);
   });
 
+  it("never replaces a name the learner already has with the guest's typed name", async () => {
+    await verifyAs(PHONE);
+    const existing = (await getSession())!.userId;
+    expect(await updateProfileName(existing, "Meera")).toEqual({ ok: true });
+    jar.clear();
+    await db.execute(sql`truncate auth_otp_throttle`);
+    const guest = await guestId();
+    expect(await updateProfileName(guest, "Asha")).toEqual({ ok: true });
+    await verifyAs(PHONE);
+    const learner = await getSession();
+    expect(learner?.userId).toBe(existing);
+    expect(learner?.name).toBe("Meera");
+    expect(await linkedGuestIds(existing)).toEqual([guest]); // the quiz still moves over, only the name stays
+  });
+
+  it("does not link a guest to an admin: no name, no link", async () => {
+    const guest = await guestId();
+    expect(await updateProfileName(guest, "Asha")).toEqual({ ok: true });
+    await verifyAs("9000000001"); // ADMIN_PHONES in this test file
+    const admin = (await getSession())!;
+    expect(admin.userId).not.toBe(guest);
+    expect(admin.name).toBe("");
+    expect(await linkedGuestIds(admin.userId)).toEqual([]);
+  });
+
   it("does not link anyone when a learner with no guest logs in", async () => {
     await verifyAs(PHONE);
     expect(await linkedGuestIds((await getSession())!.userId)).toEqual([]);

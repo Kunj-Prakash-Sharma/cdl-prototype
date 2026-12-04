@@ -71,6 +71,7 @@ export const CHAT_ERROR_CODES = [
   "not_allowed", // for example retrying a stage that is not marked invalid
   "name_format", // the name is not letters, apostrophe, hyphen or space, or is too long (ask again)
   "name_blocked", // the name hit the blocked-word list: stop screen with the helpline, attempt ended
+  "cooldown", // a self-harm phrase ended the quiz a short while ago: wait (see retryAfterSec) before starting again
   "rate_limited", // too many answers in a minute (see retryAfterSec)
   "unknown", // anything unexpected (for example an attempt whose question set is missing)
 ] as const;

@@ -33,6 +33,8 @@ export interface EventMap {
   payment_succeeded: { productId: string; amountPaise: number; gatewayResult: string };
   payment_failed: { productId: string; amountPaise: number; gatewayResult: string };
   lesson_completed: { courseId: string; lessonId: string };
+  /** A learner got a download link for a lesson resource (D97). Ids only: never the file name or the link. */
+  resource_downloaded: { courseId: string; lessonId: string };
 }
 
 export type EventName = keyof EventMap;

@@ -20,12 +20,12 @@ async function learnerAsksForCallback(page: Page): Promise<string> {
   return phone;
 }
 
-async function adminPage(browser: Browser, projectName: string, repeatEachIndex: number): Promise<Page> {
+async function adminPage(browser: Browser, projectName: string, repeatEachIndex: number, retry: number): Promise<Page> {
   const context = await browser.newContext();
   await context.addInitScript(revealStreamedBoundariesAtOnce);
   const page = await context.newPage();
   // Index 0 of each project is used by the auth tests; this spec takes the next one (up to 2 repeat rounds).
-  await openChat(page, e2eAdminPhone(projectName, repeatEachIndex + 1));
+  await openChat(page, e2eAdminPhone(projectName, repeatEachIndex + 1, retry));
   return page;
 }
 
@@ -34,7 +34,7 @@ test.describe("admin callbacks", () => {
 
   test("an admin sees the request, changes its status and downloads the CSV", async ({ page, browser }, testInfo) => {
     const phone = await learnerAsksForCallback(page);
-    const admin = await adminPage(browser, testInfo.project.name, testInfo.repeatEachIndex);
+    const admin = await adminPage(browser, testInfo.project.name, testInfo.repeatEachIndex, testInfo.retry);
 
     await admin.goto("/admin/callbacks");
     await expect(admin.getByRole("heading", { name: "Callbacks", level: 1 })).toBeVisible();

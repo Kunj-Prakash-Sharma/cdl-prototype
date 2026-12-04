@@ -7,7 +7,14 @@ import { redirect } from "next/navigation";
 import { GuestStart } from "@/components/discover/guest-start";
 import { env } from "@/lib/env";
 import { getVisitor } from "@/modules/auth/service";
-import { getLatestResult, getResumeOffer, hasOpenAttempt, startOrResumeAttempt } from "@/modules/chat/service";
+import { StopCooldown } from "@/components/discover/status-screens";
+import {
+  getLatestResult,
+  getResumeOffer,
+  hasOpenAttempt,
+  startOrResumeAttempt,
+  stopCooldownSec,
+} from "@/modules/chat/service";
 
 export const metadata: Metadata = {
   title: `Chat with ${brand.guideName}`,
@@ -16,7 +23,7 @@ export const metadata: Metadata = {
 
 // Reading the session and the database is request-time work, so it sits in its own Suspense boundary (Cache
 // Components: next dev reports "blocking-prerender-dynamic" when a page does this outside one). Anyone can take the
-// quiz (D78): a verified learner, or a guest. A visitor with no session sees the Start screen, which makes the guest.
+// quiz (D78): a verified learner, or a guest. A visitor with no session gets a guest made for them as the page opens (GuestStart, no button to press).
 export default function DiscoverPage() {
   return (
     <Suspense fallback={<div className="min-h-[60vh]" aria-busy="true" />}>
@@ -35,11 +42,15 @@ async function Discover() {
         siteKey={env.TURNSTILE_SITE_KEY ?? "1x00000000000000000000BB"}
         title={`Chat with ${brand.guideName}`}
         lead="A few quick questions, then your personal career report."
-        button="Start"
+        button="Try again"
       />
     );
   }
   const learner = { userId: visitor.userId, name: visitor.name };
+
+  // A self-harm phrase ended the last quiz a short while ago: show the helpline popup until the cooldown is over.
+  const waitSec = await stopCooldownSec(learner.userId);
+  if (waitSec > 0) return <StopCooldown waitSec={waitSec} />;
 
   // A learner who finished and has nothing open sees the saved result (with a retake button), not a new empty attempt.
   const latest = await getLatestResult(learner.userId);
@@ -71,6 +82,7 @@ async function Discover() {
       key={started.attemptId}
       attemptId={started.attemptId}
       initial={started.next}
+      home={started.home}
       resume={offer.kind === "offer" ? { answered: offer.answered, total: offer.total } : undefined}
     />
   );

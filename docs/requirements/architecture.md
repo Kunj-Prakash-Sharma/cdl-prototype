@@ -184,6 +184,7 @@ Every funnel step sends one event under a pseudonymous session ID. Events carry 
 | course_viewed, preview_played | Course page opens, free lesson plays | course id |
 | checkout_started, payment_succeeded, payment_failed | Checkout steps | product id, amount, gateway result |
 | lesson_completed | Lesson finished | course id, lesson id |
+| resource_downloaded | A learner got a download link for a lesson resource (D97) | course id, lesson id |
 
 The inactivity timeout that counts a session as "lost" was still to be agreed. **(Now: config, default 30 min, D58)**
 

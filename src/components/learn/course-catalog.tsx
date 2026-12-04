@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { ArrowRight, Lock, Search, Target, Users } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
 import { GuideAvatar } from "@/components/ui/misc";
-import { BUNDLES, CATEGORIES, COURSES, type CourseCategory } from "@/modules/catalog/courses";
+import { BUNDLES, CATEGORIES, type CourseCategory } from "@/modules/catalog/courses";
+import type { CourseSummary } from "@/modules/catalog/types";
 import { cn } from "@/lib/format";
 import { BundleCard } from "./bundle-card";
 import type { CheckoutProduct } from "./checkout-modal";
@@ -12,22 +13,31 @@ import { LazyCheckoutModal } from "./lazy-checkout-modal";
 import { CourseCard } from "./course-card";
 
 /**
+ * `all` arrives from the server already in catalog order (published real courses first, then the samples).
  * `ownedSlugs` comes from the server (commerce entitlements); null while it loads or for a visitor not logged in.
  * `siteKey` is the bot-check site key for the checkout's OTP step (D101; public, not a secret).
  */
-export function CourseCatalog({ ownedSlugs, siteKey }: { ownedSlugs: string[] | null; siteKey: string }) {
+export function CourseCatalog({
+  all,
+  ownedSlugs,
+  siteKey,
+}: {
+  all: CourseSummary[];
+  ownedSlugs: string[] | null;
+  siteKey: string;
+}) {
   const [checkout, setCheckout] = useState<CheckoutProduct | null>(null);
   const [category, setCategory] = useState<CourseCategory | "All">("All");
   const [query, setQuery] = useState("");
 
   const courses = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return COURSES.filter(
+    return all.filter(
       (c) =>
         (category === "All" || c.category === category) &&
         (!q || [c.title, c.tagline, c.category, ...c.skills].some((s) => s.toLowerCase().includes(q))),
     );
-  }, [category, query]);
+  }, [all, category, query]);
 
   return (
     <div>
@@ -107,7 +117,7 @@ export function CourseCatalog({ ownedSlugs, siteKey }: { ownedSlugs: string[] | 
             {courses.map((c) => (
               <CourseCard
                 key={c.slug}
-                slug={c.slug}
+                course={c}
                 owned={ownedSlugs?.includes(c.slug)}
                 siteKey={siteKey}
                 className="h-full"
