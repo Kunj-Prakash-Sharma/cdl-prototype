@@ -29,7 +29,7 @@ src/integrations/<name>/
 |---|---|---|---|
 | `sms` | `sendOtp(phone, code)` | fake, then the client's pick (MSG91 likely) | Gupshup, WhatsApp OTP |
 | `payments` | server: `createOrder`, `verifyCheckout`, `parseWebhook` → `PaymentEvent`, `getStatus`, `refund`, `dashboardUrl` (admin link to a payment, D104); client (`payments/client.ts`): `openCheckout` | Razorpay (`razorpay.ts`), `fake` in dev/test | Cashfree |
-| `video` | `createUpload`, `onEncodeEvent`, `getPlayback` (signed), `getStatus` | S3 + MediaConvert + CloudFront | Mux, VdoCipher, DRM platform |
+| `video` | `createUpload`, `getPlayback` (signed MP4 URL), `markReady` (D95) | S3 + CloudFront, client-supplied 720p MP4, no transcoding | Mux, VdoCipher, DRM platform |
 | `storage` | `uploadUrl`, `downloadUrl` (signed), `remove` | S3 | R2 |
 | `email` | `send(template, to, data)`; templates are ours | SES | Mailgun, Resend |
 | `analytics` | `track(event, props)`, typed event list, no PII | Mixpanel | PostHog |
@@ -64,7 +64,7 @@ Status values: `not started` · `in progress` · `ready` · `installed`. "Unrese
 | Payments | Hosted checkout, signed webhooks, refunds | Razorpay Standard Checkout (Cashfree as alternative) | `payments` | Client's business account | in progress: adapter + webhook built (docs/specs/payments.md), test account ready. Live mode needs business details, GST status, legal pages, the production webhook URL + secret, and auto-capture on | Per-transaction fee. Get written rates |
 | Email | Receipt and callback alert | Amazon SES | `email` | AWS account. Needs the final domain | not started. Domain verification and sandbox exit | Per 1,000 emails. Verify current AWS rates |
 | Analytics | Funnel events, no PII | Mixpanel, India data residency | `analytics` | Us. Request India access in week 1 | not started. **Pricing and plans unresearched** | Free tier and paid plans. Unresearched |
-| Video | Upload, encode, adaptive stream, signed playback | AWS S3 + MediaConvert + CloudFront | `video`, `storage` | AWS account | not started. Week-1 spike with managed-platform fallback | Usage based (see AWS below) |
+| Video | Upload, signed playback of client-supplied MP4 (D95, no encoding) | AWS S3 + CloudFront | `video`, `storage` | AWS account (one account, dev and prod buckets) | not started. Built against the fake adapter first | Usage based (see AWS below) |
 | Job queue | Background jobs (video status, emails) | pg-boss on our Postgres | `queue` | No external account | installed | None beyond the database |
 | Bot check | Stop scripted OTP abuse | Cloudflare Turnstile via the Better Auth captcha plugin | not wrapped | Cloudflare account | wired (OTP send, guest start, admin login); dev uses Cloudflare's always-pass test keys, production needs real keys | Free tier. Verify current terms |
 | Error tracking | Crash and error alerts | Sentry (**assumed**; the doc only says "free-tier error tracking") | via the `logger` facade | Us | not started. Wired in week 1 | Free tier |
@@ -78,15 +78,15 @@ All in the Mumbai region `ap-south-1` (D53). Account owner (client's or ours wit
 | ECS Express Mode (Fargate) | Web app and worker, same image | One or two small always-on tasks, autoscaling to a low ceiling. Load balancer is a fixed monthly cost |
 | Container registry (ECR, **assumed**) | Image storage for deploys | Not named in the docs |
 | RDS PostgreSQL 16 | App data and the pg-boss queue | Single zone at first, point-in-time recovery. Revisit when revenue starts |
-| S3 | Originals, encoded video, report files | Private, versioning on. Lifecycle moves originals to Glacier Instant Retrieval after 30 days (D59) |
-| MediaConvert | Video encoding to several qualities plus thumbnail | Day-1 check that it is available in Mumbai |
-| CloudFront | Cached public pages, signed expiring video links | Video delivery is the cost that grows with usage |
+| S3 | Lecture MP4s, lesson files, course covers (`covers/`), video thumbnails (`thumbnails/<videoId>/thumb.jpg`), report files | Private, versioning on, separate dev and prod buckets. CORS allows `PUT` from the app origin only (dev: `http://localhost:3000`), exposes `ETag`. Lifecycle rule: noncurrent versions deleted after 7 days, incomplete multipart uploads after 1 day. Dev bucket: `cdl-courses-dev` (Mumbai). No Glacier rule: the uploaded MP4 is the delivery file (D95 replaces D59) |
+| ~~MediaConvert~~ | ~~Video encoding~~ | **Not used (D95).** No encoding step in the MVP |
+| CloudFront | Cached public pages, signed expiring MP4 URLs | Origin access control to the private bucket, key pair for signing. Base URL is an env var until the final domain. Video delivery is the cost that grows with usage. **Dev status (2026-11-27):** public key and key group created; the distribution is blocked until AWS verifies the account ("Your account must be verified before you can add new CloudFront resources", support case needed). Until then dev plays through S3 presigned links (CDN env vars unset). Production requires CloudFront (env check) |
 | SES | Two transactional emails | Domain verification (DKIM/SPF) and sandbox exit needed |
 | Secrets Manager (**assumed** name) | Per-environment keys | The doc says "managed secrets store". Separate keys for dev and production |
 | CloudWatch Logs (**assumed**) and Budgets | Logs kept 14 to 30 days, no personal data. Budget alerts at 50%, 80%, 100% | The doc names the retention and alert levels, not the products |
 | IAM (**assumed**) | Roles for the app, worker and CI | Not mentioned in the docs |
 
-Cost reference (US East examples from the architecture doc, India rates differ): CloudFront about $0.085 per GB, S3 about $0.023 per GB, MediaConvert about $3.15 per 60-minute video. See [../requirements/architecture.md](../requirements/architecture.md#cost-drivers-and-capacity).
+Cost reference (US East examples from the architecture doc, India rates differ): CloudFront about $0.085 per GB, S3 about $0.023 per GB. MediaConvert cost no longer applies (D95). Planning size: about 25 GB of 720p MP4 (4 courses x 10 lectures x 40 min). See [../requirements/architecture.md](../requirements/architecture.md#cost-drivers-and-capacity).
 
 > **Caution (CDN swap):** Cloudflare's terms do not allow video hosted outside Cloudflare (for example in S3) to be served through its Free, Pro or Business CDN, so putting Cloudflare in front of S3 risks a terms violation. If we ever switch to Cloudflare, move the video storage to R2 as well; Cloudflare's CDN may then serve it, and R2 has no egress fee. Re-check the current terms before deciding.
 
@@ -99,11 +99,13 @@ Cost reference (US East examples from the architecture doc, India rates differ):
 | `drizzle-orm`, `pg` | Typed database access to Postgres |
 | `pg-boss` | Job queue on Postgres (worker) |
 | `zod` | Validates env config and request input |
+| `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`, `@aws-sdk/cloudfront-signer` | Video adapter (`integrations/video/s3.ts`): presigned upload and playback links, file checks, delete; CloudFront signed links. Also in the Dockerfile worker deps (the purge job calls the adapter) |
 | `better-auth` | Phone-OTP login, sessions, roles, admin email + password, captcha plugin (Turnstile). Only `modules/auth` imports it |
 | `razorpay` | Official Razorpay SDK (orders, order status, refunds). Only `integrations/payments/razorpay.ts` imports it; signatures are checked with Node crypto, not the SDK |
 | `motion`, `lucide-react` | Animations and icons used by the prototype UI |
 | `qrcode` | QR codes on the printable institution slips (D105). Server only, through `src/lib/qr.ts`, which draws its module matrix as SVG (no generated markup injected). Not a vendor, so no wrapper |
 | `read-excel-file` (9.3.15, exact) | Reads an institution's `.xlsx` phone list in the **admin's browser** (D107): the file never reaches the server. Browser entry only (`read-excel-file/browser`, which parses in a Web Worker), loaded with a dynamic `import()` on the offer page only; the 2 MB limit is checked before reading. MIT, maintained, no network access. Chosen over `xlsx` from npm (unfixed CVEs) and `exceljs` (last release 2024, heavy). Not a vendor, so no wrapper |
+| `@dnd-kit/core` 6.3.1, `@dnd-kit/sortable` 10.0.0, `@dnd-kit/utilities` | Drag and drop of lessons on the admin course page (`components/admin/lesson-rail.tsx`): mouse, touch on a handle, and keyboard. Maintenance check 2026-12-01: about 40 million downloads a week, accepts React 19; last release December 2024 (stable, not abandoned; its successor `@dnd-kit/react` is still 0.x). Re-check at each upgrade |
 
 ### Dev only
 | Package | Why |
@@ -119,7 +121,7 @@ Cost reference (US East examples from the architecture doc, India rates differ):
 | `fflate` (0.8.3, exact) | Zips the small `.xlsx` the D107 e2e test builds in memory (`tests/support/xlsx.ts`). Already a dependency of `read-excel-file` |
 
 ### Planned (not installed yet)
-Added with the feature that needs them: AWS SDK clients (S3, MediaConvert, CloudFront signing, SES), `mixpanel`, the Sentry SDK, `video.js` (video player, HLS built in) and an Excel export library (to choose). The Turnstile browser script is loaded from Cloudflare at runtime (`components/auth/use-turnstile.ts`), not installed.
+Added with the feature that needs them: the SES client (the S3 and CloudFront clients are installed, see above), `mixpanel`, the Sentry SDK, a video player (plain `<video>` is enough for MP4; `video.js` only if we need its controls), an Excel export library (to choose). The Turnstile browser script is loaded from Cloudflare at runtime (`components/auth/use-turnstile.ts`), not installed.
 
 ### Gotcha: worker dependencies
 The Docker image installs the worker's runtime packages separately (`pg`, `pg-boss`, `zod`, `drizzle-orm`, pinned to the lockfile versions). If worker or migrate code starts importing another package, add it to the list in the `Dockerfile`.

@@ -10,6 +10,7 @@ import { env } from "@/lib/env";
 import { guardAction } from "@/lib/guard-action";
 import { createLimiter } from "@/lib/limiter";
 import { getSession, requireAdmin, requireUser, updateBuyerContact } from "@/modules/auth/service";
+import { courseExists } from "@/modules/catalog/service";
 import { validateName } from "@/modules/chat/service";
 import { istDayEnd, istDayStart } from "./offers";
 import * as commerce from "./service";
@@ -402,5 +403,33 @@ export async function setCouponActiveAction(input: unknown) {
   return guarded(async () => {
     const session = await requireAdmin("/admin/coupons");
     return commerce.setCouponActive(session, parsed.data.couponId, parsed.data.active);
+  });
+}
+
+// ---- Admin: give or take away course access by hand ----------------------------------------------------------------
+// Commerce does not own the course list: the slug is checked against the courses (sample and real) through catalog.
+
+const grantSchema = z.object({
+  userId: z.string().min(1).max(64),
+  courseSlug: z.string().min(1).max(100).refine(courseExists, "unknown course"), // async: parsed with safeParseAsync
+});
+// Revoking does not check the course list: access to a course removed from the list must still be revocable.
+const revokeSchema = z.object({ userId: z.string().min(1).max(64), courseSlug: z.string().min(1).max(100) });
+
+export async function grantCourseAccessAction(input: unknown): Promise<CommerceResult> {
+  const parsed = await grantSchema.safeParseAsync(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const admin = await requireAdmin();
+    return commerce.grantAccess({ ...parsed.data, grantedBy: admin.userId });
+  });
+}
+
+export async function revokeCourseAccessAction(input: unknown): Promise<CommerceResult> {
+  const parsed = revokeSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    await requireAdmin();
+    return commerce.revokeAccess(parsed.data);
   });
 }

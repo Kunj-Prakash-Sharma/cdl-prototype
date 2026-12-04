@@ -12,6 +12,10 @@ export type CourseCategory =
 /** The six Holland interest types, by letter. Same letters as chat's RIASEC dimensions (catalog does not import chat). */
 export type RiasecType = "R" | "I" | "A" | "S" | "E" | "C";
 
+/**
+ * A SAMPLE course (D67): demo lessons, a simulated player and browser-only purchases, shown faded in the catalog. Real
+ * courses are rows in the `courses` table (D98) and never appear in this file.
+ */
 export type Course = {
   slug: string;
   title: string;

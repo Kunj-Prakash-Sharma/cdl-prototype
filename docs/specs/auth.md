@@ -1,7 +1,7 @@
 # Spec: Auth (phone OTP login + roles)
 
 - **Status:** decisions closed Oct 28, 2026 (D64); ready to build
-- **Owner:** Vijay
+- **Owner:** Tanu
 - **Related decisions:** D43 (Better Auth), D54 (Turnstile + rate limits), D57 (sms wrapper), D46, D18, Age rule, **D64 (auth rules)**
 
 ## Goal

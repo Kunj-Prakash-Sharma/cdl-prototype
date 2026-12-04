@@ -90,6 +90,25 @@ export async function setAttemptStatus(attemptId: string, from: AttemptStatus, t
   return changed.length > 0;
 }
 
+/** Ends the attempt for good because of a self-harm phrase, and notes when (starts the cooldown). */
+export async function stopAttempt(attemptId: string, now: Date): Promise<boolean> {
+  const changed = await db
+    .update(chatAttempts)
+    .set({ status: "abandoned", stoppedAt: now })
+    .where(and(eq(chatAttempts.id, attemptId), eq(chatAttempts.status, "in_progress")))
+    .returning({ id: chatAttempts.id });
+  return changed.length > 0;
+}
+
+/** When the learner's newest helpline stop happened, or undefined if they never had one. */
+export async function latestStop(userId: string): Promise<Date | undefined> {
+  const [row] = await db
+    .select({ at: sql<Date | null>`max(${chatAttempts.stoppedAt})` })
+    .from(chatAttempts)
+    .where(eq(chatAttempts.userId, userId));
+  return row?.at ? new Date(row.at) : undefined;
+}
+
 export async function getResult(attemptId: string): Promise<ResultRow | undefined> {
   const [row] = await db.select().from(chatResults).where(eq(chatResults.attemptId, attemptId));
   return row;

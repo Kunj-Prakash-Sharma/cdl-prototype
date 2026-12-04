@@ -35,6 +35,9 @@ export const chatAttempts = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     lastAnswerAt: timestamp("last_answer_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    // Set only when a self-harm phrase ended the attempt (helpline stop). Drives the cooldown before "Start again".
+    // A timestamp only: the typed text is never stored (D18).
+    stoppedAt: timestamp("stopped_at", { withTimezone: true }),
   },
   (t) => [
     index("chat_attempts_user_idx").on(t.userId, t.startedAt),

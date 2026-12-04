@@ -1,5 +1,4 @@
 CREATE TYPE "public"."coupon_kind" AS ENUM('percent', 'fixed');--> statement-breakpoint
-CREATE TYPE "public"."entitlement_source" AS ENUM('purchase', 'manual');--> statement-breakpoint
 CREATE TYPE "public"."order_status" AS ENUM('created', 'paid', 'failed', 'refunded');--> statement-breakpoint
 CREATE TYPE "public"."product_kind" AS ENUM('course', 'bundle');--> statement-breakpoint
 CREATE TABLE "coupons" (
@@ -15,17 +14,6 @@ CREATE TABLE "coupons" (
 	"active" boolean DEFAULT true NOT NULL,
 	"created_by" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
---> statement-breakpoint
-CREATE TABLE "entitlements" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"user_id" text NOT NULL,
-	"course_slug" text NOT NULL,
-	"source" "entitlement_source" NOT NULL,
-	"order_id" uuid,
-	"granted_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"revoked_at" timestamp with time zone,
-	CONSTRAINT "entitlements_order_course_unique" UNIQUE("order_id","course_slug")
 );
 --> statement-breakpoint
 CREATE TABLE "orders" (
@@ -62,12 +50,16 @@ CREATE TABLE "payment_events" (
 	CONSTRAINT "payment_events_provider_event_id_pk" PRIMARY KEY("provider","event_id")
 );
 --> statement-breakpoint
+DROP INDEX "entitlements_active_unique";--> statement-breakpoint
+ALTER TABLE "entitlements" ADD COLUMN "order_id" uuid;--> statement-breakpoint
 ALTER TABLE "coupons" ADD CONSTRAINT "coupons_created_by_auth_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."auth_user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "entitlements" ADD CONSTRAINT "entitlements_user_id_auth_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."auth_user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "entitlements" ADD CONSTRAINT "entitlements_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "orders" ADD CONSTRAINT "orders_user_id_auth_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."auth_user"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "orders" ADD CONSTRAINT "orders_coupon_id_coupons_id_fk" FOREIGN KEY ("coupon_id") REFERENCES "public"."coupons"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "coupons_code_unique" ON "coupons" USING btree ("code");--> statement-breakpoint
-CREATE INDEX "entitlements_active_user_idx" ON "entitlements" USING btree ("user_id") WHERE "entitlements"."revoked_at" is null;--> statement-breakpoint
 CREATE INDEX "orders_payment_ref_idx" ON "orders" USING btree ("payment_ref");--> statement-breakpoint
-CREATE INDEX "orders_user_created_idx" ON "orders" USING btree ("user_id","created_at");
+CREATE INDEX "orders_user_created_idx" ON "orders" USING btree ("user_id","created_at");--> statement-breakpoint
+ALTER TABLE "entitlements" ADD CONSTRAINT "entitlements_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "entitlements_manual_active_unique" ON "entitlements" USING btree ("user_id","course_slug") WHERE "entitlements"."order_id" is null and "entitlements"."revoked_at" is null;--> statement-breakpoint
+CREATE INDEX "entitlements_active_user_idx" ON "entitlements" USING btree ("user_id") WHERE "entitlements"."revoked_at" is null;--> statement-breakpoint
+ALTER TABLE "entitlements" ADD CONSTRAINT "entitlements_order_course_unique" UNIQUE("order_id","course_slug");--> statement-breakpoint
+ALTER TABLE "entitlements" ADD CONSTRAINT "entitlements_source_order_check" CHECK (("entitlements"."source" = 'purchase' and "entitlements"."order_id" is not null) or ("entitlements"."source" = 'manual' and "entitlements"."order_id" is null));

@@ -795,6 +795,64 @@ export async function hasAccess(userId: string, courseSlug: string): Promise<boo
   return repo.hasActiveEntitlement(userId, courseSlug);
 }
 
+export type AccessRow = { courseSlug: string; source: "manual" | "purchase"; grantedAt: string };
+
+/**
+ * Gives manual access (an admin's grant; `grantedBy` is the admin's user id). Idempotent: granting twice keeps one active
+ * manual row. It never writes a purchase: a paid order grants through `repo.markPaid`, in the order's own transaction.
+ */
+export async function grantAccess(input: {
+  userId: string;
+  courseSlug: string;
+  grantedBy: string;
+}): Promise<CommerceResult> {
+  if (!input.userId || !input.courseSlug || !input.grantedBy) return { ok: false, code: "invalid_input" };
+  try {
+    await repo.insertManualIfNoActive(input);
+  } catch (err) {
+    // 23503 = foreign key violation: no such user
+    const e = err as { code?: string; cause?: { code?: string } };
+    if (e?.code === "23503" || e?.cause?.code === "23503") return { ok: false, code: "invalid_input" };
+    throw err;
+  }
+  return { ok: true };
+}
+
+/**
+ * Ends ALL active access to the course for this learner, including access they paid for (the rows stay as history).
+ * Idempotent. The admin screen must warn first when the access is a purchase (handoff 22b item 3); a refund does not go
+ * through here, it ends only its own order's rows (`repo.applyRefund`).
+ */
+export async function revokeAccess(input: { userId: string; courseSlug: string }): Promise<CommerceResult> {
+  if (!input.userId || !input.courseSlug) return { ok: false, code: "invalid_input" };
+  await repo.revokeActive(input.userId, input.courseSlug, new Date());
+  return { ok: true };
+}
+
+/**
+ * Active access for one learner, one row per course, newest first. When a course has several active rows (a purchase and
+ * a manual grant, or a bundle and a single purchase) the row shows as a purchase if any of them is, from the earliest grant.
+ */
+export async function listAccess(userId: string): Promise<AccessRow[]> {
+  const byCourse = new Map<string, AccessRow>();
+  for (const r of await repo.listActive(userId)) {
+    const row: AccessRow = { courseSlug: r.courseSlug, source: r.source, grantedAt: r.grantedAt.toISOString() };
+    const seen = byCourse.get(r.courseSlug);
+    if (!seen) byCourse.set(r.courseSlug, row);
+    else {
+      // Rows arrive newest first, so a later one is older: keep the earliest date, and "purchase" wins over "manual".
+      byCourse.set(r.courseSlug, {
+        courseSlug: r.courseSlug,
+        source: seen.source === "purchase" || row.source === "purchase" ? "purchase" : "manual",
+        grantedAt: row.grantedAt,
+      });
+    }
+  }
+  return [...byCourse.values()].sort(
+    (a, b) => b.grantedAt.localeCompare(a.grantedAt) || a.courseSlug.localeCompare(b.courseSlug),
+  );
+}
+
 // ---- Admin: coupons (the action does requireAdmin() first; this is the second lock) ------------------------------
 
 type AdminSession = Pick<SessionView, "role" | "userId">;

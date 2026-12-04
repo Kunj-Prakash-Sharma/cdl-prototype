@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { cn } from "@/lib/format";
 import type { AdminUsersView, UserFilters } from "@/modules/auth/service";
+import { CourseAccess, type AccessItem, type CourseOption } from "./course-access";
 
 const card = "rounded-3xl bg-white shadow-soft ring-1 ring-slate-200/80";
 const control = "h-11 rounded-full px-5 text-sm font-semibold transition-colors";
@@ -16,7 +17,7 @@ function usersHref({ q, role, page }: UserFilters): string {
   return query ? `/admin/users?${query}` : "/admin/users";
 }
 
-const formatDate = (iso: string) =>
+export const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", {
     day: "numeric",
     month: "short",
@@ -33,7 +34,18 @@ function Stat({ label, value }: { label: string; value: number }) {
   );
 }
 
-export function UsersView({ view, filters }: { view: AdminUsersView; filters: UserFilters }) {
+export function UsersView({
+  view,
+  filters,
+  access,
+  courses,
+}: {
+  view: AdminUsersView;
+  filters: UserFilters;
+  /** Active course access per user id (titles and dates already looked up by the page). */
+  access: Record<string, AccessItem[]>;
+  courses: CourseOption[];
+}) {
   const roles = [
     { value: "all", label: "All" },
     { value: "learner", label: "Learners" },
@@ -99,7 +111,7 @@ export function UsersView({ view, filters }: { view: AdminUsersView; filters: Us
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
+          <table className="w-full min-w-[44rem] border-collapse text-left text-sm">
             <caption className="sr-only">Users, newest first</caption>
             <thead>
               <tr className="text-xs font-bold tracking-wider text-slate-600 uppercase">
@@ -114,6 +126,9 @@ export function UsersView({ view, filters }: { view: AdminUsersView; filters: Us
                 </th>
                 <th scope="col" className="px-5 py-3.5">
                   Joined
+                </th>
+                <th scope="col" className="px-5 py-3.5">
+                  Course access
                 </th>
               </tr>
             </thead>
@@ -135,6 +150,14 @@ export function UsersView({ view, filters }: { view: AdminUsersView; filters: Us
                     </span>
                   </td>
                   <td className="px-5 py-3.5 text-slate-600">{formatDate(user.joinedAt)}</td>
+                  <td className="px-5 py-2">
+                    <CourseAccess
+                      userId={user.id}
+                      userLabel={user.phoneMasked}
+                      items={access[user.id] ?? []}
+                      courses={courses}
+                    />
+                  </td>
                 </tr>
               ))}
             </tbody>

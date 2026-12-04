@@ -364,3 +364,41 @@ export async function orderTotals(since: Date) {
     .from(orders);
   return row ?? { netRevenuePaise: 0, paidOrders: 0, netRevenueLast7DaysPaise: 0, refundedPaise: 0 };
 }
+
+// ---- Manual access (admin) -------------------------------------------------------------------------------------------
+
+export type EntitlementRow = typeof entitlements.$inferSelect;
+
+/**
+ * Gives manual access unless a manual row is already active. The partial unique index decides, so two racing grants make
+ * one row. A paid order's row does not block it: it stays a separate row (see the schema).
+ */
+export async function insertManualIfNoActive(row: {
+  userId: string;
+  courseSlug: string;
+  grantedBy: string;
+}): Promise<void> {
+  await db
+    .insert(entitlements)
+    .values({ userId: row.userId, courseSlug: row.courseSlug, source: "manual", grantedBy: row.grantedBy })
+    .onConflictDoNothing();
+}
+
+/** Ends EVERY active row for the course, bought or manual: an admin Revoke means "no access", whatever gave it. */
+export async function revokeActive(userId: string, courseSlug: string, now: Date): Promise<void> {
+  await db
+    .update(entitlements)
+    .set({ revokedAt: now })
+    .where(
+      and(eq(entitlements.userId, userId), eq(entitlements.courseSlug, courseSlug), isNull(entitlements.revokedAt)),
+    );
+}
+
+/** Every active row of one learner, newest grant first (a course can have several: the service folds them). */
+export async function listActive(userId: string): Promise<EntitlementRow[]> {
+  return db
+    .select()
+    .from(entitlements)
+    .where(and(eq(entitlements.userId, userId), isNull(entitlements.revokedAt)))
+    .orderBy(desc(entitlements.grantedAt), entitlements.courseSlug);
+}
