@@ -59,6 +59,7 @@ describe("parseEnv", () => {
       VIDEO_BUCKET: "b",
       NODE_ENV: "production",
       AUTH_SECRET: "s".repeat(32),
+      PHONE_MATCH_KEY: "p".repeat(32),
       TURNSTILE_SITE_KEY: "k",
       TURNSTILE_SECRET_KEY: "k",
     };
