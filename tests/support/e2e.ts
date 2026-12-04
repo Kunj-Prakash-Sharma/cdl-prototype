@@ -6,14 +6,23 @@ import { assertTestDbUrl } from "./test-db";
 
 /**
  * Numbers that become admins on the e2e server. Each Playwright project and each `--repeat-each` round gets its own,
- * because a number can only ask for a code every 30 seconds and five times a day.
+ * because a number can only ask for a code every 30 seconds and five times a day. Eight slots per project: 0 and 1
+ * are auth and callbacks, 2 video-admin, 3 admin-courses, 4 admin-workbench, 5 admin-course-access, 6 checkout.
+ * A retry of a failed test gets a second set of 16 (so it never waits out the 30 second wait of its first try):
+ * numbers 0-15 are the first try, 16-31 the first retry. "mobile" and "learner-mobile" share a set (they never run at
+ * the same time), and so do "desktop" and "learner-desktop".
  */
-export const E2E_ADMIN_PHONES = Array.from({ length: 8 }, (_, i) => `900000000${i + 1}`);
+const ADMIN_SLOTS_PER_PROJECT = 8;
+const ADMIN_PHONES_PER_TRY = ADMIN_SLOTS_PER_PROJECT * 2;
+export const E2E_ADMIN_PHONES = Array.from({ length: ADMIN_PHONES_PER_TRY * 2 }, (_, i) => String(9000000001 + i));
 
-export function e2eAdminPhone(projectName: string, repeatEachIndex: number): string {
-  const projectIndex = projectName === "mobile" ? 0 : 1;
-  const phone = E2E_ADMIN_PHONES[projectIndex * 4 + repeatEachIndex];
-  if (!phone) throw new Error("--repeat-each is limited to 4 rounds; add more numbers to E2E_ADMIN_PHONES");
+export function e2eAdminPhone(projectName: string, repeatEachIndex: number, retry = 0): string {
+  const projectIndex = projectName === "mobile" || projectName === "learner-mobile" ? 0 : 1;
+  const phone =
+    E2E_ADMIN_PHONES[
+      Math.min(retry, 1) * ADMIN_PHONES_PER_TRY + projectIndex * ADMIN_SLOTS_PER_PROJECT + repeatEachIndex
+    ];
+  if (!phone) throw new Error("too many --repeat-each rounds or slots; add more numbers to E2E_ADMIN_PHONES");
   return phone;
 }
 
@@ -25,6 +34,166 @@ function db(): Pool {
     idleTimeoutMillis: 1000,
   });
   return pool;
+}
+
+/**
+ * Gives a lesson a video history without uploading (the test browser cannot decode an MP4 to read its length): one
+ * expired upload (file erased), one previous (restorable) and one live. Looks the lesson up by its exact title.
+ */
+export async function seedVideoHistory(lessonTitle: string): Promise<void> {
+  const { rows } = await db().query<{ id: string }>(`select id from lessons where title = $1 and deleted_at is null`, [
+    lessonTitle,
+  ]);
+  const lessonId = rows[0]?.id;
+  if (!lessonId) throw new Error(`no lesson titled ${lessonTitle}`);
+  const day = 24 * 60 * 60 * 1000;
+  const insert = async (ageDays: number, durationSec: number, replacedAgoDays: number | null, purged: boolean) => {
+    const at = new Date(Date.now() - ageDays * day);
+    const { rows: made } = await db().query<{ id: string }>(
+      `insert into videos (lesson_id, provider, provider_ref, state, declared_size_bytes, size_bytes, duration_sec, fast_start, replaced_at, purged_at, created_at, ready_at)
+       values ($1, 'fake', $2, 'ready', 5000000, 5000000, $3, true, $4, $5, $6, $6) returning id`,
+      [
+        lessonId,
+        `e2e/${lessonId}/${ageDays}`,
+        durationSec,
+        replacedAgoDays === null ? null : new Date(Date.now() - replacedAgoDays * day),
+        purged ? at : null,
+        at,
+      ],
+    );
+    return made[0]!.id;
+  };
+  await insert(3, 100, 2, true);
+  await insert(2, 200, 1, false);
+  const live = await insert(1, 300, null, false);
+  await db().query(`update lessons set current_video_id = $1 where id = $2`, [live, lessonId]);
+}
+
+/**
+ * Four published lessons for the learner-page test, each with a ready video and one ready file, in this order: free
+ * preview, free preview, paid, free preview (last). Titles carry a fixed prefix so `removeLearnerSeed` can clean up exactly these rows.
+ */
+export const LEARNER_SEED_PREFIX = "E2E learner ";
+export async function seedLearnerLessons(courseSlug: string): Promise<void> {
+  await removeLearnerSeed(courseSlug);
+  const lessonSpecs = [
+    {
+      title: `${LEARNER_SEED_PREFIX}free`,
+      preview: true,
+      description: "Line one of the free lesson.\nLine two of the free lesson, long enough.",
+      skills: ["Active listening", "Eye contact"],
+      file: "Free checklist",
+    },
+    {
+      title: `${LEARNER_SEED_PREFIX}free two`,
+      preview: true,
+      description: "The second free lesson, long enough to read.",
+      skills: ["Eye contact"],
+      file: "Second checklist",
+    },
+    {
+      title: `${LEARNER_SEED_PREFIX}paid`,
+      preview: false,
+      description: "The paid lesson text, long enough to read.",
+      skills: ["Negotiation"],
+      file: "Paid workbook",
+    },
+    {
+      title: `${LEARNER_SEED_PREFIX}last`,
+      preview: true,
+      description: "The last lesson of the course, long enough.",
+      skills: ["Follow-up"],
+      file: "Last notes",
+    },
+  ];
+  for (const [i, spec] of lessonSpecs.entries()) {
+    const { rows } = await db().query<{ id: string }>(
+      `insert into lessons (course_slug, title, position, is_preview, description, skills, published_at)
+       values ($1, $2, $3, $4, $5, $6, now()) returning id`,
+      [courseSlug, spec.title, 9000 + i, spec.preview, spec.description, spec.skills],
+    );
+    const lessonId = rows[0]!.id;
+    const { rows: video } = await db().query<{ id: string }>(
+      `insert into videos (lesson_id, provider, provider_ref, state, declared_size_bytes, size_bytes, duration_sec, fast_start, ready_at)
+       values ($1, 'fake', $2, 'ready', 5000000, 5000000, 120, true, now()) returning id`,
+      [lessonId, `e2e/${lessonId}/learner`],
+    );
+    await db().query(`update lessons set current_video_id = $1 where id = $2`, [video[0]!.id, lessonId]);
+    await db().query(
+      `insert into lesson_resources (lesson_id, title, file_name, content_type, declared_size_bytes, size_bytes, storage_key, state, position, ready_at)
+       values ($1, $2, 'notes.pdf', 'application/pdf', 2048, 2048, $3, 'ready', 0, now())`,
+      [lessonId, spec.file, `resources/e2e-${lessonId}/notes.pdf`],
+    );
+  }
+}
+
+/**
+ * A real course (database row) for the learner-page tests, with the given state, an optional interest list and no
+ * lessons. `removeRealCourse` deletes it with its lessons. Slugs start with "e2e-" so nothing else is touched.
+ */
+export async function seedRealCourse(slug: string, title: string, state: "draft" | "published"): Promise<void> {
+  if (!slug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  await removeRealCourse(slug);
+  await db().query(
+    `insert into courses (slug, title, tagline, category, level, price, list_price, instructor_name, state, published_at)
+     values ($1, $2, 'A course made by the browser tests.', 'Communication', 'Beginner', 499, 999, 'Test Teacher', $3::course_state, case when $3::course_state = 'published' then now() else null end)`,
+    [slug, title, state],
+  );
+}
+
+export async function removeRealCourse(slug: string): Promise<void> {
+  if (!slug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  await db().query(`delete from entitlements where course_slug = $1`, [slug]);
+  await db().query(`delete from lessons where course_slug = $1`, [slug]);
+  await db().query(`delete from course_content where course_slug = $1`, [slug]);
+  await db().query(`delete from courses where slug = $1`, [slug]);
+}
+
+/** Gives the learner with this national number (as the e2e login made them) access to an e2e course. */
+export async function grantAccessByPhone(nationalNumber: string, slug: string): Promise<void> {
+  if (!slug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  const { rows } = await db().query<{ id: string }>(`select id from auth_user where "phoneNumber" = $1`, [
+    `+91${nationalNumber}`,
+  ]);
+  const userId = rows[0]?.id;
+  if (!userId) throw new Error(`no user with phone ${nationalNumber}`);
+  await db().query(
+    `insert into entitlements (user_id, course_slug, source, granted_by) values ($1, $2, 'manual', $1) on conflict do nothing`,
+    [userId, slug],
+  );
+}
+
+/** The slugs this learner (by national number) can open right now, read straight from the database. */
+export async function activeAccessByPhone(nationalNumber: string): Promise<string[]> {
+  const { rows } = await db().query<{ course_slug: string }>(
+    `select e.course_slug from entitlements e join auth_user u on u.id = e.user_id
+     where u."phoneNumber" = $1 and e.revoked_at is null order by e.course_slug`,
+    [`+91${nationalNumber}`],
+  );
+  return rows.map((r) => r.course_slug);
+}
+
+/** Removes every access row (active or revoked) of a learner an e2e test made, so nothing is left behind. */
+export async function removeAccessByPhone(nationalNumber: string): Promise<void> {
+  await db().query(`delete from entitlements where user_id in (select id from auth_user where "phoneNumber" = $1)`, [
+    `+91${nationalNumber}`,
+  ]);
+}
+
+/** Puts one seeded lesson in Trash (as the admin's Remove does), e.g. while a learner has the page open. */
+export async function trashLearnerLesson(courseSlug: string, suffix: string): Promise<void> {
+  await db().query(`update lessons set deleted_at = now() where course_slug = $1 and title = $2`, [
+    courseSlug,
+    `${LEARNER_SEED_PREFIX}${suffix}`,
+  ]);
+}
+
+/** Removes the lessons made by `seedLearnerLessons` (videos, files and progress go with them). */
+export async function removeLearnerSeed(courseSlug: string): Promise<void> {
+  await db().query(`delete from lessons where course_slug = $1 and title like $2`, [
+    courseSlug,
+    `${LEARNER_SEED_PREFIX}%`,
+  ]);
 }
 
 /** A valid, random Indian mobile number (10 digits, first digit 6-9) that no other test is using. */
@@ -94,6 +263,19 @@ export async function awayFromChat(nationalNumber: string, minutes: number): Pro
 }
 
 /**
+ * Pretends the helpline-stop cooldown has run out (this learner's stops are moved back an hour; other learners', such as
+ * the same test in the other project running at the same time, are left alone), so "Start again" can be tested
+ * without waiting. The server measures the cooldown from the saved time, so this is the same as really waiting.
+ */
+export async function endStopCooldown(nationalNumber: string): Promise<void> {
+  await db().query(
+    `update chat_attempts set stopped_at = now() - interval '1 hour'
+     where stopped_at is not null and user_id = (select id from auth_user where "phoneNumber" = $1)`,
+    [`+91${nationalNumber}`],
+  );
+}
+
+/**
  * Makes an email + password admin the way the team does: by running `npm run admin:create`, against the TEST database.
  * Returns the address (random, so tests never collide) and the password the script printed.
  */
@@ -108,4 +290,54 @@ export function createEmailAdmin(): { email: string; password: string } {
   const password = /Password \(shown once\): (\S+)/.exec(output)?.[1];
   if (!password) throw new Error("create-admin printed no password");
   return { email, password };
+}
+
+/**
+ * Lessons for the admin workbench test, in this order: two that still need a description and skills (made before those
+ * became required: empty description, no skills, no video), then a complete one with a ready video. Also one lesson in
+ * Trash that is erased in 1 day, with one ready video and no files. The course must be a seeded e2e course.
+ */
+export async function seedWorkbenchLessons(courseSlug: string): Promise<void> {
+  if (!courseSlug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  await db().query(`delete from lessons where course_slug = $1`, [courseSlug]);
+  const insert = async (
+    title: string,
+    position: number,
+    opts: { described?: boolean; deletedDaysAgo?: number } = {},
+  ) => {
+    const { rows } = await db().query<{ id: string }>(
+      `insert into lessons (course_slug, title, position, description, skills, deleted_at)
+       values ($1, $2, $3, $4, $5::text[], $6) returning id`,
+      [
+        courseSlug,
+        title,
+        position,
+        opts.described ? "A complete lesson used by the workbench test." : "",
+        opts.described ? ["Testing"] : [],
+        opts.deletedDaysAgo === undefined ? null : new Date(Date.now() - opts.deletedDaysAgo * 86_400_000),
+      ],
+    );
+    return rows[0]!.id;
+  };
+  const withVideo = async (lessonId: string) => {
+    const { rows } = await db().query<{ id: string }>(
+      `insert into videos (lesson_id, provider, provider_ref, state, declared_size_bytes, size_bytes, duration_sec, fast_start, ready_at)
+       values ($1, 'fake', $2, 'ready', 5000000, 5000000, 300, true, now()) returning id`,
+      [lessonId, `e2e/${lessonId}/live`],
+    );
+    await db().query(`update lessons set current_video_id = $1 where id = $2`, [rows[0]!.id, lessonId]);
+  };
+  await insert("WB needs one", 1);
+  await insert("WB needs two", 2);
+  await withVideo(await insert("WB complete", 3, { described: true }));
+  await withVideo(await insert("WB trashed soon", 4, { described: true, deletedDaysAgo: 29 }));
+}
+
+/** A lesson added behind the page's back, as another admin would (the test page does not know about it yet). */
+export async function seedExtraLesson(courseSlug: string, title: string): Promise<void> {
+  if (!courseSlug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  await db().query(
+    `insert into lessons (course_slug, title, position) values ($1, $2, (select coalesce(max(position), 0) + 1 from lessons where course_slug = $1))`,
+    [courseSlug, title],
+  );
 }

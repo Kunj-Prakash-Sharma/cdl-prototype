@@ -4,16 +4,21 @@ import { logger } from "@/lib/logger";
 const UNKNOWN = { ok: false, code: "unknown" } as const;
 
 /**
- * Runs a server action's body so a crash never leaks details to the browser: it is logged and answered with
- * `{ ok: false, code: "unknown" }`. Next's own control-flow errors (the redirect in requireUser, notFound) are rethrown
- * for Next to handle.
+ * Runs a server action body. Expected failures are returned by the body as `{ ok: false, code }`; anything that still
+ * throws becomes `fallback` (a fixed code, never a stack trace or SQL), and is logged without personal data. Without a
+ * `fallback` the answer is `{ ok: false, code: "unknown" }`.
+ * Next's own control flow (errors with a `NEXT_` digest, thrown by requireUser/requireAdmin, redirect, notFound) is
+ * rethrown so Next can handle it.
  */
-export async function guardAction<R>(what: string, run: () => Promise<R>): Promise<R | typeof UNKNOWN> {
+export async function guardAction<R>(name: string, run: () => Promise<R>, fallback: R): Promise<R>;
+export async function guardAction<R>(name: string, run: () => Promise<R>): Promise<R | typeof UNKNOWN>;
+export async function guardAction<R>(name: string, run: () => Promise<R>, fallback?: R): Promise<R | typeof UNKNOWN> {
   try {
     return await run();
   } catch (err) {
+    if (err && typeof err === "object" && "digest" in err && String(err.digest).startsWith("NEXT_")) throw err;
     unstable_rethrow(err);
-    logger.error(`${what} action failed`, { error: err });
-    return UNKNOWN;
+    logger.error("server action failed", { action: name, errorName: err instanceof Error ? err.name : "unknown" });
+    return arguments.length >= 3 ? (fallback as R) : UNKNOWN;
   }
 }

@@ -29,7 +29,7 @@ type View =
   | { type: "finished"; result: ResultView }
   | { type: "resume"; answered: number; total: number }
   | { type: "retry"; stage: string }
-  | { type: "stopped" };
+  | { type: "stopped"; waitSec: number };
 
 /** The same progress with every question counted as answered (for the finishing and saved-result screens). */
 const asComplete = (progress: Progress): Progress => ({
@@ -54,6 +54,7 @@ export function ChatFlow({
   initial,
   finished,
   resume,
+  home,
 }: {
   attemptId: string;
   initial: NextStep;
@@ -61,6 +62,8 @@ export function ChatFlow({
   finished?: ResultView;
   /** Set for a returning learner with an unfinished quiz (D75): ask "Continue or start again" before the quiz. */
   resume?: { answered: number; total: number };
+  /** The home question's saved answer, for a quiz already under way: shown as an answered step with Change. */
+  home?: HomeAnswered;
 }) {
   const router = useRouter();
   const [attemptId, setAttemptId] = useState(initialAttemptId);
@@ -79,12 +82,14 @@ export function ChatFlow({
   const [ack, setAck] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The Home answer the server just saved: shown above the next question with a Change link, until the next answer.
-  const [homeAnswered, setHomeAnswered] = useState<HomeAnswered | null>(null);
+  const [homeAnswered, setHomeAnswered] = useState<HomeAnswered | null>(home ?? null);
   // While a Home answer is being sent, the card keeps "typing" instead of showing a question that is about to change.
   // Optimistic: true only while that one action runs, back to false on its own when it ends (however it ends).
   const [homeApplying, setHomeApplying] = useOptimistic(false);
   const [pending, startTransition] = useTransition();
   const busy = useRef(false);
+  // The Home answer kept in this tab (taken once on load), waiting for a quiz it can be applied to.
+  const homeOption = useRef<string | null>(null);
 
   /**
    * Runs one server call at a time (a double tap cannot send twice), and turns a crash into a message instead of a
@@ -110,6 +115,8 @@ export function ChatFlow({
 
   const fail = (code: ChatErrorCode, retryAfterSec?: number) => {
     if (code === "not_found" || code === "attempt_closed") return resync();
+    // Still in the stop cooldown (for example a second tab): reload, the page shows the helpline popup with the time left.
+    if (code === "cooldown") return resync();
     setError(chatMessage(code, retryAfterSec));
   };
 
@@ -140,19 +147,37 @@ export function ChatFlow({
     setView({ type: "step", step: next });
   };
 
+  /**
+   * Sends the kept Home answer to this attempt. True when it was saved and the screen moved on. Not applied (the quiz
+   * already has answers) is never silent: the learner is told, so a returning learner does not wonder where it went.
+   */
+  const applyKept = async (id: string): Promise<boolean> => {
+    const optionId = homeOption.current;
+    if (!optionId) return false;
+    homeOption.current = null; // sent at most once
+    setHomeApplying(true);
+    const res = await applyHomeAnswer({ attemptId: id, optionId });
+    if (!res.ok) return false;
+    // Not applied: the quiz already has answers. The page already shows them, so there is nothing to say.
+    if (!res.applied) return false;
+    // Label, reply and the Change step all come from the attempt's own question set (what was stored).
+    setHomeAnswered(res.home);
+    setAck(res.home.acknowledgement || null);
+    await goTo(res.next, id);
+    return true;
+  };
+
   useEffect(() => {
-    // Always taken (and forgotten), so an answer kept for a quiz that is already under way is never sent later.
-    const optionId = takeHomeAnswer();
-    if (!optionId || finished || resume || initial.kind === "done") return;
+    // Taken (and forgotten) once, so an answer kept for a quiz that is already under way is never sent later. The ref
+    // keeps it across a second run of this effect (React strict mode in development).
+    homeOption.current ??= takeHomeAnswer();
+    if (!homeOption.current || initial.kind === "done") return;
+    // A saved result or a "Continue or start again" screen: nothing to apply yet. Say so, and keep the answer for the
+    // new quiz if the learner starts again.
+    // A saved result or a "Continue or start again" screen keeps the answer for the new quiz, if the learner starts one.
+    if (finished || resume) return;
     run(async () => {
-      setHomeApplying(true);
-      const res = await applyHomeAnswer({ attemptId, optionId });
-      // Not applied (the quiz already has answers) or refused: carry on with the step the page already shows.
-      if (!res.ok || !res.applied) return;
-      // Label, reply and the Change step all come from the attempt's own question set (what was stored).
-      setHomeAnswered(res.home);
-      setAck(res.home.acknowledgement || null);
-      await goTo(res.next, attemptId);
+      await applyKept(attemptId);
     });
     // Only on first load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -176,7 +201,7 @@ export function ChatFlow({
         setAck(null);
         return goTo(res.next, attemptId);
       }
-      if (res.code === "name_blocked") return setView({ type: "stopped" });
+      if (res.code === "name_blocked") return setView({ type: "stopped", waitSec: retryAfter(res) ?? 0 });
       fail(res.code, retryAfter(res));
     });
 
@@ -195,6 +220,7 @@ export function ChatFlow({
       if (!res.ok) return fail(res.code, retryAfter(res));
       setAttemptId(res.attemptId);
       setAck(null);
+      if (!res.resumed && (await applyKept(res.attemptId))) return;
       await goTo(res.next, res.attemptId);
     });
 
@@ -208,6 +234,7 @@ export function ChatFlow({
       if (!res.ok) return fail(res.code, retryAfter(res));
       setAttemptId(res.attemptId);
       setAck(null);
+      if (!res.resumed && (await applyKept(res.attemptId))) return;
       await goTo(res.next, res.attemptId);
     });
 
@@ -288,7 +315,9 @@ export function ChatFlow({
             />
           )}
           {view.type === "retry" && <RetryScreen pending={pending} error={error} onRetry={() => retry(view.stage)} />}
-          {view.type === "stopped" && <StopScreen pending={pending} error={error} onRestart={startOver} />}
+          {view.type === "stopped" && (
+            <StopScreen waitSec={view.waitSec} pending={pending} error={error} onRestart={startOver} />
+          )}
           {view.type === "finished" && (
             <ResultPlaceholder result={view.result} pending={pending} error={error} onRetake={startOver} />
           )}

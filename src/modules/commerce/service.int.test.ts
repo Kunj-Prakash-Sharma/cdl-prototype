@@ -14,11 +14,14 @@ import {
   confirmCheckout,
   createCoupon,
   getOrderStatus,
+  grantAccess,
   hasAccess,
   listOrdersForAdmin,
+  listAccess,
   offerFor,
   ownedCourseSlugs,
   previewCheckout,
+  revokeAccess,
   setCouponActive,
   startCheckout,
   type CommerceDeps,
@@ -372,6 +375,53 @@ describe("refunds", () => {
     const other = BUNDLE.courseSlugs.find((s) => s !== COURSE)!;
     expect(await hasAccess(user, other)).toBe(false);
     expect((await orderRow(single.started.orderId)).status).toBe("paid");
+  });
+
+  it("refunding the SINGLE order keeps the course the bundle also paid for (the reverse of the case above)", async () => {
+    const user = await makeUser();
+    const { deps } = makeDeps();
+    const single = await buy(user, { kind: "course", slug: COURSE }, deps);
+    const bundle = await buy(user, { kind: "bundle", slug: BUNDLE.slug }, deps);
+    const singleOrder = await orderRow(single.started.orderId);
+
+    await applyPaymentEvent(
+      event({ type: "refund.processed", paymentRef: single.paymentRef, amountPaise: singleOrder.amountPaise }),
+      deps,
+    );
+    expect((await orderRow(singleOrder.id)).status).toBe("refunded");
+    // The bundle order holds its own row for the overlapping course, so nothing the learner paid for is lost.
+    expect((await entitlementRows(bundle.started.orderId)).every((e) => e.revokedAt == null)).toBe(true);
+    for (const slug of BUNDLE.courseSlugs) expect(await hasAccess(user, slug)).toBe(true);
+  });
+
+  it("an admin Revoke ends every active row for the course, bought or manual; a manual grant sits beside a purchase", async () => {
+    const user = await makeUser();
+    const { deps } = makeDeps();
+    await buy(user, { kind: "course", slug: COURSE }, deps);
+    expect(await grantAccess({ userId: user, courseSlug: COURSE, grantedBy: ADMIN.userId })).toEqual({ ok: true });
+    expect(await grantAccess({ userId: user, courseSlug: COURSE, grantedBy: ADMIN.userId })).toEqual({ ok: true });
+    const rows = await db.select().from(entitlements).where(eq(entitlements.userId, user));
+    expect(rows.filter((r) => r.source === "manual")).toHaveLength(1); // a double grant is still one manual row
+    expect(rows.filter((r) => r.source === "purchase")).toHaveLength(1);
+    expect(await listAccess(user)).toHaveLength(1); // one row per course for the admin screen
+    expect((await listAccess(user))[0]!.source).toBe("purchase");
+
+    await revokeAccess({ userId: user, courseSlug: COURSE });
+    expect(await hasAccess(user, COURSE)).toBe(false);
+  });
+
+  it("the database refuses a purchase row without an order, and a manual row with one", async () => {
+    const user = await makeUser();
+    await expect(
+      db.insert(entitlements).values({ userId: user, courseSlug: COURSE, source: "purchase" }),
+    ).rejects.toThrow();
+    const { deps } = makeDeps();
+    const bought = await buy(user, { kind: "course", slug: COURSE }, deps);
+    await expect(
+      db
+        .insert(entitlements)
+        .values({ userId: user, courseSlug: "other-course", source: "manual", orderId: bought.started.orderId }),
+    ).rejects.toThrow();
   });
 
   it("a partial refund is recorded and access stays; refunds that add up to the full amount revoke", async () => {

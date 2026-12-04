@@ -67,18 +67,22 @@ export function useTurnstile(siteKey: string) {
   const getToken = useCallback(
     () =>
       new Promise<string | null>((resolve) => {
-        const turnstile = window.turnstile;
-        const id = widgetId.current;
-        if (!turnstile || !id) return resolve(null);
         const timer = setTimeout(() => finish(null), TOKEN_TIMEOUT_MS);
         function finish(token: string | null) {
           clearTimeout(timer);
           pending.current = null;
           resolve(token);
         }
-        pending.current = finish;
-        turnstile.reset(id);
-        turnstile.execute(id);
+        // The widget may still be loading (an automatic start runs right after the page opens): wait for it.
+        const begin = () => {
+          const turnstile = window.turnstile;
+          const id = widgetId.current;
+          if (!turnstile || !id) return void setTimeout(begin, 100);
+          pending.current = finish;
+          turnstile.reset(id);
+          turnstile.execute(id);
+        };
+        begin();
       }),
     [],
   );

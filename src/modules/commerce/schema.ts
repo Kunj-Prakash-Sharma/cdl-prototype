@@ -5,6 +5,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   pgEnum,
@@ -23,8 +24,8 @@ const at = (name: string) => timestamp(name, { withTimezone: true });
 export const productKind = pgEnum("product_kind", ["course", "bundle"]);
 export const couponKind = pgEnum("coupon_kind", ["percent", "fixed"]);
 export const orderStatus = pgEnum("order_status", ["created", "paid", "failed", "refunded"]);
-/** `manual` is for the admin grant that comes later (D50): no migration needed then. */
-export const entitlementSource = pgEnum("entitlement_source", ["purchase", "manual"]);
+/** `manual` = an admin gave access by hand (no order); `purchase` = a paid order granted it. */
+export const entitlementSource = pgEnum("entitlement_source", ["manual", "purchase"]);
 
 export const coupons = pgTable(
   "coupons",
@@ -90,18 +91,31 @@ export const entitlements = pgTable(
       .notNull()
       .references(() => authUser.id, { onDelete: "cascade" }),
     courseSlug: text("course_slug").notNull(),
-    source: entitlementSource("source").notNull(),
+    source: entitlementSource("source").notNull().default("manual"),
+    /** The paid order that granted this row; null for a manual grant. Orders are never deleted while they have rows. */
     orderId: uuid("order_id").references(() => orders.id, { onDelete: "restrict" }),
+    grantedBy: text("granted_by"), // admin user id; null for purchases
     grantedAt: at("granted_at").notNull().defaultNow(),
-    revokedAt: at("revoked_at"),
+    revokedAt: at("revoked_at"), // null = active
   },
   (t) => [
     // One row per course per order: a repeated markPaid grants nothing twice.
     unique("entitlements_order_course_unique").on(t.orderId, t.courseSlug),
-    // Access = any active row for (user, course), so a bundle and a single purchase each keep their own row.
+    // Manual grants have no order, and NULLs never clash in the constraint above, so this index is what keeps a double
+    // click (or a seed run twice) at one ACTIVE manual row per user and course. A revoked row does not block a new grant.
+    uniqueIndex("entitlements_manual_active_unique")
+      .on(t.userId, t.courseSlug)
+      .where(sql`${t.orderId} is null and ${t.revokedAt} is null`),
+    // Access = any active row for (user, course). A bundle and a single purchase each keep their own row, so refunding
+    // one order never takes away access another order paid for.
     index("entitlements_active_user_idx")
       .on(t.userId)
       .where(sql`${t.revokedAt} is null`),
+    // A purchase always names its order; a manual grant never does.
+    check(
+      "entitlements_source_order_check",
+      sql`(${t.source} = 'purchase' and ${t.orderId} is not null) or (${t.source} = 'manual' and ${t.orderId} is null)`,
+    ),
   ],
 );
 

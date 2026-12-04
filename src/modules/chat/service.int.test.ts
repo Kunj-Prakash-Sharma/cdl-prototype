@@ -26,6 +26,7 @@ import {
   retake,
   retryStage,
   startOrResumeAttempt,
+  stopCooldownSec,
   submitAnswer,
   submitName,
   type Learner,
@@ -502,13 +503,44 @@ describe("the typed name", () => {
     const learner = await makeLearner("");
     const { attemptId } = await start(learner);
     const save = saver();
-    expect(await submitName(learner, attemptId, "I want to die", save)).toEqual({ ok: false, code: "name_blocked" });
+    expect(await submitName(learner, attemptId, "I want to die", save)).toEqual({
+      ok: false,
+      code: "name_blocked",
+      retryAfterSec: 1800,
+    });
     expect(save).not.toHaveBeenCalled();
     expect(await nameOf(learner.userId)).toBe("");
     expect((await attemptRow(attemptId)).status).toBe("abandoned");
     expect(await submitAnswer(learner, attemptId, set.basics[0]!.id, 0)).toEqual({ ok: false, code: "attempt_closed" });
+    // The cooldown is over (the stop is backdated): the next start is a new attempt.
+    await db.execute(sql`update chat_attempts set stopped_at = now() - interval '31 minutes' where id = ${attemptId}`);
     const again = await start(learner);
     expect(again.attemptId).not.toBe(attemptId);
+  });
+
+  it("refuses to start or retake during the cooldown after a helpline stop, and allows it after", async () => {
+    const learner = await makeLearner("");
+    const { attemptId } = await start(learner);
+    await submitName(learner, attemptId, "kill myself", saver());
+    expect((await attemptRow(attemptId)).stoppedAt).toBeInstanceOf(Date);
+
+    const blocked = await startOrResumeAttempt(learner);
+    expect(blocked).toMatchObject({ ok: false, code: "cooldown" });
+    expect(blocked.ok === false && blocked.retryAfterSec).toBeGreaterThan(1700);
+    expect(await retake(learner)).toMatchObject({ ok: false, code: "cooldown" });
+    expect(await stopCooldownSec(learner.userId)).toBeGreaterThan(0);
+
+    await db.execute(sql`update chat_attempts set stopped_at = now() - interval '31 minutes' where id = ${attemptId}`);
+    expect(await stopCooldownSec(learner.userId)).toBe(0);
+    expect((await retake(learner)).ok).toBe(true);
+  });
+
+  it("does not start a cooldown for an abuse word or a plain abandoned attempt", async () => {
+    const learner = await makeLearner("");
+    const { attemptId } = await start(learner);
+    await submitName(learner, attemptId, "idiot", saver());
+    await abandonAttempt(learner, attemptId);
+    expect(await stopCooldownSec(learner.userId)).toBe(0);
   });
 
   it("reports a failed profile save as our problem (unknown), not as a bad name", async () => {
@@ -999,9 +1031,25 @@ describe("the Home mini-chat answer (D87)", () => {
     const again = await applyHomeAnswer(learner, attemptId, "working");
     if (!again.ok) throw new Error(again.code);
     expect(again.applied).toBe(false);
+    expect(again.ok && !again.applied && again.reason).toBe("has_answers");
     const rows = await answerRows(attemptId);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.value).toBe(optionIndex("college"));
+  });
+
+  it("shows the saved home answer with a Change step when a quiz is resumed, but not above scored questions", async () => {
+    const learner = await makeLearner("");
+    const { attemptId } = await start(learner);
+    await submitAnswer(learner, attemptId, status().id, optionIndex("working"));
+    const resumed = await startOrResumeAttempt(learner);
+    if (!resumed.ok) throw new Error(resumed.code);
+    expect(resumed.next.kind).toBe("name");
+    expect(resumed.home?.label).toBe(status().options[optionIndex("working")]!.label);
+    expect(resumed.home?.change.id).toBe(status().id);
+
+    // Nothing is shown for the question being asked itself.
+    const fresh = await start(await makeLearner(""));
+    expect(fresh.home).toBeUndefined();
   });
 
   it("never changes a quiz that is already under way", async () => {
