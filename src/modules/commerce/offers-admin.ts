@@ -1,5 +1,5 @@
-// PRIVATE to modules/commerce: the admin side of institution offers (D101, docs/specs/institution-offers.md) and their
-// phone lists (D103, docs/specs/institution-phone-lists.md). Pages and
+// PRIVATE to modules/commerce: the admin side of institution offers (D105, docs/specs/institution-offers.md) and their
+// phone lists (D107, docs/specs/institution-phone-lists.md). Pages and
 // actions reach it only through service.ts, which re-exports these functions. Every function takes the session and
 // checks the admin role again (the page or action has already called requireAdmin()).
 // Logs carry offer ids and counts only: no institution names, codes, phone numbers or other student data.
@@ -59,7 +59,7 @@ export type OfferAdminDeps = {
   now: () => Date;
   rand?: RandomInt;
   appUrl: string;
-  /** The keys that lock codes to these numbers (D103), from modules/auth (the only module that computes them). */
+  /** The keys that lock codes to these numbers (D107), from modules/auth (the only module that computes them). */
   phoneKeys: (numbers: readonly string[]) => string[];
 };
 
@@ -188,7 +188,7 @@ export async function generateMoreCodes(
   return { ok: true, ...result };
 }
 
-// ---- Phone lists (D103) -----------------------------------------------------------------------------------------------
+// ---- Phone lists (D107) -----------------------------------------------------------------------------------------------
 
 type ListEntry = { index: number; key: string; last4: string };
 
@@ -225,7 +225,7 @@ async function addListCodes(
 export type PhoneListInput = { numbers: readonly string[]; dryRun: boolean };
 
 /**
- * Codes from a phone list (D103): one per number, each locked to it. `numbers` are what the admin's browser found valid
+ * Codes from a phone list (D107): one per number, each locked to it. `numbers` are what the admin's browser found valid
  * (as +91…); every one is checked again here. A number with a live code in this offer is skipped (`already_in_offer`; a
  * cancelled code does not block a re-issue). A dry run stops before writing. The real run locks the offer row, so two
  * uploads to one offer run one after the other and the second sees the first's codes; no new number = no batch. Only
@@ -311,7 +311,7 @@ export async function cancelUnusedInBatch(
 }
 
 /**
- * Every code locked to this mobile number, in every offer (D103: "a student says their code doesn't work"). The number is
+ * Every code locked to this mobile number, in every offer (D107: "a student says their code doesn't work"). The number is
  * hashed and looked up; it is never stored, logged or sent back. Called through a POST action, so it is never in a URL.
  */
 export async function findOfferCodesByPhone(
@@ -475,7 +475,7 @@ const STATE_LABEL: Record<CodeState, string> = {
 
 /**
  * Every code with its state and used date (India time), for teachers who share codes digitally. A code from a phone
- * list (D103) shows the last 4 digits of its number, never the number.
+ * list (D107) shows the last 4 digits of its number, never the number.
  */
 export async function offerCodesCsv(
   session: AdminSession,

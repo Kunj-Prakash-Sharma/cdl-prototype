@@ -3,7 +3,7 @@ import { ExternalLink, Search } from "lucide-react";
 import { cn, formatPaise } from "@/lib/format";
 import type { AdminOrderRow, AdminOrdersView, OrderFilters, OrderStatus } from "@/modules/commerce/service";
 
-// The admin purchases list (D100). Server-rendered, no client code: filters are links and a GET form.
+// The admin purchases list (D104). Server-rendered, no client code: filters are links and a GET form.
 // Each order is a card row (not a wide table) so the page never scrolls sideways at 375px.
 
 const card = "rounded-3xl bg-white shadow-soft ring-1 ring-slate-200/80";

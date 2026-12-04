@@ -1,4 +1,4 @@
-// Institution offer rules (D101, docs/specs/institution-offers.md). Pure functions: no database, no clock (the caller
+// Institution offer rules (D105, docs/specs/institution-offers.md). Pure functions: no database, no clock (the caller
 // passes `now`), no Node APIs, so the admin form can use the same summary and prefix rules in the browser.
 // Code generation needs a secure random source and lives in offer-codes.ts (server only).
 import { formatPaise } from "@/lib/format";
@@ -124,7 +124,7 @@ export type OfferRule = {
   productRefs: string[] | null;
 };
 
-/** `phoneKey`: set on a code from a phone list (D103), which works only for the learner logged in with that number. */
+/** `phoneKey`: set on a code from a phone list (D107), which works only for the learner logged in with that number. */
 export type CodeRule = { usedAt: Date | null; cancelledAt: Date | null; phoneKey: string | null };
 
 export type OfferCheckError =
@@ -142,7 +142,7 @@ export const productRef = (product: ProductRef) => `${product.kind}:${product.sl
 /**
  * Can this student use this code on this product now? The start is inclusive and the end exclusive. `heldByOther`: an
  * unpaid order of another student holds the code (30 minutes). `studentUsedOffer`: this student already used a code of
- * the same offer, or is paying with another one of its codes. `lockedToOther` (D103): the code is locked to a mobile
+ * the same offer, or is paying with another one of its codes. `lockedToOther` (D107): the code is locked to a mobile
  * number that is not the logged-in learner's; it is checked right after "used", so someone else's code reveals nothing
  * more about its offer. A code with no lock ignores it.
  */
@@ -199,7 +199,7 @@ export type NewOfferInput = {
   products: ProductRef[] | null;
   startsAt: Date;
   endsAt: Date;
-  /** Number of students = codes to make now. 0 = none yet: codes come from a phone list later (D103). */
+  /** Number of students = codes to make now. 0 = none yet: codes come from a phone list later (D107). */
   count: number;
   codePrefix: string;
 };
@@ -218,7 +218,7 @@ export function validateCount(count: number): boolean {
   return Number.isInteger(count) && count >= 1 && count <= MAX_CODES_PER_BATCH;
 }
 
-/** The codes made with a new offer: 0–2,000. 0 = an empty offer, ready for a phone list (D103). */
+/** The codes made with a new offer: 0–2,000. 0 = an empty offer, ready for a phone list (D107). */
 export function validateCreateCount(count: number): boolean {
   return count === 0 || validateCount(count);
 }

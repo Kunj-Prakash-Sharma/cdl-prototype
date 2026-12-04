@@ -1,4 +1,4 @@
-// The code from a slip's QR link (D101), kept for this tab only so the checkout can fill its code box. It is a
+// The code from a slip's QR link (D105), kept for this tab only so the checkout can fill its code box. It is a
 // convenience: storage can be missing or blocked (private mode), so every access is guarded and nothing depends on it.
 // The code is never applied for the student: they still tap Apply (D84).
 

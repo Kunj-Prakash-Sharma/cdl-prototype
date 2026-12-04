@@ -2,25 +2,25 @@
 
 - **Status:** implemented (approved and built Dec 3, 2026; branch `feat/institution-phone-lists`). Changed while planning (Dec 3): search by mobile number goes by POST, never in a URL; an offer can be created with 0 codes; the browser sends only the numbers it found valid. Marked "(Dec 3)" below
 - **Owner:** Tanvi
-- **Related decisions:** **D103** (this spec's choices), D101 (institution offers, builds on it), D102, D84, D64 (+91 only), D18 (no free text stored)
+- **Related decisions:** **D107** (this spec's choices), D105 (institution offers, builds on it), D106, D84, D64 (+91 only), D18 (no free text stored)
 - **Builds on:** [institution-offers.md](institution-offers.md). Everything there still holds unless this file says otherwise.
 
 ## Goal
-When an institution gives us a sheet of its students' mobile numbers, an admin uploads it to an institution offer and every number gets its own code that **works only when the student is logged in with that number**. The student doesn't need to type anything: at checkout, logged in with a listed number, they see "DPS Indore offer: pay ₹X. Apply". A forwarded or sold code is useless to anyone else. The QR slips from D101 keep working, and one offer can have both kinds of codes.
+When an institution gives us a sheet of its students' mobile numbers, an admin uploads it to an institution offer and every number gets its own code that **works only when the student is logged in with that number**. The student doesn't need to type anything: at checkout, logged in with a listed number, they see "DPS Indore offer: pay ₹X. Apply". A forwarded or sold code is useless to anyone else. The QR slips from D105 keep working, and one offer can have both kinds of codes.
 
 ## Scope
 1. **Locked codes.** A new kind of code batch: "from a phone list". Each code in it is locked to one number. We store only a **keyed hash** of the number and its **last 4 digits**, never the full number.
 2. **Upload in the admin** (offer page, "Add students from a list"): an `.xlsx` or `.csv` file (or pasted numbers). The browser reads it and shows a preview (valid, invalid with row and reason, duplicates, already in this offer) before any code is made. Then: create the codes, download slips for the batch, and download a **number → code list once** (built in the browser from the file; we can't rebuild it later).
 3. **Checkout.** A locked code used by anyone else is refused (`code_not_yours`). A logged-in learner with a listed number sees their institution offer suggested (tap Apply; D84: never applied for them).
 4. **Admin support tools.** Search by a mobile number (hashed, then looked up; sent by POST, so the number is never in a URL, the browser history or a request log). Locked codes show `••••••3210`. Cancel one code (exists), plus **cancel every unused code in a batch** (a wrong list uploaded).
-5. **Mixed offers.** One offer may have plain batches (QR slips, D101) and list batches. "Once per student per offer" applies across both.
+5. **Mixed offers.** One offer may have plain batches (QR slips, D105) and list batches. "Once per student per offer" applies across both.
 6. **(Dec 3) An offer can be created with 0 codes** (number of students 0–2,000 at creation), ready for a list upload. "Generate more" stays 1–2,000.
 
 ## Out of scope
 - **Messages to students** (SMS, WhatsApp, email). The institution tells students to log in with the number they gave the school. SMS needs a DLT template under the client's company and per-message cost: a later phase.
 - **Storing full numbers** or student names. Any other column in the sheet (name, class, roll number) is never read past the browser.
 - `.xls`, `.xlsm`, `.ods` and Google Sheets links. The admin saves the file as `.xlsx` or `.csv`.
-- More than **2,000 numbers per upload** (the D101 batch limit; a bigger list is split into two files). The 10,000 codes per offer limit stays.
+- More than **2,000 numbers per upload** (the D105 batch limit; a bigger list is split into two files). The 10,000 codes per offer limit stays.
 - A developer import script. The admin screen covers it; the pure parser can back a script later if ever needed.
 - A per-student top bar or a My Learning card. The offer is shown in checkout only.
 - Changing a learner's phone number (not possible in Phase 1). The admin cancels the old code and uploads the new number.
@@ -69,11 +69,11 @@ New input `lockedToOther: boolean` = the code has a `phone_key` and it isn't the
 2. **`lockedToOther` → `code_not_yours`** (new; right after "used", so someone else's code reveals nothing more about the offer)
 3. paused → `offer_paused`, 4. not started → `code_not_active_yet`, 5. ended → `coupon_expired`, 6. wrong product → `coupon_not_for_this`, 7. `offer_already_used`, 8. `code_in_use` (unchanged)
 
-- **Logged-out preview** (no learner yet): the lock can't be checked, so the price shows. The re-check after the in-popup OTP drops the code with the message, the same as D102. `startCheckout` and `enrolFree` always check it, inside the order transaction, under the existing locks.
+- **Logged-out preview** (no learner yet): the lock can't be checked, so the price shows. The re-check after the in-popup OTP drops the code with the message, the same as D106. `startCheckout` and `enrolFree` always check it, inside the order transaction, under the existing locks.
 - Message for `code_not_yours`: "This code is linked to a different mobile number. Log in with the number you gave your institution."
 
 ### Suggestion at checkout
-`previewCheckout`, for a **logged-in learner with no code typed**, looks for their locked codes: same `phone_key`, not used, not cancelled, offer active and within its dates, offer covers this product, and the learner hasn't already used the offer. It prices each and suggests the **lowest total**. When the public coupon (D104 offer bar) is also suggested, the lower total wins, and a tie goes to the institution offer. Only one suggestion shows. A ₹0 total shows "Enrol for free" after Apply, as today.
+`previewCheckout`, for a **logged-in learner with no code typed**, looks for their locked codes: same `phone_key`, not used, not cancelled, offer active and within its dates, offer covers this product, and the learner hasn't already used the offer. It prices each and suggests the **lowest total**. When the public coupon (D108 offer bar) is also suggested, the lower total wins, and a tie goes to the institution offer. Only one suggestion shows. A ₹0 total shows "Enrol for free" after Apply, as today.
 
 ### Import (server)
 `importPhoneList(session, offerId, { numbers: string[], dryRun: boolean })`:
@@ -112,13 +112,13 @@ New input `lockedToOther: boolean` = the code has a `phone_key` and it isn't the
   - Tokens only. Cards and stacked rows, no wide tables, no sideways scroll at 375px.
 
 ## Rules and invariants that apply
-- **No full phone numbers stored** for list codes; no numbers, names, codes or institution names in logs or analytics (D101 rule, plus numbers).
+- **No full phone numbers stored** for list codes; no numbers, names, codes or institution names in logs or analytics (D105 rule, plus numbers).
 - The file and its other columns never reach the server. The server re-checks every value it receives.
 - D84: the suggestion is a tap on Apply, never applied for the learner.
 - Price only on the server; the browser sends kind, slug and code.
 - Every admin page and action calls `requireAdmin()`; the service checks the role again.
 - The number → code download is built in the browser and is never stored or sent anywhere by us.
-- Card data never touches our servers; free enrolment unchanged (D101).
+- Card data never touches our servers; free enrolment unchanged (D105).
 
 ## Edge cases
 | Case | Behaviour |
@@ -129,7 +129,7 @@ New input `lockedToOther: boolean` = the code has a `phone_key` and it isn't the
 | Same number on lists of two different institutions | Allowed (different offers). Checkout suggests the lowest price |
 | Student logs in with a different number than the school has | `code_not_yours` with the hint; the admin can cancel and upload the right number |
 | Student shares their code with a friend | Friend gets `code_not_yours`; nothing is used up |
-| Logged-out visitor types a locked code | The price shows; the code is dropped after OTP if the number doesn't match (as D102) |
+| Logged-out visitor types a locked code | The price shows; the code is dropped after OTP if the number doesn't match (as D106) |
 | Two admins upload to one offer at once | The offer row lock runs them one after the other; the second sees the first's codes as "already has a code" |
 | A double tap on "Create codes" | The second call finds every number already in the offer: no duplicate batch with codes (an empty batch is never written) |
 | Wrong list uploaded | "Cancel unused codes" on that batch |

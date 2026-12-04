@@ -1,4 +1,4 @@
-// Integration test for institution codes from a phone list (D103, docs/specs/institution-phone-lists.md): the real
+// Integration test for institution codes from a phone list (D107, docs/specs/institution-phone-lists.md): the real
 // commerce and auth services + real Postgres (the `self_test` database; PHONE_MATCH_KEY comes from the int-test setup).
 // The gateway, queue and analytics are injected fakes. Run with: npm run test:int
 import { eq, inArray, like, sql } from "drizzle-orm";

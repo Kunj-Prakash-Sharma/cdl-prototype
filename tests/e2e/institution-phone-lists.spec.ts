@@ -1,4 +1,4 @@
-// Institution codes from a phone list (D103), in a real browser at 375px ("mobile") and desktop, against the TEST
+// Institution codes from a phone list (D107), in a real browser at 375px ("mobile") and desktop, against the TEST
 // database with the fake payments adapter. Needs network access (the Turnstile widget loads from Cloudflare).
 // The .xlsx is built in memory per run: it holds this run's random learner number, plus a header, a duplicate, a number
 // Excel shortened and a landline.

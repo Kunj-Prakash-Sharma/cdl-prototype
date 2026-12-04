@@ -5,7 +5,7 @@ import { phoneMatchKey } from "./phone-key";
 
 const SECRET = "unit-test-phone-match-key-0123456789abcdef";
 
-describe("phoneMatchKey (D103)", () => {
+describe("phoneMatchKey (D107)", () => {
   it("is stable: the same number and secret give the same 64-character hex key", () => {
     const key = phoneMatchKey(SECRET, "+919876543210");
     expect(key).toMatch(/^[0-9a-f]{64}$/);

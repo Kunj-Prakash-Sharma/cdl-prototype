@@ -15,7 +15,7 @@ import {
   type OfferBarSettings,
 } from "@/modules/commerce/types";
 
-// "Top bar" (D104): the admin picks the coupon the strip above every page advertises and writes its two texts, with a
+// "Top bar" (D108): the admin picks the coupon the strip above every page advertises and writes its two texts, with a
 // live preview at phone width. The server checks everything again; this form only helps the admin get it right.
 
 type Field = "lead" | "highlight" | "coupon" | "form";

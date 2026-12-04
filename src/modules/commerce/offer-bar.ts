@@ -1,4 +1,4 @@
-// Offer bar rules (D104, docs/specs/offer-bar.md). Pure functions: no database, no clock (the caller passes `now`).
+// Offer bar rules (D108, docs/specs/offer-bar.md). Pure functions: no database, no clock (the caller passes `now`).
 // Safe to import from client components (the admin form checks the same rules before it saves).
 // The bar advertises one public coupon; it is never applied for the learner (D84).
 import { istDate, lastIstDate } from "./offers";

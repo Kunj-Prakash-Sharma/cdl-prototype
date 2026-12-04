@@ -28,7 +28,7 @@ src/integrations/<name>/
 | Wrapper | Interface | Today | Swap candidates |
 |---|---|---|---|
 | `sms` | `sendOtp(phone, code)` | fake, then the client's pick (MSG91 likely) | Gupshup, WhatsApp OTP |
-| `payments` | server: `createOrder`, `verifyCheckout`, `parseWebhook` → `PaymentEvent`, `getStatus`, `refund`, `dashboardUrl` (admin link to a payment, D100); client (`payments/client.ts`): `openCheckout` | Razorpay (`razorpay.ts`), `fake` in dev/test | Cashfree |
+| `payments` | server: `createOrder`, `verifyCheckout`, `parseWebhook` → `PaymentEvent`, `getStatus`, `refund`, `dashboardUrl` (admin link to a payment, D104); client (`payments/client.ts`): `openCheckout` | Razorpay (`razorpay.ts`), `fake` in dev/test | Cashfree |
 | `video` | `createUpload`, `onEncodeEvent`, `getPlayback` (signed), `getStatus` | S3 + MediaConvert + CloudFront | Mux, VdoCipher, DRM platform |
 | `storage` | `uploadUrl`, `downloadUrl` (signed), `remove` | S3 | R2 |
 | `email` | `send(template, to, data)`; templates are ours | SES | Mailgun, Resend |
@@ -102,8 +102,8 @@ Cost reference (US East examples from the architecture doc, India rates differ):
 | `better-auth` | Phone-OTP login, sessions, roles, admin email + password, captcha plugin (Turnstile). Only `modules/auth` imports it |
 | `razorpay` | Official Razorpay SDK (orders, order status, refunds). Only `integrations/payments/razorpay.ts` imports it; signatures are checked with Node crypto, not the SDK |
 | `motion`, `lucide-react` | Animations and icons used by the prototype UI |
-| `qrcode` | QR codes on the printable institution slips (D101). Server only, through `src/lib/qr.ts`, which draws its module matrix as SVG (no generated markup injected). Not a vendor, so no wrapper |
-| `read-excel-file` (9.3.15, exact) | Reads an institution's `.xlsx` phone list in the **admin's browser** (D103): the file never reaches the server. Browser entry only (`read-excel-file/browser`, which parses in a Web Worker), loaded with a dynamic `import()` on the offer page only; the 2 MB limit is checked before reading. MIT, maintained, no network access. Chosen over `xlsx` from npm (unfixed CVEs) and `exceljs` (last release 2024, heavy). Not a vendor, so no wrapper |
+| `qrcode` | QR codes on the printable institution slips (D105). Server only, through `src/lib/qr.ts`, which draws its module matrix as SVG (no generated markup injected). Not a vendor, so no wrapper |
+| `read-excel-file` (9.3.15, exact) | Reads an institution's `.xlsx` phone list in the **admin's browser** (D107): the file never reaches the server. Browser entry only (`read-excel-file/browser`, which parses in a Web Worker), loaded with a dynamic `import()` on the offer page only; the 2 MB limit is checked before reading. MIT, maintained, no network access. Chosen over `xlsx` from npm (unfixed CVEs) and `exceljs` (last release 2024, heavy). Not a vendor, so no wrapper |
 
 ### Dev only
 | Package | Why |
@@ -116,7 +116,7 @@ Cost reference (US East examples from the architecture doc, India rates differ):
 | `@playwright/test` | Browser tests at phone and desktop size |
 | `drizzle-kit` | Generates migrations and runs Drizzle Studio |
 | `tsx`, `esbuild` | Run the worker and scripts in dev; bundle them for the image |
-| `fflate` (0.8.3, exact) | Zips the small `.xlsx` the D103 e2e test builds in memory (`tests/support/xlsx.ts`). Already a dependency of `read-excel-file` |
+| `fflate` (0.8.3, exact) | Zips the small `.xlsx` the D107 e2e test builds in memory (`tests/support/xlsx.ts`). Already a dependency of `read-excel-file` |
 
 ### Planned (not installed yet)
 Added with the feature that needs them: AWS SDK clients (S3, MediaConvert, CloudFront signing, SES), `mixpanel`, the Sentry SDK, `video.js` (video player, HLS built in) and an Excel export library (to choose). The Turnstile browser script is loaded from Cloudflare at runtime (`components/auth/use-turnstile.ts`), not installed.

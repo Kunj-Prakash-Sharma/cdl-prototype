@@ -11,7 +11,7 @@ import type { OfferCodeLookup } from "@/modules/commerce/types";
 import { failed, Note } from "./offer-actions";
 import { card, CodeStateBadge } from "./offer-bits";
 
-// The offers page's two searches (D101, D103). By institution name or code: a GET form, so the result has a link. By a
+// The offers page's two searches (D105, D107). By institution name or code: a GET form, so the result has a link. By a
 // student's mobile number: a POST (server action), so the number is never in a URL, the browser history or a request
 // log. The GET form refuses a mobile number and points to the right box, so a number never slips into the URL.
 

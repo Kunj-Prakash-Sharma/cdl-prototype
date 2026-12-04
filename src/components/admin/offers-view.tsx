@@ -6,8 +6,8 @@ import { CouponsTabs } from "./coupons-tabs";
 import { card, CodeStateBadge, Fact, OfferStateBadge, offerFacts } from "./offer-bits";
 import { OfferSearch } from "./offer-search";
 
-// The institution offers list (D101, E15-S5). Server-rendered; the searches are one small client island (the search by
-// mobile number is a POST, D103), paging is links. Each offer is a card row (not a wide table) so the page never scrolls
+// The institution offers list (D105, E15-S5). Server-rendered; the searches are one small client island (the search by
+// mobile number is a POST, D107), paging is links. Each offer is a card row (not a wide table) so the page never scrolls
 // sideways at 375px.
 
 function listHref({ q, page }: OfferListFilters): string {

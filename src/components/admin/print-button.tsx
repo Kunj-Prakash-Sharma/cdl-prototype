@@ -2,7 +2,7 @@
 
 import { Printer } from "lucide-react";
 
-/** Opens the browser's print window, where "Save as PDF" makes the slips file (D101). */
+/** Opens the browser's print window, where "Save as PDF" makes the slips file (D105). */
 export function PrintButton() {
   return (
     <button

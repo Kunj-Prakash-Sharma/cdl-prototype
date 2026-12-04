@@ -178,7 +178,7 @@ export function CreateCouponForm({ products }: { products: ProductOption[] }) {
 
 /**
  * Switches a coupon on or off. The list reloads from the server afterwards, so it always shows the saved value. The
- * coupon in the live top bar (D104) asks first: switching it off hides the bar.
+ * coupon in the live top bar (D108) asks first: switching it off hides the bar.
  */
 export function CouponActiveToggle({
   couponId,

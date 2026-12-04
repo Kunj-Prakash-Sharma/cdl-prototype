@@ -1,4 +1,4 @@
-// Builds a small .xlsx file in memory for e2e uploads (D103 phone lists). The learner's number is random per run, so a
+// Builds a small .xlsx file in memory for e2e uploads (D107 phone lists). The learner's number is random per run, so a
 // committed fixture can't hold it; this writes the minimum OOXML a spreadsheet reader needs (one sheet, inline strings
 // and numbers, no styles) and zips it with fflate. Test support only.
 import { strToU8, zipSync } from "fflate";

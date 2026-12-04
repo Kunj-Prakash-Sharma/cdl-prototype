@@ -16,7 +16,7 @@ import {
 import { card, CodeStateBadge, Fact, formatWhen, OfferStateBadge, offerFacts } from "./offer-bits";
 import { PhoneListImport } from "./phone-list-import";
 
-// One institution offer (D101, E15-S2 and S5): summary, downloads, its batches (plain or from a phone list, D103), the
+// One institution offer (D105, E15-S2 and S5): summary, downloads, its batches (plain or from a phone list, D107), the
 // phone list upload, changes, usage and its codes. Server-rendered; the actions are small client islands. Cards, not
 // wide tables, so nothing scrolls sideways at 375px.
 

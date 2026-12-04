@@ -1,4 +1,4 @@
-// Institution offers, admin side (D101, E15-S2, S4, S5), in a real browser at 375px ("mobile") and desktop, against the
+// Institution offers, admin side (D105, E15-S2, S4, S5), in a real browser at 375px ("mobile") and desktop, against the
 // TEST database. Needs network access (the Turnstile widget on the admin login loads from Cloudflare).
 import { expect, test, type Page } from "../support/fixtures";
 import { getCourse } from "../../src/modules/catalog/courses";

@@ -1,4 +1,4 @@
-// Coupon rules (D84, D95). Pure functions: no database, no clock (the caller passes `now`).
+// Coupon rules (D84, D99). Pure functions: no database, no clock (the caller passes `now`).
 // A typed code at checkout, checked on the server. Percent or fixed, an end date, optional max uses, optional limit to
 // one course or bundle. No stacking, no auto-applied offer.
 import { MAX_PERCENT, MIN_AMOUNT_PAISE, type CouponKind, type CouponRuleError, type ProductKind } from "./types";
@@ -21,7 +21,7 @@ export type CouponRule = {
   maxUses: number | null;
   usedCount: number;
   active: boolean;
-  /** D102: each learner may use it once. Missing = false (the D84 behaviour). */
+  /** D106: each learner may use it once. Missing = false (the D84 behaviour). */
   oncePerLearner?: boolean;
 };
 
@@ -36,7 +36,7 @@ export type CouponCheck =
 
 /**
  * Can this coupon be used on this product now? A switched-off coupon looks the same as an unknown one. The end date is
- * exclusive: at `endsAt` the coupon has expired. `learnerUsedIt` (D102): this learner already used it, or holds it on
+ * exclusive: at `endsAt` the coupon has expired. `learnerUsedIt` (D106): this learner already used it, or holds it on
  * another product; it only matters for a once-per-person coupon, and is false when nobody is logged in yet.
  */
 export function checkCoupon(coupon: CouponRule, product: ProductRef, now: Date, learnerUsedIt = false): CouponCheck {
@@ -57,7 +57,7 @@ export type NewCouponInput = {
   product: ProductRef | null;
   endsAt: Date;
   maxUses: number | null;
-  /** D102. Missing = false. */
+  /** D106. Missing = false. */
   oncePerLearner?: boolean;
 };
 

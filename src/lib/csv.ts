@@ -1,5 +1,5 @@
 // PURE CSV helpers for admin downloads the team opens in Excel (callbacks, institution codes), and the reader for an
-// uploaded phone list (D103, runs in the admin's browser). No database, no clock, no Node APIs.
+// uploaded phone list (D107, runs in the admin's browser). No database, no clock, no Node APIs.
 // Two Excel habits are handled: a cell that starts with = + - @ (or a tab or return) can run as a formula, and without a
 // byte order mark Excel reads Indian-script text as garbage. Values may be typed by users: they are treated as untrusted.
 
@@ -58,7 +58,7 @@ function sniffDelimiter(text: string): string {
 }
 
 /**
- * A CSV file's text → rows of cells (D103: an institution's phone list, read in the admin's browser). Handles a byte
+ * A CSV file's text → rows of cells (D107: an institution's phone list, read in the admin's browser). Handles a byte
  * order mark, CRLF / LF / CR line ends, quoted cells with `""` escapes and line breaks inside quotes, and a `,` `;` or
  * tab delimiter sniffed from the first line. A trailing line break does not make an extra row.
  */

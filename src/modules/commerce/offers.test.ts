@@ -197,7 +197,7 @@ describe("checkOfferCode", () => {
     ).toEqual({ ok: false, code: "code_used" });
   });
 
-  it("refuses a code locked to another number, right after used and before everything else (D103)", () => {
+  it("refuses a code locked to another number, right after used and before everything else (D107)", () => {
     expect(check({ code: locked, lockedToOther: true })).toEqual({ ok: false, code: "code_not_yours" });
     expect(
       check({
@@ -291,7 +291,7 @@ describe("validateNewOffer", () => {
     expect(reason({ codePrefix: "DP-S" })).toBe("bad_prefix");
   });
 
-  it("allows an empty offer (0 students: codes come from a phone list later, D103)", () => {
+  it("allows an empty offer (0 students: codes come from a phone list later, D107)", () => {
     expect(reason({ count: 0 })).toBe("ok");
   });
 

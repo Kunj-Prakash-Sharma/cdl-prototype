@@ -1,4 +1,4 @@
-// QR codes for the institution slips (D101). Server only. The `qrcode` package computes the module matrix; we draw it
+// QR codes for the institution slips (D105). Server only. The `qrcode` package computes the module matrix; we draw it
 // ourselves as one SVG path, so no generated markup is ever injected as raw HTML.
 import QRCode from "qrcode";
 

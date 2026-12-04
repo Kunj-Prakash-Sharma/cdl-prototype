@@ -20,7 +20,7 @@ const schema = z
     // Comma-separated +91 numbers that get the admin role when they log in (D64 #9)
     ADMIN_PHONES: z.string().optional(),
 
-    // D103: the key of the HMAC that locks an institution code to a student's mobile (offer_codes.phone_key). Required in
+    // D107: the key of the HMAC that locks an institution code to a student's mobile (offer_codes.phone_key). Required in
     // production. NOT AUTH_SECRET on purpose: that one may be rotated after a leak, while rotating THIS key breaks every
     // locked code (we never stored the numbers, so we cannot rehash them). Never rotate it while list codes are live; if it
     // leaks: rotate, cancel the unused list codes and upload the lists again (docs/specs/institution-phone-lists.md).
@@ -51,7 +51,7 @@ const schema = z
     // Integration adapters (src/integrations). Add vendor names as adapters land.
     SMS_PROVIDER: provider([]),
     PAYMENTS_PROVIDER: provider(["razorpay"]),
-    // Razorpay (D92, D95). Required when PAYMENTS_PROVIDER=razorpay. None is NEXT_PUBLIC_: the key id reaches the
+    // Razorpay (D92, D99). Required when PAYMENTS_PROVIDER=razorpay. None is NEXT_PUBLIC_: the key id reaches the
     // browser only inside the checkout params the server hands out; the two secrets never leave the server.
     RAZORPAY_KEY_ID: z.string().min(1).optional(),
     RAZORPAY_KEY_SECRET: z.string().min(1).optional(),

@@ -6,4 +6,4 @@ export const brand = {
   guideName: "Mira", // D87, D92 (was Meera)
 } as const;
 
-// The offer bar's text is admin data, not copy: an admin writes it at /admin/coupons/bar (D104).
+// The offer bar's text is admin data, not copy: an admin writes it at /admin/coupons/bar (D108).

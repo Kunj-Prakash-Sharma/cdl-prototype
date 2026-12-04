@@ -1,4 +1,4 @@
-// The key that locks an institution code to one mobile number (D103, docs/specs/institution-phone-lists.md). Server
+// The key that locks an institution code to one mobile number (D107, docs/specs/institution-phone-lists.md). Server
 // only (node:crypto). Pure: the secret is passed in, so tests need no env. auth/service.ts is the only caller; no other
 // module computes these keys, because auth owns phone numbers.
 import { createHmac } from "node:crypto";

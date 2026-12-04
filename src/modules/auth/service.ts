@@ -163,7 +163,7 @@ function matchSecret(): string {
 }
 
 /**
- * The keys that lock institution codes to these mobile numbers (D103), one per number, in order. Each number is
+ * The keys that lock institution codes to these mobile numbers (D107), one per number, in order. Each number is
  * normalised first, so `9876543210` and `+91 98765 43210` give one key. The caller has already checked the numbers: an
  * invalid one is a programming error and throws. Computed without the database; the numbers are never stored or logged.
  */
@@ -177,7 +177,7 @@ export function phoneKeys(numbers: readonly string[]): string[] {
 }
 
 /**
- * The key of this learner's own verified mobile (D103), to tell whether a locked code is theirs. Null when the account has
+ * The key of this learner's own verified mobile (D107), to tell whether a locked code is theirs. Null when the account has
  * no phone (a future email-only login, D65): such a learner never matches a locked code.
  */
 export async function learnerPhoneKey(userId: string): Promise<string | null> {
@@ -225,7 +225,7 @@ export async function getLearnerContactEmail(userId: string): Promise<string | n
 export type BuyerContact = { name: string; email: string | null; phone: string | null };
 
 /**
- * The buyer's own name, contact email and phone (D97), for the checkout ("Your details", the receipt line) and the
+ * The buyer's own name, contact email and phone (D101), for the checkout ("Your details", the receipt line) and the
  * hosted checkout's prefill. PII: only ever sent to that same learner's browser; never log it or send it to analytics.
  */
 export async function getBuyerContact(userId: string): Promise<BuyerContact> {
@@ -235,7 +235,7 @@ export async function getBuyerContact(userId: string): Promise<BuyerContact> {
 const MAX_EMAIL_LENGTH = 254;
 
 /**
- * Saves the name and contact email given at checkout (D97). The caller has already run the name check (chat's
+ * Saves the name and contact email given at checkout (D101). The caller has already run the name check (chat's
  * validateName) and normalised the email; here only the basic bounds are enforced again.
  */
 export async function updateBuyerContact(

@@ -1,6 +1,6 @@
 // PUBLIC interface of modules/commerce. Pages, actions, the webhook route and the worker import only this file.
 // Functions never throw for expected cases: they return `{ ok: true, ... }` or `{ ok: false, code }`.
-// Rules (docs/specs/payments.md, D17, D84, D95):
+// Rules (docs/specs/payments.md, D17, D84, D99):
 // - Prices come only from the catalog (server) plus a coupon; the browser sends a kind, a slug and a code, never an amount.
 // - Orders (what was bought) and entitlements (what may be opened) are separate. Access = an active entitlement.
 // - A payment is granted by the browser confirm (signature checked) OR the webhook; both are idempotent, and the
@@ -107,9 +107,9 @@ export type CommerceDeps = {
   enqueue: (job: string, payload: object, options?: { singletonKey?: string }) => Promise<void>;
   track: typeof analytics.track;
   now: () => Date;
-  /** The buyer's name, contact email and phone (PII), read through auth's service (D97). */
+  /** The buyer's name, contact email and phone (PII), read through auth's service (D101). */
   buyerContact: (userId: string) => Promise<BuyerContact>;
-  /** The key of the learner's own mobile, to match codes locked to a number (D103). Null: no phone. From auth. */
+  /** The key of the learner's own mobile, to match codes locked to a number (D107). Null: no phone. From auth. */
   learnerPhoneKey: (userId: string) => Promise<string | null>;
 };
 
@@ -173,12 +173,12 @@ export type CheckoutInput = { kind: ProductKind; slug: string; couponCode?: stri
 /** How long an unpaid order holds a use of a limited coupon (a UPI approval can take a few minutes). */
 const COUPON_HOLD_MS = 30 * 60 * 1000;
 
-/** A typed code is a coupon (D84) or an institution code (D101). One namespace: both tables refuse the other's codes. */
+/** A typed code is a coupon (D84) or an institution code (D105). One namespace: both tables refuse the other's codes. */
 type CodeDiscount =
   | { type: "coupon"; coupon: repo.CouponRow }
   | { type: "offer"; offer: offersRepo.OfferRow; code: offersRepo.OfferCodeRow };
 /**
- * `learnerKey`: the logged-in learner's phone key (D103), read once when the code is locked to a number, so the checks at
+ * `learnerKey`: the logged-in learner's phone key (D107), read once when the code is locked to a number, so the checks at
  * Pay/Enrol reuse it inside the order's transaction. Null otherwise (no lock, logged out, or no phone).
  */
 type Priced = {
@@ -200,15 +200,15 @@ async function findCode(typed: string): Promise<CodeDiscount | null> {
 
 const holdSince = (now: Date) => new Date(now.getTime() - COUPON_HOLD_MS);
 
-/** The student at a check: their id, and their phone key (D103) when the code is locked to a number. */
+/** The student at a check: their id, and their phone key (D107) when the code is locked to a number. */
 type Student = { userId: string | null; phoneKey: string | null };
 
 /**
- * The institution-code checks (D101) for this student. Outside a transaction for the preview; inside the order's
+ * The institution-code checks (D105) for this student. Outside a transaction for the preview; inside the order's
  * transaction (after the locks) at Pay/Enrol, so the second check sees every committed use. With no student (logged
  * out), nothing of theirs is known and any unpaid order holding the code counts as someone else's. A code locked to a
- * number (D103) is someone else's unless the student's own phone key matches; a logged-out preview cannot tell, so it
- * shows the price and the re-check after the OTP refuses it (as D102).
+ * number (D107) is someone else's unless the student's own phone key matches; a logged-out preview cannot tell, so it
+ * shows the price and the re-check after the OTP refuses it (as D106).
  */
 async function checkOffer(
   found: { offer: offersRepo.OfferRow; code: offersRepo.OfferCodeRow },
@@ -257,8 +257,8 @@ async function lockAndCheckOffer(
 
 /**
  * Product + typed code → price, or the error code. Shared by preview, start and the free enrolment, so all apply the
- * same rules. `userId` is the student (null when logged out), for the once-per-student and hold checks of D101 and the
- * phone lock of D103.
+ * same rules. `userId` is the student (null when logged out), for the once-per-student and hold checks of D105 and the
+ * phone lock of D107.
  */
 async function priceFor(
   input: CheckoutInput,
@@ -276,7 +276,7 @@ async function priceFor(
   const discount = await findCode(input.couponCode);
   if (!discount) return { ok: false, code: "coupon_invalid" };
   if (discount.type === "coupon") {
-    // D102: a once-per-person coupon needs to know the learner (a logged-out preview cannot; Pay checks again).
+    // D106: a once-per-person coupon needs to know the learner (a logged-out preview cannot; Pay checks again).
     const learnerUsedIt =
       discount.coupon.oncePerLearner && userId
         ? await repo.learnerUsedCoupon(discount.coupon.id, userId, product)
@@ -285,7 +285,7 @@ async function priceFor(
     if (!isPriced(price)) return { ok: false, code: price.code };
     return { ok: true, product, price, discount, learnerKey: null };
   }
-  // D103: a code locked to a number needs the learner's own key (read once; the code's lock never changes).
+  // D107: a code locked to a number needs the learner's own key (read once; the code's lock never changes).
   const learnerKey = discount.code.phoneKey && userId ? await d.learnerPhoneKey(userId) : null;
   const check = await checkOffer(discount, product, { userId, phoneKey: learnerKey }, now);
   if (!check.ok) return check;
@@ -307,10 +307,10 @@ function orderCodeFields(discount: CodeDiscount | null) {
 }
 
 /**
- * The offer bar's coupon on this product (D104): what it costs with it, for "Get it for ₹X with code Y" and the
+ * The offer bar's coupon on this product (D108): what it costs with it, for "Get it for ₹X with code Y" and the
  * checkout's suggestion. Null unless the bar shows right now (on, its coupon switched on, not ended, not used up), the
  * coupon works on this product and takes something off. With a learner, a once-per-person coupon they already used or
- * hold elsewhere (D102) is not suggested. Only a coupon can be in the bar (an institution code is one student's, D101).
+ * hold elsewhere (D106) is not suggested. Only a coupon can be in the bar (an institution code is one student's, D105).
  * Nothing is applied: the learner still taps or types the code at checkout (D84).
  */
 async function barOffer(product: ProductForSale, userId: string | null, now: Date): Promise<Offer | null> {
@@ -330,7 +330,7 @@ async function barOffer(product: ProductForSale, userId: string | null, now: Dat
 }
 
 /**
- * The logged-in learner's own institution offer on this product (D103): an open code from a phone list, locked to their
+ * The logged-in learner's own institution offer on this product (D107): an open code from a phone list, locked to their
  * mobile, whose offer is active and within its dates. Each candidate passes every checkout rule (product, once per
  * student per offer, holds), and the lowest total wins. Null when they have no phone or no such code. Nothing is
  * applied: the learner taps Apply (D84).
@@ -359,12 +359,12 @@ async function institutionOffer(
   return best;
 }
 
-/** The one suggestion: the lower total wins, and a tie goes to the learner's institution offer (D103, D104). */
+/** The one suggestion: the lower total wins, and a tie goes to the learner's institution offer (D107, D108). */
 const lowerOffer = (coupon: Offer | null, institution: Offer | null): Offer | null =>
   !coupon || (institution && institution.amountPaise <= coupon.amountPaise) ? institution : coupon;
 
 /**
- * The strip above the header (D104), for every public page: no session needed. Null when there is no bar, it is off, or
+ * The strip above the header (D108), for every public page: no session needed. Null when there is no bar, it is off, or
  * its coupon is switched off, ended or used up, so a dead code is never advertised. Read at request time (the clock
  * decides expiry). A database error hides the bar rather than breaking every page; it is logged by name only.
  */
@@ -385,7 +385,7 @@ export async function getOfferBar(deps?: Partial<CommerceDeps>): Promise<OfferBa
   }
 }
 
-/** "Get it for ₹X with code Y" on a product page: the offer bar's coupon, when it works on this product (D96, D104). */
+/** "Get it for ₹X with code Y" on a product page: the offer bar's coupon, when it works on this product (D100, D108). */
 export async function offerFor(kind: ProductKind, slug: string, deps?: Partial<CommerceDeps>): Promise<Offer | null> {
   const product = getProductForSale(kind, slug);
   if (!product) return null;
@@ -395,10 +395,10 @@ export async function offerFor(kind: ProductKind, slug: string, deps?: Partial<C
 /**
  * The price breakdown for the checkout's review step, and which of the product's courses the learner already owns (for
  * the "you already own X" note). With no code typed, it also suggests one code for this learner: the offer bar's coupon
- * (D104) or their own institution code from a phone list (D103), whichever costs less (a tie goes to the institution).
+ * (D108) or their own institution code from a phone list (D107), whichever costs less (a tie goes to the institution).
  * The checkout offers it with an Apply button; nothing is applied for them (D84). `buyer` is the learner's own name and
- * email (D97), so the checkout
- * knows whether to ask for them and where the receipt goes. With no `userId` (nobody logged in yet, D98) the price still
+ * email (D101), so the checkout
+ * knows whether to ask for them and where the receipt goes. With no `userId` (nobody logged in yet, D102) the price still
  * shows; `buyer` is then null and nothing is owned. Creates nothing.
  */
 export async function previewCheckout(
@@ -422,8 +422,8 @@ export async function previewCheckout(
     ? await Promise.all([repo.activeCourseSlugs(userId), d.buyerContact(userId)])
     : [[], null];
   const owned = new Set(ownedList);
-  // With no code typed: the bar's coupon (D104) and, for a logged-in learner, their own institution offer from a phone
-  // list (D103). Only one is suggested: the lower total, a tie going to the institution.
+  // With no code typed: the bar's coupon (D108) and, for a logged-in learner, their own institution offer from a phone
+  // list (D107). Only one is suggested: the lower total, a tie going to the institution.
   const offer = priced.discount
     ? null
     : lowerOffer(
@@ -442,9 +442,9 @@ export async function previewCheckout(
 
 /**
  * Makes our order and the gateway order, and returns what the browser needs to open the hosted checkout. A single course
- * the learner already owns is refused; a bundle that overlaps owned courses is allowed (same price, D95). The coupon is
+ * the learner already owns is refused; a bundle that overlaps owned courses is allowed (same price, D99). The coupon is
  * checked again here, so one switched off after the preview is refused. The buyer must have a name and a contact email
- * (D97: the receipt needs an address); the hosted checkout is prefilled with them and the verified phone.
+ * (D101: the receipt needs an address); the hosted checkout is prefilled with them and the verified phone.
  */
 export async function startCheckout(
   userId: string,
@@ -456,7 +456,7 @@ export async function startCheckout(
   const priced = await priceFor(input, now, userId, d);
   if (!priced.ok) return priced;
   const { product, price, discount, learnerKey } = priced;
-  // A ₹0 total never opens the gateway (D101): the checkout uses enrolFree instead. No order is made.
+  // A ₹0 total never opens the gateway (D105): the checkout uses enrolFree instead. No order is made.
   if (price.amountPaise === 0) return { ok: false, code: "free_enrolment" };
   if (product.kind === "course" && (await repo.hasActiveEntitlement(userId, product.slug))) {
     return { ok: false, code: "already_owned" };
@@ -465,7 +465,7 @@ export async function startCheckout(
   if (!buyer.name.trim() || !buyer.email) return { ok: false, code: "details_required" };
 
   const made = await repo.transaction(async (tx): Promise<{ order: repo.OrderRow } | { error: CommerceErrorCode }> => {
-    // A once-per-person coupon (D102): checked again under a lock per (coupon, learner), so two tabs cannot both get it.
+    // A once-per-person coupon (D106): checked again under a lock per (coupon, learner), so two tabs cannot both get it.
     // Taken before the coupon row lock below (the same order everywhere: no deadlock).
     if (discount?.type === "coupon" && discount.coupon.oncePerLearner) {
       await repo.lockCouponForLearner(tx, discount.coupon.id, userId);
@@ -483,7 +483,7 @@ export async function startCheckout(
         return { error: "coupon_used_up" };
       }
     }
-    // An institution code (D101): checked again under its locks. The new order then holds it for 30 minutes.
+    // An institution code (D105): checked again under its locks. The new order then holds it for 30 minutes.
     if (discount?.type === "offer") {
       const checked = await lockAndCheckOffer(tx, discount, product, { userId, phoneKey: learnerKey }, now);
       if (!checked.ok) return { error: checked.code };
@@ -569,11 +569,11 @@ async function afterPaid(order: repo.OrderRow, d: CommerceDeps) {
   });
 }
 
-/** The provider of a ₹0 enrolment: no gateway was involved (D101). */
+/** The provider of a ₹0 enrolment: no gateway was involved (D105). */
 const FREE_PROVIDER = "free";
 
 /**
- * A free enrolment (D101): a ₹0 total from an institution code, without the payment gateway. Login, a name and a contact
+ * A free enrolment (D105): a ₹0 total from an institution code, without the payment gateway. Login, a name and a contact
  * email are required as for a payment (the enrolment email needs an address). In ONE transaction, under the same locks
  * as a payment: the code is checked again, a ₹0 order (provider `free`) is made and marked paid, the courses are
  * granted and the code is used. A repeat by the same student (double tap, refresh) returns the same order; another
@@ -816,7 +816,7 @@ const toCouponView = (row: repo.CouponRow): CouponView => ({
   createdAt: row.createdAt.toISOString(),
 });
 
-/** The coupons list, and which coupon the offer bar features while it is on (for the "In top bar" badge, D104). */
+/** The coupons list, and which coupon the offer bar features while it is on (for the "In top bar" badge, D108). */
 export async function listCoupons(
   session: AdminSession,
 ): Promise<CommerceResult<{ coupons: CouponView[]; barCouponId: string | null }>> {
@@ -837,7 +837,7 @@ export type CreateCouponInput = {
   product: { kind: ProductKind; slug: string } | null;
   endsAt: Date;
   maxUses: number | null;
-  /** Each learner may use it once (D102). Default off. */
+  /** Each learner may use it once (D106). Default off. */
   oncePerLearner?: boolean;
 };
 
@@ -854,7 +854,7 @@ export async function createCoupon(
   );
   if (!checked.ok) return { ok: false, code: "invalid_input", reason: checked.reason };
   const c = checked.coupon;
-  // Coupons and institution codes share the checkout's code box (D101): a coupon may not take an institution code.
+  // Coupons and institution codes share the checkout's code box (D105): a coupon may not take an institution code.
   if (await offersRepo.isOfferCode(c.code)) return { ok: false, code: "duplicate_code" };
   const row = await repo.insertCoupon({
     code: c.code,
@@ -885,7 +885,7 @@ export async function setCouponActive(
   return { ok: true, coupon: toCouponView(row) };
 }
 
-// ---- Admin: offer bar (D104). The page and the action call requireAdmin() first; this is the second lock ----------
+// ---- Admin: offer bar (D108). The page and the action call requireAdmin() first; this is the second lock ----------
 
 /** Enough for the picker: there are rarely more than a handful of live public coupons. */
 const BAR_COUPON_LIMIT = 200;
@@ -953,7 +953,7 @@ export async function saveOfferBar(
   return { ok: true, bar: toBarSettings(row) };
 }
 
-// ---- Admin: institution offers (D101). Pages and actions call requireAdmin() first; each function checks again ----
+// ---- Admin: institution offers (D105). Pages and actions call requireAdmin() first; each function checks again ----
 
 const offerDeps = (now: Date = new Date()): offersAdmin.OfferAdminDeps => ({
   now: () => now,
@@ -982,7 +982,7 @@ export const offerCodesCsv = (session: AdminSession, offerId: string, now?: Date
 export const offerSlips = (session: AdminSession, offerId: string, batch: number | null, now?: Date) =>
   offersAdmin.offerSlips(session, offerId, batch, offerDeps(now));
 
-// Phone lists (D103).
+// Phone lists (D107).
 export type PhoneListInput = offersAdmin.PhoneListInput;
 export const importPhoneList = (session: AdminSession, offerId: string, input: PhoneListInput, now?: Date) =>
   offersAdmin.importPhoneList(session, offerId, input, offerDeps(now));
@@ -991,7 +991,7 @@ export const cancelUnusedInBatch = (session: AdminSession, offerId: string, batc
 export const findOfferCodesByPhone = (session: AdminSession, phone: string, now?: Date) =>
   offersAdmin.findOfferCodesByPhone(session, phone, offerDeps(now));
 
-// ---- Admin: purchases (D100). The page calls requireAdmin() first; this is the second lock -------------------------
+// ---- Admin: purchases (D104). The page calls requireAdmin() first; this is the second lock -------------------------
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 

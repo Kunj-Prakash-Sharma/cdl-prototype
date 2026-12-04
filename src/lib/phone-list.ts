@@ -1,4 +1,4 @@
-// PURE, client-safe: reading students' mobile numbers from an institution's sheet or a pasted list (D103,
+// PURE, client-safe: reading students' mobile numbers from an institution's sheet or a pasted list (D107,
 // docs/specs/institution-phone-lists.md). The admin's browser runs it to preview a file, and the server runs it again on
 // every value it receives (never trust the browser). No imports beyond the shared phone rule, no Node APIs, no clock.
 import { normalizePhone } from "./phone";

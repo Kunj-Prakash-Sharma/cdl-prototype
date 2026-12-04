@@ -1,4 +1,4 @@
-// Pure helpers for the admin offer screens (D101): turn raw URL params into safe filters. No database, no Next.
+// Pure helpers for the admin offer screens (D105): turn raw URL params into safe filters. No database, no Next.
 import type { CodeState } from "./types";
 
 export const OFFERS_PAGE_SIZE = 20;

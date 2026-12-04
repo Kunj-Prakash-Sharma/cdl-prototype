@@ -42,7 +42,7 @@ export function coursesForInterests(
   return { courses: ranked.map((entry) => slim(entry.course)), fallback: false };
 }
 
-// ---- Products for sale (commerce, D86, D95) ------------------------------------------------------------------------
+// ---- Products for sale (commerce, D86, D99) ------------------------------------------------------------------------
 // Prices are read here on the server only; the browser never sends an amount. Commerce snapshots what it sold on the
 // order, so it does not depend on these sample prices staying the same.
 

@@ -21,7 +21,7 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ DATABASE_URL: "x" })).not.toThrow();
     expect(() => parseEnv({ DATABASE_URL: "x", NODE_ENV: "production" })).toThrow(/AUTH_SECRET/);
   });
-  it("needs the phone match key in production only, and refuses a short one (D103)", () => {
+  it("needs the phone match key in production only, and refuses a short one (D107)", () => {
     const prod = {
       DATABASE_URL: "x",
       NODE_ENV: "production",

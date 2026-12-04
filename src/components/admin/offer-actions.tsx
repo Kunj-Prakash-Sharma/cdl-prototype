@@ -16,7 +16,7 @@ import {
 import { istDate } from "@/modules/commerce/offers";
 import type { CommerceResult, OfferRuleError } from "@/modules/commerce/types";
 
-// The interactive bits of an institution offer's page (D101, E15-S2 and S5; D103 batches). The page itself is a server
+// The interactive bits of an institution offer's page (D105, E15-S2 and S5; D107 batches). The page itself is a server
 // component; after each change it reloads from the server, so it always shows what was saved.
 
 const REASONS: Partial<Record<OfferRuleError, string>> = {
@@ -266,7 +266,7 @@ export function DownloadCodesCsvButton({ offerId }: { offerId: string }) {
 }
 
 /**
- * Cancels every unused code of one batch (D103: a wrong list was uploaded). Used codes stay. Asks first, with the safe
+ * Cancels every unused code of one batch (D107: a wrong list was uploaded). Used codes stay. Asks first, with the safe
  * choice focused: cancelled codes can't be used again.
  */
 export function CancelBatchButton({ offerId, batch, open }: { offerId: string; batch: number; open: number }) {

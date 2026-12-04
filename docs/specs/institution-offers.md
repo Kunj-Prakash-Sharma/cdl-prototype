@@ -3,26 +3,26 @@
 - **Status:** implemented
 - **Owner:** Tanvi
 - **Epic:** E15 (Odoo 5405, stories E15-S1 to E15-S7)
-- **Related decisions:** D84, D95, D96, D97, D98, **D101** (this spec's choices)
+- **Related decisions:** D84, D99, D100, D101, D102, **D105** (this spec's choices)
 
 ## Goal
 When the client visits a school, college or university, an admin creates a discount only for that institution's students in a few clicks. The admin enters how many students the offer is for, the app generates one **single-use code per student**, and the admin prints them as slips (or downloads a CSV). Each code works once, for one student, between a start and an end day, on all products or the selected ones. At 100% off the student enrols free without the payment page.
 
 ## Scope
 1. **Backend rules (S1):** `offers` and `offer_codes` tables; the code checks at Apply and again at Pay/Enrol; a 30-minute hold while a student pays; once per student per offer; codes marked used in the same transaction that marks the order paid.
-2. **Codes and slips (S2):** generate 1–2,000 codes per batch (10,000 per offer; **Dec 3, 2026, D103:** 0–2,000 when the offer is created, so a list-only offer starts empty) with a prefix from the institution name; printable A4 slips with a QR code; a CSV of code, status and used date; generate more; cancel one code.
+2. **Codes and slips (S2):** generate 1–2,000 codes per batch (10,000 per offer; **Dec 3, 2026, D107:** 0–2,000 when the offer is created, so a list-only offer starts empty) with a prefix from the institution name; printable A4 slips with a QR code; a CSV of code, status and used date; generate more; cancel one code.
 3. **Free enrolment (S3):** a ₹0 total enrols without Razorpay, in one transaction, idempotently.
 4. **Admin form (S4):** "New institution offer" with a plain-English summary before saving.
 5. **Manage offers (S5):** list with "Used X of N" and a status, search by institution or code, pause/resume, change the end date, generate more, cancel a code, usage numbers.
 6. **Student messages (S6):** a fixed message per refusal; the QR link fills in the checkout's code box.
-7. **Docs and security review (S7):** D101, this spec, `/security-review` before merge.
+7. **Docs and security review (S7):** D105, this spec, `/security-review` before merge.
 
 ## Out of scope
-- Changing coupons: the 90% cap, the one-product limit and max uses stay (D84, D95). Offers are separate.
+- Changing coupons: the 90% cap, the one-product limit and max uses stay (D84, D99). Offers are separate.
 - Stacking a coupon and an offer code (one code per order, as D84).
 - Giving a code back after a refund. A refunded order's code stays used.
-- A server-made PDF file: slips are printed or saved as PDF by the browser, like the report (D101).
-- Student names or phones on the CSV or slips. **Dec 3, 2026:** codes from a phone list are D103 ([institution-phone-lists.md](institution-phone-lists.md)); their slips and CSV show only the last 4 digits.
+- A server-made PDF file: slips are printed or saved as PDF by the browser, like the report (D105).
+- Student names or phones on the CSV or slips. **Dec 3, 2026:** codes from a phone list are D107 ([institution-phone-lists.md](institution-phone-lists.md)); their slips and CSV show only the last 4 digits.
 
 ## Data model (`src/modules/commerce/schema.ts`, migration 0009)
 
@@ -46,7 +46,7 @@ When the client visits a school, college or university, an admin creates a disco
   5. product not in `product_refs` (when set) → `coupon_not_for_this`
   6. `studentUsedOffer` → `offer_already_used`: a code of this offer used by the student, or an unpaid order of theirs (any age) with another code of the offer or with this code on another product. Only their own unpaid order with this code on this product is allowed (paying again)
   7. `heldByOther` → `code_in_use`
-- `validateNewOffer(input, now, priceOf)` → the cleaned offer or a reason: `bad_institution` (2–80 chars), `bad_percent` (1–99), `bad_fixed` (≥ ₹1), `bad_products` (none ticked, or unknown), `bad_dates` (end day before start day), `ends_in_past`, `bad_count` (0–2,000 at creation since D103; "generate more" keeps `validateCount`, 1–2,000), `bad_prefix` (`^[A-Z0-9]{2,6}$`).
+- `validateNewOffer(input, now, priceOf)` → the cleaned offer or a reason: `bad_institution` (2–80 chars), `bad_percent` (1–99), `bad_fixed` (≥ ₹1), `bad_products` (none ticked, or unknown), `bad_dates` (end day before start day), `ends_in_past`, `bad_count` (0–2,000 at creation since D107; "generate more" keeps `validateCount`, 1–2,000), `bad_prefix` (`^[A-Z0-9]{2,6}$`).
 - `offerState(offer, counts, now)`: `paused` → `scheduled` → `expired` → `all_used` → `active`. `codeState(code, held)`: `cancelled`, `used`, `reserved`, `unused`.
 - `offerSummary(...)`: "200 students of DPS Indore get 40% off on 3 courses, from 1 Dec to 15 Dec 2026. Each student gets their own code, which works once."
 

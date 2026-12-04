@@ -5,7 +5,7 @@ import { Tag, X } from "lucide-react";
 import { codeFromSearch, saveOfferCode } from "@/lib/offer-code-store";
 
 /**
- * A slip's QR link opens the site with `?code=` (D101). The code is kept for this tab (the checkout fills its code box
+ * A slip's QR link opens the site with `?code=` (D105). The code is kept for this tab (the checkout fills its code box
  * with it), taken out of the address bar, and the student is told what to do next. Nothing is applied for them.
  */
 export function OfferCodeCatcher() {

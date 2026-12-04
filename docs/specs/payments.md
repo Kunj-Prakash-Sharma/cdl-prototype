@@ -2,7 +2,7 @@
 
 - **Status:** draft
 - **Owner:** Tanvi
-- **Related decisions:** D17, D50, D55, D83, D84, D86, D92, **D95** (this spec's choices), D96, **D97** (login and buyer details inside the checkout), **D98** (the shorter checkout: one screen, OTP, Razorpay), **D101** (institution offers: single-use codes and the ₹0 free enrolment, in [institution-offers.md](institution-offers.md)), **D102** (coupons usable once per person)
+- **Related decisions:** D17, D50, D55, D83, D84, D86, D92, **D99** (this spec's choices), D100, **D101** (login and buyer details inside the checkout), **D102** (the shorter checkout: one screen, OTP, Razorpay), **D105** (institution offers: single-use codes and the ₹0 free enrolment, in [institution-offers.md](institution-offers.md)), **D106** (coupons usable once per person)
 
 ## Goal
 A verified learner (logged in before, or inside the checkout popup) buys a course or a fixed bundle, optionally with a coupon code, on Razorpay's hosted checkout. A verified payment creates an order and the entitlements it pays for, and the course unlocks on every screen. A full refund issued from the Razorpay dashboard takes the access away again. Admins create and switch off coupon codes.
@@ -11,17 +11,17 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
 1. **Razorpay adapter** for the existing `payments` wrapper (server) plus a client `openCheckout` that opens Razorpay Standard Checkout. The `fake` adapter keeps working for dev, tests and e2e.
 2. **New `commerce` module:** orders, entitlements, coupons, processed webhook events, a receipt job.
 3. **Products:** single courses and **fixed bundles** (D86: slug, title, fixed price, list of course slugs). Both live in the static catalog (`src/modules/catalog/courses.ts`). Prices are read on the server only, from the catalog service. The real catalog tables come with E7; commerce does not change then, because orders store a snapshot of what was sold.
-4. **Coupons (D84):** a typed code at checkout, checked on the server. Percent or fixed amount, end date, optional max uses, optional limit to one course or bundle, and (D102) an optional "Once per person" switch: a learner with a paid or refunded order with the coupon, or an unpaid one on another product, gets `coupon_already_used`. No stacking and no auto-applied offer.
+4. **Coupons (D84):** a typed code at checkout, checked on the server. Percent or fixed amount, end date, optional max uses, optional limit to one course or bundle, and (D106) an optional "Once per person" switch: a learner with a paid or refunded order with the coupon, or an unpaid one on another product, gets `coupon_already_used`. No stacking and no auto-applied offer.
 5. **Confirming a payment:** the browser sends Razorpay's signed IDs after the popup succeeds, and the server verifies them and grants access straight away. **The webhook also grants access**, so a closed tab still gets the course. Both paths are idempotent.
 6. **Refunds:** a `refund.processed` webhook. A full refund marks the order `refunded` and revokes the entitlements from that order. A partial refund is recorded and access stays.
 7. **Ownership comes from the server everywhere.** The course card, course page, My Learning and the checkout modal read entitlements. The demo `purchases` in `src/lib/store.ts` is removed. Lesson progress stays in the browser store (it belongs to the video feature).
 8. **Receipt email (D55):** a pg-boss job after `paid`, through the `email` wrapper. It is sent only if the learner has a contact email.
 9. **Admin `/admin/coupons`:** list, create, switch off.
 10. **Bundle UI:** a "Save with the bundle" card on the course page for each bundle that contains that course, plus a bundles row on `/learn`. Both open the same checkout modal.
-11. **Login and buyer details inside the checkout (D97, D98):** one order screen holds the items, the price, the coupon and the buyer fields. A logged-out visitor types name, email and mobile there, enters the OTP inside the popup (no trip to /login), and Razorpay opens straight after the code. A known learner sees "Receipt to <email>" and taps Pay. Name and email are required to pay. Razorpay opens prefilled with the verified phone, the email and the name; phone and email are read-only there.
+11. **Login and buyer details inside the checkout (D101, D102):** one order screen holds the items, the price, the coupon and the buyer fields. A logged-out visitor types name, email and mobile there, enters the OTP inside the popup (no trip to /login), and Razorpay opens straight after the code. A known learner sees "Receipt to <email>" and taps Pay. Name and email are required to pay. Razorpay opens prefilled with the verified phone, the email and the name; phone and email are read-only there.
 
 ## Out of scope
-- **Manual access grant** (D50): later. The admin orders list is now `/admin/purchases` (D100); fees, settlements and refunds stay in the Razorpay dashboard. The `entitlements.source` enum already has `manual`, so it can be added without a migration.
+- **Manual access grant** (D50): later. The admin orders list is now `/admin/purchases` (D104); fees, settlements and refunds stay in the Razorpay dashboard. The `entitlements.source` enum already has `manual`, so it can be added without a migration.
 - A cart or any multi-course auto-discount. The demo `bundlePrice()` / `BUNDLE_DISCOUNT` are removed.
 - GST invoices. Razorpay's own receipt plus ours is enough until the client confirms their GST status (open-questions).
 - Refunds started from our app (`payments.refund` stays unused), partial-refund access rules, subscriptions, EMI settings, international cards.
@@ -35,7 +35,7 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
   - `PaymentEvent` becomes `{ eventId; type; providerRef: string | null /* gateway order id */; paymentRef: string; orderId: string | null /* ours, from notes */; amountPaise; occurredAt }`. For `refund.processed`, `amountPaise` is the refunded amount and `providerRef` may be null, so the match is on `paymentRef`.
   - New: `verifyCheckout(input: { providerRef: string; paymentRef: string; signature: string }): boolean`. It checks HMAC-SHA256 of `"<order_id>|<payment_id>"` with the key secret, using `crypto.timingSafeEqual`.
   - `createOrder` input gains `notes: { orderId: string }` (our id only, **never PII**). The returned `checkout` carries `{ provider: "razorpay", keyId, providerOrderId, amountPaise, currency, name: brand.name, description }`.
-  - `CheckoutParams` gains `prefill?: { name: string; email: string; contact: string | null }` (D97). The adapters never set it: `commerce.startCheckout` adds the buyer's own details after `createOrder`, so they go only to that buyer's browser and to the hosted page, never to Razorpay's order API, notes or our logs.
+  - `CheckoutParams` gains `prefill?: { name: string; email: string; contact: string | null }` (D101). The adapters never set it: `commerce.startCheckout` adds the buyer's own details after `createOrder`, so they go only to that buyer's browser and to the hosted page, never to Razorpay's order API, notes or our logs.
 - `razorpay.ts` (new):
   - Uses the official `razorpay` npm SDK for `orders.create`, `orders.fetch` (`getStatus`) and `payments.refund`.
   - `parseWebhook` verifies `X-Razorpay-Signature` against the **raw body** with `RAZORPAY_WEBHOOK_SECRET` (HMAC-SHA256, timing-safe). It takes `eventId` from the `x-razorpay-event-id` header.
@@ -46,7 +46,7 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
   - `openCheckout(params: CheckoutParams): Promise<{ status: "success"; providerRef; paymentRef; signature } | { status: "dismissed" } | { status: "failed" }>`.
   - For `provider: "razorpay"` it loads `https://checkout.razorpay.com/v1/checkout.js` once and opens `new Razorpay({ key, order_id, amount, currency, name, description, handler, modal: { ondismiss } })`.
   - For `provider: "fake"` it resolves success with `signature: "valid"`.
-  - ~~No prefill of name, phone or email.~~ **Prefilled (D97):** `prefill: { name, email, contact }` and `readonly: { contact: true, email: true }`, so the learner types nothing again and the paying number and receipt address match our records.
+  - ~~No prefill of name, phone or email.~~ **Prefilled (D101):** `prefill: { name, email, contact }` and `readonly: { contact: true, email: true }`, so the learner types nothing again and the paying number and receipt address match our records.
 - `index.ts`: register `razorpay: () => razorpayPayments`.
 - **Env** (`src/lib/env-schema.ts`, `.env.example` with dummy values):
   - `PAYMENTS_PROVIDER` gets `provider(["razorpay"])`.
@@ -61,14 +61,14 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
   - Prices stay in rupees in this file.
 - `service.ts` adds:
   - `type ProductKind = "course" | "bundle"`
-  - `getProductForSale(kind, slug): { kind; slug; title; pricePaise; courseSlugs: string[] } | null`. A course's `courseSlugs` is `[slug]`; paise = rupees × 100. **One price per product** (D96): no struck-out list price; a coupon is the only discount.
+  - `getProductForSale(kind, slug): { kind; slug; title; pricePaise; courseSlugs: string[] } | null`. A course's `courseSlugs` is `[slug]`; paise = rupees × 100. **One price per product** (D100): no struck-out list price; a coupon is the only discount.
   - `bundlesForCourse(courseSlug): Bundle[]`
   - `listBundles(): Bundle[]`
   - `courseTitles(slugs): Map<string, string>`
 
 ### Auth: `src/modules/auth/service.ts`
 - Add `getLearnerContactEmail(userId): Promise<string | null>`, which reads the profile's `contactEmail`. The receipt job uses it; it is never logged.
-- Add (D97) `getBuyerContact(userId): Promise<{ name: string; email: string | null; phone: string | null }>` (PII: for the checkout and Razorpay prefill only, never logged) and `updateBuyerContact(userId, { name, email })`, which saves the profile name and `contactEmail`. The caller has already checked the name (chat's `validateName`) and the email.
+- Add (D101) `getBuyerContact(userId): Promise<{ name: string; email: string | null; phone: string | null }>` (PII: for the checkout and Razorpay prefill only, never logged) and `updateBuyerContact(userId, { name, email })`, which saves the profile name and `contactEmail`. The caller has already checked the name (chat's `validateName`) and the email.
 
 ### New module: `src/modules/commerce/`
 - `schema.ts` (export it from `src/db/schema.ts`, then run `npm run db:generate`). Tables are listed below.
@@ -78,12 +78,12 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
 - `coupons.ts`: `normalizeCode` (trim, uppercase, `^[A-Z0-9]{4,20}$`) and `checkCoupon(coupon, product, now) → ok | coupon_invalid | coupon_expired | coupon_used_up | coupon_not_for_this`.
 - `repo.ts`: Drizzle queries only.
 - `service.ts` (public):
-  - `previewCheckout(userId, { kind, slug, couponCode? })` returns `CommerceResult<{ product, price, ownedSlugs: string[], offer, buyer: { name, email } }>`. It creates nothing and returns the price breakdown plus any owned courses, for the "you already own X" note. `buyer` (D97) is the learner's own profile name and contact email, so the checkout knows whether to show the name and email fields and where the receipt goes. **`userId` may be `null` (D98):** nobody logged in yet, so the price and offer still show; then `ownedSlugs` is empty and `buyer` is `null`, which tells the popup to ask for the mobile too.
+  - `previewCheckout(userId, { kind, slug, couponCode? })` returns `CommerceResult<{ product, price, ownedSlugs: string[], offer, buyer: { name, email } }>`. It creates nothing and returns the price breakdown plus any owned courses, for the "you already own X" note. `buyer` (D101) is the learner's own profile name and contact email, so the checkout knows whether to show the name and email fields and where the receipt goes. **`userId` may be `null` (D102):** nobody logged in yet, so the price and offer still show; then `ownedSlugs` is empty and `buyer` is `null`, which tells the popup to ask for the mobile too.
   - `startCheckout(userId, { kind, slug, couponCode? })` returns `CommerceResult<{ orderId, checkout: CheckoutParams }>`:
     1. Resolves the product. The input is a `kind` and `slug`; prices are never taken from the client.
     2. A single course the learner already owns → `already_owned`. A bundle with overlap is allowed.
     3. Checks the coupon.
-    4. **The profile must have a name and a contact email** (D97), otherwise `details_required`. Nothing is created.
+    4. **The profile must have a name and a contact email** (D101), otherwise `details_required`. Nothing is created.
     5. Inserts the order with status `created` and snapshots: title, amounts, coupon code, `course_slugs`.
     6. Calls `payments.createOrder` and saves `provider` + `provider_ref`.
     7. If the gateway call fails, marks the order `failed` and returns `gateway_error`.
@@ -101,12 +101,12 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
   - `markPaid(orderId, paymentRef)` (private) runs in **one transaction**:
     - `update orders set status='paid', payment_ref, paid_at where id=? and status in ('created','failed') returning`. Zero rows means it was already paid or refunded, so it stops (idempotent).
     - Inserts one entitlement per `course_slugs` (`on conflict (order_id, course_slug) do nothing`).
-    - If there is a coupon, adds 1 to `coupons.used_count`. Uses count on paid, so a burst at the limit can overshoot slightly (accepted, D95).
+    - If there is a coupon, adds 1 to `coupons.used_count`. Uses count on paid, so a burst at the limit can overshoot slightly (accepted, D99).
     - After the commit, enqueues `commerce.receipt` with `singletonKey: orderId`.
   - `getOrderStatus(userId, orderId)` returns `created | paid | failed | refunded` (ownership checked), for the browser to poll while a payment is pending.
   - `ownedCourseSlugs(userId): Promise<string[]>`: active entitlements (`revoked_at is null`), distinct slugs.
   - `hasAccess(userId, courseSlug): Promise<boolean>`, for the video feature.
-  - `offerFor(kind, slug): Promise<{ code; amountPaise } | null>` (D96, D104): the price with the offer bar's coupon, only while the bar shows and that coupon works on the product now. Nothing is applied. `previewCheckout` also returns `offer` (null once a coupon is applied, and null for a learner who already used a once-per-person coupon, D102); the service reads the bar itself, so no code ever comes from the browser. See [offer-bar.md](offer-bar.md).
+  - `offerFor(kind, slug): Promise<{ code; amountPaise } | null>` (D100, D108): the price with the offer bar's coupon, only while the bar shows and that coupon works on the product now. Nothing is applied. `previewCheckout` also returns `offer` (null once a coupon is applied, and null for a learner who already used a once-per-person coupon, D106); the service reads the bar itself, so no code ever comes from the browser. See [offer-bar.md](offer-bar.md).
   - Admin: `listCoupons()`, `createCoupon(adminId, input)`, `setCouponActive(adminId, id, active)`. Each takes the session and checks the admin role again, as leads does.
   - Re-exports `RECEIPT_JOB = "commerce.receipt"` and `receiptHandler`.
 - `jobs.ts`: `sendReceipt({ orderId })`.
@@ -115,15 +115,15 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
   - Otherwise `email.send("receipt", …)` with the item titles and amounts, then sets `receipt_sent_at`.
   - Register it in `worker/handlers.ts`.
 - `actions.ts` (`"use server"`, thin, typed `{ ok, code }`, the same `guarded()` pattern as `leads/actions.ts`):
-  - `previewCheckoutAction(input)`, `startCheckoutAction(input)`, `confirmCheckoutAction(input)` and `orderStatusAction(input)`. Each one validates with zod (`kind` enum, `slug` `^[a-z0-9-]{1,80}$`, `couponCode` max 20, ids as uuid or `^order_[A-Za-z0-9]{6,40}$` / `^pay_[A-Za-z0-9]{6,40}$`, `signature` `^[a-f0-9]{64}$`) and then checks the login. **Preview works without a login** (D98: `previewCheckout(null, …)`); a preview with a coupon code is limited per learner, or per IP (the `x-forwarded-for` entry `TRUSTED_PROXY_HOPS` from the end: 2 behind CloudFront + ALB, so the viewer's IP and not the CloudFront edge; entries the client sent are never used) when logged out. **Start returns `login_required`** instead of redirecting (D97); confirm and status keep `requireUser("/my-self")`.
-  - `checkBuyerDetailsAction({ name, email })` (D98): the same name and email checks as below, **without saving and without a login**, so a logged-out buyer hears about a bad name before the OTP is sent. Limited to 60 / hour per IP. Never logs the values.
-  - `saveBuyerDetailsAction({ name, email })` (D97): `getSession()` (else `login_required`), rate limit 20 / hour per learner, `validateName` from the chat service (`format` or `abusive` → `name_invalid`, a self-harm phrase → `name_blocked`), email trimmed, lowercased, `z.email()`, max 254 (else `email_invalid`), then `auth.updateBuyerContact`. Never logs the values.
+  - `previewCheckoutAction(input)`, `startCheckoutAction(input)`, `confirmCheckoutAction(input)` and `orderStatusAction(input)`. Each one validates with zod (`kind` enum, `slug` `^[a-z0-9-]{1,80}$`, `couponCode` max 20, ids as uuid or `^order_[A-Za-z0-9]{6,40}$` / `^pay_[A-Za-z0-9]{6,40}$`, `signature` `^[a-f0-9]{64}$`) and then checks the login. **Preview works without a login** (D102: `previewCheckout(null, …)`); a preview with a coupon code is limited per learner, or per IP (the `x-forwarded-for` entry `TRUSTED_PROXY_HOPS` from the end: 2 behind CloudFront + ALB, so the viewer's IP and not the CloudFront edge; entries the client sent are never used) when logged out. **Start returns `login_required`** instead of redirecting (D101); confirm and status keep `requireUser("/my-self")`.
+  - `checkBuyerDetailsAction({ name, email })` (D102): the same name and email checks as below, **without saving and without a login**, so a logged-out buyer hears about a bad name before the OTP is sent. Limited to 60 / hour per IP. Never logs the values.
+  - `saveBuyerDetailsAction({ name, email })` (D101): `getSession()` (else `login_required`), rate limit 20 / hour per learner, `validateName` from the chat service (`format` or `abusive` → `name_invalid`, a self-harm phrase → `name_blocked`), email trimmed, lowercased, `z.email()`, max 254 (else `email_invalid`), then `auth.updateBuyerContact`. Never logs the values.
   - Admin coupon actions: `createCouponAction` and `setCouponActiveAction` call `requireAdmin()` first.
 - `types.ts`: `CommerceResult<T>` and `COMMERCE_ERROR_CODES`:
   - `invalid_input`, `not_found`, `already_owned`
   - `coupon_invalid`, `coupon_expired`, `coupon_used_up`, `coupon_not_for_this`
   - `gateway_error`, `invalid_signature`, `rate_limited`, `unknown`
-  - D97: `login_required`, `details_required`, `name_invalid`, `name_blocked`, `email_invalid`
+  - D101: `login_required`, `details_required`, `name_invalid`, `name_blocked`, `email_invalid`
 
 ### Schema (`src/modules/commerce/schema.ts`)
 Same boundary exception as the leads table: it imports `authUser` only for the foreign key.
@@ -147,10 +147,10 @@ Same boundary exception as the leads table: it imports `authUser` only for the f
 
 ### UI (V5 tokens only; check 375px and desktop)
 - `checkout-modal.tsx` becomes `CheckoutModal({ product: { kind, slug }, siteKey })` (the Turnstile site key, passed down from the page like the report gate):
-  - **order step (D98), the only screen before Razorpay for a known learner:**
+  - **order step (D102), the only screen before Razorpay for a known learner:**
     - Items, price, coupon line, total, all from `previewCheckoutAction`.
     - A coupon field with an Apply button and a fixed message per error code.
-    - When `offer` is set: a tap-to-apply suggestion "Use NEWYEAR26 and pay ₹X" (D96). Never applied on its own.
+    - When `offer` is set: a tap-to-apply suggestion "Use NEWYEAR26 and pay ₹X" (D100). Never applied on its own.
     - "You already own X" notes.
     - **Buyer block**, by what the preview says:
       - `buyer` is `null` (logged out): Full name, Email and Mobile number fields. The button is "Continue". Under it: "We'll text a code to verify your number."
@@ -158,7 +158,7 @@ Same boundary exception as the leads table: it imports `authUser` only for the f
       - `buyer` has both: "Receipt to <email>" with Change, which opens the two fields in place. The button is "Pay ₹X".
     - Field errors use the fixed messages (`name_invalid`, `name_blocked` with the helpline link (D70), `email_invalid`).
   - **Continue (logged out):** `checkBuyerDetailsAction` → a fresh Turnstile token → `sendOtp` (the auth action; its limits and messages unchanged) → the code step.
-  - **code step (D98):** "Enter the code", the number shown, the 6-digit box (shared `OtpCodeStep` with `/login`; it also listens for WebOTP), "Use a different number" (back to the order step, fields kept) and resend after the cooldown. On a good code: `router.refresh()` (navbar), `saveBuyerDetailsAction`, a new preview with the applied coupon, then **straight to Pay** unless the total changed or a course in the product is already owned; then back to the order step with that shown. A coupon refused at that point is dropped with its message, and the order step shows.
+  - **code step (D102):** "Enter the code", the number shown, the 6-digit box (shared `OtpCodeStep` with `/login`; it also listens for WebOTP), "Use a different number" (back to the order step, fields kept) and resend after the cooldown. On a good code: `router.refresh()` (navbar), `saveBuyerDetailsAction`, a new preview with the applied coupon, then **straight to Pay** unless the total changed or a course in the product is already owned; then back to the order step with that shown. A coupon refused at that point is dropped with its message, and the order step shows.
   - **Pay:**
     1. When the fields are open: `saveBuyerDetailsAction` first.
     2. `startCheckoutAction` (`details_required` opens the fields; `login_required` shows the logged-out fields).
@@ -168,7 +168,7 @@ Same boundary exception as the leads table: it imports `authUser` only for the f
   - **failed:** "Payment didn't go through. You were not charged." with Try again.
   - **pending:** if confirm doesn't return `paid`, show "Confirming your payment…" and poll `orderStatusAction` every 3 s for up to 60 s. After that: "We'll unlock the course as soon as the bank confirms. You can close this."
   - Remove the "Demo checkout" line. Keep the "secure page, card details never reach us" line.
-  - ~~A guest who taps Buy is sent to `/login?next=/learn/<slug>`.~~ A guest who taps Buy stays on the page and verifies inside the popup (D97).
+  - ~~A guest who taps Buy is sent to `/login?next=/learn/<slug>`.~~ A guest who taps Buy stays on the page and verifies inside the popup (D101).
 - `course-experience.tsx`, `course-card.tsx`, `my-learning.tsx`:
   - Drop `useAppState().purchases`. Take `ownedSlugs` / `owned` as props.
   - The server components read `getSession()` + `commerce.ownedCourseSlugs()` inside `<Suspense>` (request-time data under Cache Components, the same as the admin layout guard). The public course page stays cacheable around that island.
@@ -184,7 +184,7 @@ Same boundary exception as the leads table: it imports `authUser` only for the f
 - **The price is computed only on the server** from catalog + coupon (D84). The client sends `kind`, `slug` and `couponCode`, never an amount.
 - **Webhooks are signature-checked** (raw body, timing-safe compare) **and idempotent** (the `payment_events` primary key, the guarded status update, unique entitlement rows).
 - Orders ≠ entitlements (D17). Access is checked only through `commerce.ownedCourseSlugs` / `hasAccess`.
-- **No PII in logs, analytics or Razorpay `notes`**: order id only. Log order ids and codes, never emails or phones. The prefill (D97) goes only to the buyer's own browser for the hosted page.
+- **No PII in logs, analytics or Razorpay `notes`**: order id only. Log order ids and codes, never emails or phones. The prefill (D101) goes only to the buyer's own browser for the hosted page.
 - **Secrets** live in env and are validated in `src/lib/env-schema.ts`; no `NEXT_PUBLIC_` secret. `.env.example` holds dummies only.
 - Modules talk only through `service.ts`. Commerce reads products via `catalog/service` and the email via `auth/service`. Only `integrations/payments` imports the `razorpay` SDK.
 - Fixed error codes to the browser: no gateway messages, stack traces or internal ids beyond our own order id.
@@ -205,7 +205,7 @@ Same boundary exception as the leads table: it imports `authUser` only for the f
 - **Popup dismissed (or a failed attempt in it):** the order stays `created`, because a UPI request approved late on the phone still pays it. The next Pay in the same checkout **reopens that order** (same coupon, still `created`/`failed`) instead of making a new one, so one learner can never pay twice; if it was paid meanwhile, the checkout shows success. A new order is made only when the coupon changed or the checkout was closed. Leftovers are never shown to the learner.
 - **Polling after a popup success:** only `paid` ends the wait; a `failed` status then is an earlier attempt on the same order, so the learner is never told "not charged".
 - **Single course already owned:** `already_owned`, and the button on the page reads "Go to course" anyway.
-- **Bundle overlapping owned courses:** allowed, with a note and the same price (D95).
+- **Bundle overlapping owned courses:** allowed, with a note and the same price (D99).
 - **Coupons:**
   - Unknown code → `coupon_invalid` (one message).
   - Expired, used up, or for another product → its own message.
@@ -217,8 +217,8 @@ Same boundary exception as the leads table: it imports `authUser` only for the f
 - **Refund webhook before the payment webhook** (tab closed, events out of order): matched on `provider_ref` **only while the order has no payment ref yet**; a full refund makes the order `refunded` and the late `order.paid` grants nothing. A refund of a different payment on the same gateway order (a late or duplicate UPI payment) is logged as `payment_mismatch` and changes nothing: the payment we kept stays valid.
 - **Full refund:** the order's entitlements are revoked; another active entitlement for the same course (from a bundle) keeps access. **A partial refund keeps access.**
 - **Razorpay down or slow on createOrder:** the order becomes `failed` and the learner sees `gateway_error` ("Couldn't start the payment. Try again.").
-- **Receipt:** no email → skipped (only orders from before D97 can lack one). A failed send → pg-boss retries; `receipt_sent_at` prevents doubles.
-- **Popup login with a number that already has an account (D97, D98):** that account is used, and the name and email typed in the popup replace its saved ones (they are what the buyer chose for this receipt). If it already owns the course, the popup shows "You already own this course" instead of opening Razorpay; for a bundle with an owned course it stops on the order step with the note.
+- **Receipt:** no email → skipped (only orders from before D101 can lack one). A failed send → pg-boss retries; `receipt_sent_at` prevents doubles.
+- **Popup login with a number that already has an account (D101, D102):** that account is used, and the name and email typed in the popup replace its saved ones (they are what the buyer chose for this receipt). If it already owns the course, the popup shows "You already own this course" instead of opening Razorpay; for a bundle with an owned course it stops on the order step with the note.
 - **A guest with a quiz verifies in the popup:** the quiz is linked to the account the same way as at the report gate (D80).
 - **Name or email missing at Pay** (a stale popup or a crafted call): `details_required`, the order step opens the name and email fields, no order made.
 - **User deletion with orders:** blocked by `restrict` (financial record). Data deletion is manual (D64); open-questions has the retention question.
@@ -263,7 +263,7 @@ Same boundary exception as the leads table: it imports `authUser` only for the f
     - `payment.failed` then `payment.succeeded` → paid.
     - Gateway throws on create → order `failed`, `gateway_error`.
   - **Coupon errors:** each code; a deactivated coupon refused at `startCheckout`.
-  - **Buyer details (D97):** no name or no email → `details_required` and no order row; with both, `checkout.prefill` carries the name, email and phone; `previewCheckout` returns `buyer`; `previewCheckout(null, …)` (D98) returns the price with `buyer: null` and no owned courses.
+  - **Buyer details (D101):** no name or no email → `details_required` and no order row; with both, `checkout.prefill` carries the name, email and phone; `previewCheckout` returns `buyer`; `previewCheckout(null, …)` (D102) returns the price with `buyer: null` and no owned courses.
 - `commerce/jobs` (in `worker/handlers.int.test.ts`):
   - The receipt is sent once.
   - No email → skipped and marked.
@@ -271,9 +271,9 @@ Same boundary exception as the leads table: it imports `authUser` only for the f
 - Webhook route test: a POST with a bad signature → 400; a valid fake event → 200 and the order paid; a replay → 200 and no change.
 
 ### Playwright (`npm run test:e2e`, fake payments, 375px and desktop)
-- **Logged-out buy (D97):**
+- **Logged-out buy (D101):**
   1. A logged-out user taps Buy on `/learn/<slug>`; the popup opens on the same URL.
-  2. Name, email and mobile on the one order screen (a bad name is refused before any SMS), then the OTP inside the popup, then the payment opens with no other screen (D98).
+  2. Name, email and mobile on the one order screen (a bad name is refused before any SMS), then the OTP inside the popup, then the payment opens with no other screen (D102).
   3. Success step (the fake payment succeeds as soon as it opens).
   4. The course shows "owned" on `/learn`, the course page and `/my-self`.
 - **Bundle:** the bundle card on the course page → the modal lists every course → Pay → all of them owned.

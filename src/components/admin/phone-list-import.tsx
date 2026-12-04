@@ -25,7 +25,7 @@ import { MAX_CODES_PER_BATCH, type PhoneImportRow } from "@/modules/commerce/typ
 import { darkButton, failed, field, lightButton, Note } from "./offer-actions";
 import { card } from "./offer-bits";
 
-// "Add students from a list" on an institution offer's page (D103, docs/specs/institution-phone-lists.md). The file is
+// "Add students from a list" on an institution offer's page (D107, docs/specs/institution-phone-lists.md). The file is
 // read HERE, in the admin's browser: only the numbers found valid (as +91…, each once) are sent, never the file or its
 // other columns (names, classes). The server checks every number again and sends back codes by position, never numbers.
 // The number → code list is built here from the file and can be downloaded only now: we never store the numbers.

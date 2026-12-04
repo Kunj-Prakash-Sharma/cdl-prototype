@@ -59,7 +59,7 @@ export async function listLiveCoupons(now: Date, limit: number): Promise<CouponR
     .limit(limit);
 }
 
-// ---- Offer bar (D104): one row, id = 1 -----------------------------------------------------------------------------
+// ---- Offer bar (D108): one row, id = 1 -----------------------------------------------------------------------------
 
 /** The bar and its coupon in one query (the site reads this on every page view). Undefined when there is no row. */
 export async function getOfferBarWithCoupon(): Promise<{ bar: OfferBarRow; coupon: CouponRow | null } | undefined> {
@@ -111,7 +111,7 @@ export async function countOpenCouponOrders(tx: Tx, couponId: string, exceptUser
 }
 
 /**
- * D102: has this learner used this coupon (a paid or refunded order with it), or do they hold it on another product (an
+ * D106: has this learner used this coupon (a paid or refunded order with it), or do they hold it on another product (an
  * unpaid order of any age, which the gateway could still be paid)? Their own unpaid order on this product is fine.
  */
 export async function learnerUsedCoupon(
@@ -224,7 +224,7 @@ export async function markPaid(
       .set({ usedCount: sql`${coupons.usedCount} + 1` })
       .where(eq(coupons.id, paid.couponId));
   }
-  // An institution code is single use (D101): it is used once its order is paid, in this same transaction. A code
+  // An institution code is single use (D105): it is used once its order is paid, in this same transaction. A code
   // already used by another order (paid after its 30-minute hold ran out) keeps its first use; the payment still grants.
   if (paid.offerCodeId) {
     await tx
@@ -310,7 +310,7 @@ export async function hasActiveEntitlement(userId: string, courseSlug: string): 
   return row != null;
 }
 
-// ---- Admin: purchases (D100) ---------------------------------------------------------------------------------------
+// ---- Admin: purchases (D104) ---------------------------------------------------------------------------------------
 
 export type AdminOrderQuery = {
   status: OrderRow["status"] | null;

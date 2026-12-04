@@ -1,4 +1,4 @@
-// PRIVATE to modules/commerce: database access for institution offers (D101, D103). No rules live here (see offers.ts and
+// PRIVATE to modules/commerce: database access for institution offers (D105, D107). No rules live here (see offers.ts and
 // service.ts). All queries go through Drizzle; the few raw fragments are `sql` templates with bound parameters.
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -337,7 +337,7 @@ export async function findCodeForAdmin(code: string, since: Date) {
   return row ? { code: { ...row.code, held: Boolean(row.held) }, offer: row.offer } : undefined;
 }
 
-// ---- Phone lists (D103). Keys are HMACs of numbers made by modules/auth; no number ever reaches this file ------------
+// ---- Phone lists (D107). Keys are HMACs of numbers made by modules/auth; no number ever reaches this file ------------
 
 /** Which of these phone keys already have a live (uncancelled, used or not) code in this offer. */
 export async function liveKeysInOffer(offerId: string, keys: string[], tx: Executor = db): Promise<Set<string>> {

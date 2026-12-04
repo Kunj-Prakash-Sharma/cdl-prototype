@@ -8,7 +8,7 @@ import { istDate, istDayEnd, istDayStart, offerSummary, prefixFromName } from "@
 import type { CommerceErrorCode, OfferDiscountKind, OfferRuleError, ProductKind } from "@/modules/commerce/types";
 import type { ProductOption } from "./coupons-actions";
 
-// "New institution offer" (D101, E15-S4): plain-language fields, a summary before saving, friendly errors. The server
+// "New institution offer" (D105, E15-S4): plain-language fields, a summary before saving, friendly errors. The server
 // checks everything again; this form only helps the admin get it right the first time.
 
 const RULE_MESSAGES: Record<OfferRuleError, string> = {
