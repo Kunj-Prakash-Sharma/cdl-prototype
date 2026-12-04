@@ -21,7 +21,7 @@ import {
   deviceDailyCap,
 } from "./limits";
 import { safeNextPath } from "./next-path";
-import { normalizePhone } from "./phone";
+import { normalizePhone } from "@/lib/phone";
 import {
   deviceKey,
   findUserIdByPhone,

@@ -1,6 +1,6 @@
 # Spec: Admin-controlled offer bar
 
-- **Status:** implemented (Dec 3, 2026, branch `feat/offer-bar`). Two small differences from the text below: the seed adds the bar only when there is none (it never overwrites a bar changed in `/admin`), and D107's institution suggestion is not built yet, so the "lower total wins" rule waits for it (marked in `previewCheckout`)
+- **Status:** implemented (Dec 3, 2026, branch `feat/offer-bar`). One small difference from the text below: the seed adds the bar only when there is none (it never overwrites a bar changed in `/admin`). The "lower total wins" rule against D107's institution suggestion is built with D107 (branch `feat/institution-phone-lists`, in `previewCheckout`)
 - **Owner:** Tanvi
 - **Related decisions:** **D108** (this spec's choices), D92 and D100 (the bar was sample content until now), D84, D106
 

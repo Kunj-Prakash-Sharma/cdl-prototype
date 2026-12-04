@@ -600,6 +600,7 @@ describe("coupons", () => {
     expect(await offerFor("course", COURSE, deps)).toBeNull(); // no bar yet
     await setBar({ couponId: coupon.id });
     expect(await offerFor("course", COURSE, deps)).toEqual({
+      source: "coupon",
       code: coupon.code,
       amountPaise: 399900 - Math.floor(399900 / 4),
     });
@@ -609,7 +610,7 @@ describe("coupons", () => {
     // The preview charges the plain price and only suggests the code.
     const preview = ok(await previewCheckout(user, { kind: "course", slug: COURSE }, deps));
     expect(preview.price).toEqual({ pricePaise: 399900, discountPaise: 0, amountPaise: 399900 });
-    expect(preview.offer).toEqual({ code: coupon.code, amountPaise: 299925 });
+    expect(preview.offer).toEqual({ source: "coupon", code: coupon.code, amountPaise: 299925 });
     // With a code applied, no suggestion; switched off, no suggestion and no "with code" price either.
     const applied = ok(await previewCheckout(user, { kind: "course", slug: COURSE, couponCode: coupon.code }, deps));
     expect(applied.offer).toBeNull();

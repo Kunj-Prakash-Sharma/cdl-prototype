@@ -1,4 +1,4 @@
-// PRIVATE to modules/commerce: database access for institution offers (D105). No rules live here (see offers.ts and
+// PRIVATE to modules/commerce: database access for institution offers (D105, D107). No rules live here (see offers.ts and
 // service.ts). All queries go through Drizzle; the few raw fragments are `sql` templates with bound parameters.
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -335,4 +335,105 @@ export async function findCodeForAdmin(code: string, since: Date) {
     .innerJoin(offers, eq(offers.id, offerCodes.offerId))
     .where(eq(offerCodes.code, code));
   return row ? { code: { ...row.code, held: Boolean(row.held) }, offer: row.offer } : undefined;
+}
+
+// ---- Phone lists (D107). Keys are HMACs of numbers made by modules/auth; no number ever reaches this file ------------
+
+/** Which of these phone keys already have a live (uncancelled, used or not) code in this offer. */
+export async function liveKeysInOffer(offerId: string, keys: string[], tx: Executor = db): Promise<Set<string>> {
+  if (keys.length === 0) return new Set();
+  const rows = await tx
+    .select({ key: offerCodes.phoneKey })
+    .from(offerCodes)
+    .where(and(eq(offerCodes.offerId, offerId), inArray(offerCodes.phoneKey, keys), isNull(offerCodes.cancelledAt)));
+  return new Set(rows.flatMap((r) => (r.key ? [r.key] : [])));
+}
+
+export type ListCodeRow = { code: string; phoneKey: string; phoneLast4: string };
+
+/**
+ * Inserts codes locked to numbers as one batch. A code taken meanwhile is skipped (the caller makes another for that
+ * number). A second live code for one number in one offer throws (the partial unique index), rolling the import back.
+ */
+export async function insertListBatch(
+  tx: Tx,
+  offerId: string,
+  batch: number,
+  rows: ListCodeRow[],
+  now: Date,
+): Promise<{ code: string; phoneKey: string | null }[]> {
+  if (rows.length === 0) return [];
+  return tx
+    .insert(offerCodes)
+    .values(rows.map((r) => ({ offerId, batch, createdAt: now, ...r })))
+    .onConflictDoNothing({ target: offerCodes.code })
+    .returning({ code: offerCodes.code, phoneKey: offerCodes.phoneKey });
+}
+
+/** A learner's open locked codes whose offers are switched on and running now, soonest end first (checkout suggestion). */
+export async function lockedCodesForKey(
+  phoneKey: string,
+  now: Date,
+): Promise<{ code: OfferCodeRow; offer: OfferRow }[]> {
+  return db
+    .select({ code: offerCodes, offer: offers })
+    .from(offerCodes)
+    .innerJoin(offers, eq(offers.id, offerCodes.offerId))
+    .where(
+      and(
+        eq(offerCodes.phoneKey, phoneKey),
+        isNull(offerCodes.usedAt),
+        isNull(offerCodes.cancelledAt),
+        eq(offers.status, "active"),
+        sql`${offers.startsAt} <= ${at(now)}`,
+        sql`${offers.endsAt} > ${at(now)}`,
+      ),
+    )
+    .orderBy(asc(offers.endsAt), asc(offerCodes.code))
+    .limit(20);
+}
+
+/** Cancels every code of one batch that is neither used nor cancelled (a wrong list). Returns how many. */
+export async function cancelUnusedInBatch(offerId: string, batch: number, now: Date): Promise<number> {
+  const rows = await db
+    .update(offerCodes)
+    .set({ cancelledAt: now })
+    .where(
+      and(
+        eq(offerCodes.offerId, offerId),
+        eq(offerCodes.batch, batch),
+        isNull(offerCodes.usedAt),
+        isNull(offerCodes.cancelledAt),
+      ),
+    )
+    .returning({ id: offerCodes.id });
+  return rows.length;
+}
+
+/** Every code locked to this phone key, in every offer, newest first (the admin's search by mobile number). */
+export async function codesByKey(phoneKey: string, since: Date, limit = 50) {
+  const rows = await db
+    .select({ code: offerCodes, offer: offers, held: heldSql(since) })
+    .from(offerCodes)
+    .innerJoin(offers, eq(offers.id, offerCodes.offerId))
+    .where(eq(offerCodes.phoneKey, phoneKey))
+    .orderBy(desc(offerCodes.createdAt), asc(offerCodes.code))
+    .limit(limit);
+  return rows.map((r) => ({ code: { ...r.code, held: Boolean(r.held) }, offer: r.offer }));
+}
+
+/** Each batch of an offer: codes, used, open (neither used nor cancelled), and whether it came from a phone list. */
+export async function batchSummaries(offerId: string) {
+  return db
+    .select({
+      batch: offerCodes.batch,
+      total: sql<number>`count(*)::int`,
+      used: sql<number>`count(*) filter (where ${offerCodes.usedAt} is not null)::int`,
+      open: sql<number>`count(*) filter (where ${offerCodes.usedAt} is null and ${offerCodes.cancelledAt} is null)::int`,
+      list: sql<boolean>`bool_or(${offerCodes.phoneKey} is not null)`,
+    })
+    .from(offerCodes)
+    .where(eq(offerCodes.offerId, offerId))
+    .groupBy(offerCodes.batch)
+    .orderBy(asc(offerCodes.batch));
 }

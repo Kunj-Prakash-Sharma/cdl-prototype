@@ -1,3 +1,4 @@
+// PURE phone-number rules shared by the browser and the server (login, admin phone lists D107). No imports, no Node APIs.
 const INDIA_MOBILE = /^[6-9]\d{9}$/;
 
 /**
@@ -17,6 +18,11 @@ export function normalizePhone(raw: string): string | null {
 /** For the UI and logs-safe display only: `+91******6789`. */
 export function maskPhone(e164: string): string {
   return `${e164.slice(0, 3)}${"*".repeat(Math.max(e164.length - 7, 0))}${e164.slice(-4)}`;
+}
+
+/** A number shown from its last 4 digits only (D107 locked codes): `••••••3210`. */
+export function maskLast4(last4: string): string {
+  return `••••••${last4}`;
 }
 
 /** Comma-separated env list to a set of normalised numbers; invalid entries are dropped. */

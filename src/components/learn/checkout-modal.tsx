@@ -14,7 +14,7 @@ import { Modal } from "@/components/ui/modal";
 import { openCheckout, type CheckoutParams } from "@/integrations/payments/client";
 import { formatPaise } from "@/lib/format";
 import { sendOtp, verifyOtp } from "@/modules/auth/actions";
-import { nationalDigits } from "@/modules/auth/phone";
+import { nationalDigits } from "@/lib/phone";
 import { clearOfferCode, savedOfferCode } from "@/lib/offer-code-store";
 import {
   checkBuyerDetailsAction,
@@ -58,6 +58,8 @@ const MESSAGES: Partial<Record<CommerceErrorCode, string>> = {
   // Institution codes (D105).
   code_not_active_yet: "This code is not active yet.",
   code_used: "This code has already been used.",
+  // D107: a code from a phone list works only for its own number.
+  code_not_yours: "This code is linked to a different mobile number. Log in with the number you gave your institution.",
   code_in_use: "Someone is paying with this code right now. If it's yours, try again in 30 minutes.",
   offer_already_used: "You have already used an offer from this institution.",
   offer_paused: "This offer is paused right now.",
@@ -753,15 +755,24 @@ function CheckoutBody({
               </Button>
             </form>
           )}
-          {/* The advertised code, offered but never applied for the learner (D84). Only sent when it works here. */}
+          {/* One suggested code, offered but never applied for the learner (D84): the offer bar's coupon (D108) or the
+              learner's own institution code from a phone list (D107). Only sent when it works here. */}
           {!appliedCode && preview.offer && (
             <div
               data-testid="offer-suggestion"
+              data-source={preview.offer.source}
               className="mt-2.5 flex items-center gap-3 rounded-2xl border-[1.5px] border-dashed border-success/40 bg-success-50 py-1.5 pr-1.5 pl-3.5"
             >
               <Tag className="size-4 shrink-0 text-success" aria-hidden />
-              <p className="min-w-0 flex-1 text-[13px] leading-snug text-body">
-                Use <strong className="tracking-wide text-ink">{preview.offer.code}</strong> and pay{" "}
+              <p className="min-w-0 flex-1 text-[13px] leading-snug break-words text-body">
+                {preview.offer.source === "institution" && preview.offer.institution ? (
+                  <>
+                    <strong className="text-ink">{preview.offer.institution}</strong> offer: use{" "}
+                  </>
+                ) : (
+                  "Use "
+                )}
+                <strong className="tracking-wide text-ink">{preview.offer.code}</strong> and pay{" "}
                 <strong className="text-ink">{formatPaise(preview.offer.amountPaise)}</strong>
               </p>
               <Button

@@ -1,12 +1,14 @@
 import Link from "next/link";
-import { Plus, Search } from "lucide-react";
+import { Plus } from "lucide-react";
 import { cn } from "@/lib/format";
 import type { OfferListFilters, OffersListView, OfferView } from "@/modules/commerce/service";
 import { CouponsTabs } from "./coupons-tabs";
 import { card, CodeStateBadge, Fact, OfferStateBadge, offerFacts } from "./offer-bits";
+import { OfferSearch } from "./offer-search";
 
-// The institution offers list (D105, E15-S5). Server-rendered, no client code: search is a GET form, paging is links.
-// Each offer is a card row (not a wide table) so the page never scrolls sideways at 375px.
+// The institution offers list (D105, E15-S5). Server-rendered; the searches are one small client island (the search by
+// mobile number is a POST, D107), paging is links. Each offer is a card row (not a wide table) so the page never scrolls
+// sideways at 375px.
 
 function listHref({ q, page }: OfferListFilters): string {
   const params = new URLSearchParams();
@@ -67,25 +69,7 @@ export function OffersView({ view, filters }: { view: OffersListView; filters: O
         </Link>
       </div>
 
-      <form action="/admin/coupons/offers" method="get" role="search" className="flex gap-2">
-        <label htmlFor="offer-search" className="sr-only">
-          Search by institution name or code
-        </label>
-        <input
-          id="offer-search"
-          name="q"
-          defaultValue={filters.q}
-          maxLength={80}
-          placeholder="Institution name or a code"
-          className="h-11 min-w-0 flex-1 rounded-full border-[1.5px] border-line bg-white px-5 text-[15px] text-ink outline-none focus:border-brand-600 focus:shadow-focus"
-        />
-        <button
-          type="submit"
-          className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-ink ring-1 ring-slate-200 hover:bg-slate-50"
-        >
-          <Search className="size-4" aria-hidden /> Search
-        </button>
-      </form>
+      <OfferSearch q={filters.q} />
 
       {match && (
         <section

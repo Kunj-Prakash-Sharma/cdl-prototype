@@ -1,4 +1,5 @@
 // Safe to import from client components: types and constants only, no server code.
+import type { PhoneCellReason } from "@/lib/phone-list";
 // Codes are the contract; the UI owns all wording (same idea as leads' and auth's error codes).
 export const COMMERCE_ERROR_CODES = [
   "invalid_input", // the input failed validation
@@ -22,6 +23,7 @@ export const COMMERCE_ERROR_CODES = [
   // Institution offer codes (D105). Expired, unknown and wrong-product codes reuse the coupon codes above.
   "code_not_active_yet", // before the offer's start
   "code_used", // the code was used (paid or enrolled) or cancelled
+  "code_not_yours", // a code from a phone list, locked to another mobile number (D107)
   "code_in_use", // another student's unpaid order holds the code (30 minutes)
   "offer_already_used", // this student already used a code from the same offer
   "offer_paused", // the admin paused the offer
@@ -40,6 +42,7 @@ export const CODE_ERROR_CODES = [
   "coupon_already_used",
   "code_not_active_yet",
   "code_used",
+  "code_not_yours",
   "code_in_use",
   "offer_already_used",
   "offer_paused",
@@ -66,9 +69,10 @@ export const OFFER_RULE_ERRORS = [
   "bad_products", // "selected courses" with none ticked, or one that does not exist
   "bad_dates", // the end day is before the start day
   "ends_in_past", // the end day has already passed
-  "bad_count", // number of students outside 1–2,000
+  "bad_count", // number of students outside 0–2,000 at creation (1–2,000 for more codes), or a list over 2,000 numbers
   "bad_prefix", // the prefix is not 2–6 letters or digits
   "too_many_codes", // the offer would have more than 10,000 codes
+  "offer_ended", // a phone list for an offer whose end has passed: change the end date first (D107)
 ] as const;
 export type OfferRuleError = (typeof OFFER_RULE_ERRORS)[number];
 
@@ -111,8 +115,16 @@ export type PriceBreakdown = {
   amountPaise: number;
 };
 
-/** An advertised code that works on a product right now, and what the product costs with it. */
-export type Offer = { code: string; amountPaise: number };
+/**
+ * A code suggested for a product right now, and what the product costs with it: the offer bar's coupon (D108), or the
+ * logged-in learner's own institution code from a phone list (D107, with the institution's name).
+ */
+export type Offer = {
+  source: "coupon" | "institution";
+  code: string;
+  amountPaise: number;
+  institution?: string;
+};
 
 /** What the checkout shows for a product. Plain data, safe for a client component. */
 export type ProductView = {
@@ -206,6 +218,8 @@ export type OfferCodeView = {
   batch: number;
   state: CodeState;
   usedAt: string | null; // ISO
+  /** A code from a phone list (D107): the last 4 digits of its number. Null for a plain code. */
+  phoneLast4: string | null;
 };
 
 /** What the admin search box found for a single code. */
@@ -231,14 +245,34 @@ export type OfferDetailsView = {
     enrolmentsByCourse: { slug: string; title: string; enrolments: number }[];
     totalDiscountPaise: number;
   };
+  /** Each batch, oldest first (D107: plain QR batches and batches from a phone list). */
+  batchList: OfferBatchView[];
   codes: OfferCodeView[];
   codesTotal: number;
   codesPage: number;
   codesPageCount: number;
 };
 
-/** One printable slip. */
-export type OfferSlip = { code: string; url: string };
+/** One batch of an offer's codes. `open` = neither used nor cancelled (unused or reserved). */
+export type OfferBatchView = { batch: number; kind: "plain" | "list"; total: number; used: number; open: number };
+
+/** One printable slip. `phoneLast4`: "For mobile ending 3210" on a code from a phone list (D107). */
+export type OfferSlip = { code: string; url: string; phoneLast4: string | null };
+
+// ---- Phone lists (D107) ---------------------------------------------------------------------------------------------
+
+/**
+ * One number sent for a phone list, by its position in what the browser sent. `new` (dry run) or `created` (with the
+ * printed code); `already_in_offer` = it has a live code in this offer; `duplicate` / `invalid` = the server's own re-check.
+ * The server never sends a number back: the browser joins codes to the numbers it already has.
+ */
+export type PhoneImportRow =
+  | { index: number; status: "new" | "already_in_offer" | "duplicate" }
+  | { index: number; status: "created"; code: string }
+  | { index: number; status: "invalid"; reason: PhoneCellReason };
+
+/** `batch` is null on a dry run, and when no number was new (an empty batch is never written). */
+export type PhoneImportResult = { batch: number | null; rows: PhoneImportRow[] };
 
 // ---- Offer bar (D108) ----------------------------------------------------------------------------------------------
 

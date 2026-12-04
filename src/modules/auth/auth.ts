@@ -20,7 +20,7 @@ import {
   smsDailyCap,
 } from "./limits";
 import { SEND_FAILED, THROTTLED } from "./errors";
-import { normalizePhone } from "./phone";
+import { normalizePhone } from "@/lib/phone";
 import { linkGuest, reserveSend, reserveWindow, SMS_TOTAL_KEY } from "./repo";
 import { roleForPhone } from "./roles";
 import { authAccount, authRateLimit, authSession, authUser, authVerification } from "./schema";

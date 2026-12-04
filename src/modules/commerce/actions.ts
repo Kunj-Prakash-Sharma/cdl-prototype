@@ -1,6 +1,6 @@
 "use server";
 
-// Server actions for checkout and the admin coupons, offer bar and institution offers pages. Thin: zod-validate, require a login, rate-limit, call the
+// Server actions for checkout and the admin coupons, offer bar, institution offers and phone lists (D107) pages. Thin: zod-validate, require a login, rate-limit, call the
 // service, return a typed `{ ok, code }`. Expected failures never throw. The buyer is always the logged-in user (never an
 // id from the browser), and the price is never taken from the browser: only a kind, a slug and a coupon code.
 import { headers } from "next/headers";
@@ -24,6 +24,10 @@ const checkLimiter = createLimiter(60, HOUR); // logged-out name/email checks be
 const confirmLimiter = createLimiter(60, HOUR);
 const statusLimiter = createLimiter(60, HOUR);
 const detailsLimiter = createLimiter(20, HOUR);
+// Admin phone lists (D107), per admin: the check (dry run) and the import share one limit; the search by number has its
+// own. Each list call hashes up to 2,000 numbers, and a search by number is a lookup of a student, so both are capped.
+const phoneListLimiter = createLimiter(30, HOUR);
+const phoneSearchLimiter = createLimiter(60, HOUR);
 
 const slug = z.string().regex(/^[a-z0-9-]{1,80}$/);
 const productSchema = z.object({
@@ -309,6 +313,56 @@ export async function cancelOfferCodeAction(input: unknown) {
   return guarded(async () => {
     const session = await requireAdmin(OFFERS_PATH);
     return commerce.cancelOfferCode(session, parsed.data.offerId, parsed.data.codeId);
+  });
+}
+
+// ---- Admin: phone lists (D107). requireAdmin first, then the limit; the service checks the role again --------------
+// The browser reads the file and sends only the numbers it found valid (as +91…, max 2,000); the service checks every
+// one again. Numbers are never logged; the results come back by position, never with a number.
+
+const phoneListSchema = offerIdSchema.extend({
+  numbers: z.array(z.string().max(40)).max(commerce.MAX_CODES_PER_BATCH),
+});
+
+async function phoneList(input: unknown, dryRun: boolean) {
+  const parsed = phoneListSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    const limit = phoneListLimiter.hit(session.userId, performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+    return commerce.importPhoneList(session, parsed.data.offerId, { numbers: parsed.data.numbers, dryRun });
+  });
+}
+
+/** The preview: what an import would do with these numbers. Makes nothing. */
+export async function checkPhoneListAction(input: unknown) {
+  return phoneList(input, true);
+}
+
+/** Makes one code per new number, locked to it, as a new batch. */
+export async function importPhoneListAction(input: unknown) {
+  return phoneList(input, false);
+}
+
+export async function cancelUnusedInBatchAction(input: unknown) {
+  const parsed = offerIdSchema.extend({ batch: z.number().int().min(1).max(1000) }).safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    return commerce.cancelUnusedInBatch(session, parsed.data.offerId, parsed.data.batch);
+  });
+}
+
+/** A student's codes by their mobile number: a POST, so the number never sits in a URL, the history or a request log. */
+export async function findOfferCodesByPhoneAction(input: unknown) {
+  const parsed = z.object({ phone: z.string().max(40) }).safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    const limit = phoneSearchLimiter.hit(session.userId, performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+    return commerce.findOfferCodesByPhone(session, parsed.data.phone);
   });
 }
 

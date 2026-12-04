@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { ArrowLeft, Printer } from "lucide-react";
 import { cn, formatPaise } from "@/lib/format";
+import { maskLast4 } from "@/lib/phone";
 import { lastIstDate } from "@/modules/commerce/offers";
 import type { CodeListFilters, CodeStateFilter, OfferDetailsView } from "@/modules/commerce/service";
 import { CouponsTabs } from "./coupons-tabs";
 import {
+  CancelBatchButton,
   CancelCodeButton,
   DownloadCodesCsvButton,
   EndDateForm,
@@ -12,9 +14,11 @@ import {
   PauseOfferButton,
 } from "./offer-actions";
 import { card, CodeStateBadge, Fact, formatWhen, OfferStateBadge, offerFacts } from "./offer-bits";
+import { PhoneListImport } from "./phone-list-import";
 
-// One institution offer (D105, E15-S2 and S5): summary, downloads, changes, usage and its codes. Server-rendered; the
-// actions are small client islands. Cards, not wide tables, so nothing scrolls sideways at 375px.
+// One institution offer (D105, E15-S2 and S5): summary, downloads, its batches (plain or from a phone list, D107), the
+// phone list upload, changes, usage and its codes. Server-rendered; the actions are small client islands. Cards, not
+// wide tables, so nothing scrolls sideways at 375px.
 
 const FILTERS: { value: CodeStateFilter; label: string }[] = [
   { value: "all", label: "All" },
@@ -67,7 +71,8 @@ export function OfferDetailsView({ view, filters }: { view: OfferDetailsView; fi
           <OfferStateBadge state={offer.state} />
         </div>
         <p className="mt-2 text-slate-600">
-          {facts.discount} on {facts.products}, {facts.dates}. Each code works once.
+          {facts.discount} on {facts.products}, {facts.dates}. Each code works once
+          {view.batchList.some((b) => b.kind === "list") && "; a code from a list only for its mobile number"}.
         </p>
       </div>
 
@@ -90,22 +95,34 @@ export function OfferDetailsView({ view, filters }: { view: OfferDetailsView; fi
           </Link>
           <DownloadCodesCsvButton offerId={offer.id} />
         </div>
-        {offer.batches > 1 && (
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-700">
-            <span>Slips for one batch only:</span>
-            {Array.from({ length: offer.batches }, (_, i) => i + 1).map((batch) => (
-              <Link
-                key={batch}
-                href={`/admin/coupons/offers/${offer.id}/slips?batch=${batch}`}
-                target="_blank"
-                className="inline-flex min-h-11 items-center font-semibold text-brand-700 underline underline-offset-4"
+        {view.batchList.length > 0 && (
+          <ul aria-label="Batches" className="divide-y divide-slate-100 rounded-2xl ring-1 ring-slate-200">
+            {view.batchList.map((b) => (
+              <li
+                key={b.batch}
+                data-testid="offer-batch"
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2"
               >
-                Batch {batch}
-              </Link>
+                <span className="min-w-0 flex-1 text-sm text-slate-700">
+                  <strong className="text-ink">Batch {b.batch}</strong> ·{" "}
+                  <span data-testid="offer-batch-kind">{b.kind === "list" ? "From a list" : "Plain"}</span> ·{" "}
+                  {n(b.total)} {b.total === 1 ? "code" : "codes"} · {n(b.used)} used
+                </span>
+                <Link
+                  href={`/admin/coupons/offers/${offer.id}/slips?batch=${b.batch}`}
+                  target="_blank"
+                  className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline underline-offset-4"
+                >
+                  Slips
+                </Link>
+                <CancelBatchButton offerId={offer.id} batch={b.batch} open={b.open} />
+              </li>
             ))}
-          </p>
+          </ul>
         )}
       </section>
+
+      <PhoneListImport offerId={offer.id} codePrefix={offer.codePrefix} />
 
       <section aria-label="Usage" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="Used" value={`${n(stats.used)} of ${n(offer.codes.total)}`} testId="offer-stat-used" />
@@ -184,6 +201,12 @@ export function OfferDetailsView({ view, filters }: { view: OfferDetailsView; fi
                 <span className="min-w-0 flex-1 font-mono text-[15px] font-bold break-all text-ink">{c.code}</span>
                 <CodeStateBadge state={c.state} />
                 <span className="text-xs text-slate-600">Batch {c.batch}</span>
+                {c.phoneLast4 && (
+                  <span data-testid="code-mobile" className="font-mono text-xs text-slate-600">
+                    <span aria-hidden>{maskLast4(c.phoneLast4)}</span>
+                    <span className="sr-only">Mobile ending {c.phoneLast4}</span>
+                  </span>
+                )}
                 {c.usedAt && <span className="text-xs text-slate-600">Used {formatWhen(c.usedAt)}</span>}
                 {(c.state === "unused" || c.state === "reserved") && (
                   <CancelCodeButton offerId={offer.id} codeId={c.id} code={c.code} />

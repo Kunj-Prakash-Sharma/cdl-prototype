@@ -124,10 +124,12 @@ export type OfferRule = {
   productRefs: string[] | null;
 };
 
-export type CodeRule = { usedAt: Date | null; cancelledAt: Date | null };
+/** `phoneKey`: set on a code from a phone list (D107), which works only for the learner logged in with that number. */
+export type CodeRule = { usedAt: Date | null; cancelledAt: Date | null; phoneKey: string | null };
 
 export type OfferCheckError =
   | "code_used"
+  | "code_not_yours"
   | "offer_paused"
   | "code_not_active_yet"
   | "coupon_expired"
@@ -140,7 +142,9 @@ export const productRef = (product: ProductRef) => `${product.kind}:${product.sl
 /**
  * Can this student use this code on this product now? The start is inclusive and the end exclusive. `heldByOther`: an
  * unpaid order of another student holds the code (30 minutes). `studentUsedOffer`: this student already used a code of
- * the same offer, or is paying with another one of its codes.
+ * the same offer, or is paying with another one of its codes. `lockedToOther` (D107): the code is locked to a mobile
+ * number that is not the logged-in learner's; it is checked right after "used", so someone else's code reveals nothing
+ * more about its offer. A code with no lock ignores it.
  */
 export function checkOfferCode(input: {
   offer: OfferRule;
@@ -149,9 +153,11 @@ export function checkOfferCode(input: {
   now: Date;
   heldByOther: boolean;
   studentUsedOffer: boolean;
+  lockedToOther: boolean;
 }): { ok: true } | { ok: false; code: OfferCheckError } {
   const { offer, code, product, now } = input;
   if (code.cancelledAt || code.usedAt) return { ok: false, code: "code_used" };
+  if (code.phoneKey && input.lockedToOther) return { ok: false, code: "code_not_yours" };
   if (offer.paused) return { ok: false, code: "offer_paused" };
   if (now.getTime() < offer.startsAt.getTime()) return { ok: false, code: "code_not_active_yet" };
   if (now.getTime() >= offer.endsAt.getTime()) return { ok: false, code: "coupon_expired" };
@@ -177,7 +183,7 @@ export function offerState(
   return "active";
 }
 
-export function codeState(code: CodeRule, held: boolean): CodeState {
+export function codeState(code: Pick<CodeRule, "usedAt" | "cancelledAt">, held: boolean): CodeState {
   if (code.cancelledAt) return "cancelled";
   if (code.usedAt) return "used";
   return held ? "reserved" : "unused";
@@ -193,7 +199,7 @@ export type NewOfferInput = {
   products: ProductRef[] | null;
   startsAt: Date;
   endsAt: Date;
-  /** Number of students = codes to make now. */
+  /** Number of students = codes to make now. 0 = none yet: codes come from a phone list later (D107). */
   count: number;
   codePrefix: string;
 };
@@ -207,8 +213,14 @@ export function cleanInstitutionName(name: string): string | null {
   return cleaned;
 }
 
+/** A batch of codes from "generate more": 1–2,000. */
 export function validateCount(count: number): boolean {
   return Number.isInteger(count) && count >= 1 && count <= MAX_CODES_PER_BATCH;
+}
+
+/** The codes made with a new offer: 0–2,000. 0 = an empty offer, ready for a phone list (D107). */
+export function validateCreateCount(count: number): boolean {
+  return count === 0 || validateCount(count);
 }
 
 /**
@@ -242,7 +254,7 @@ export function validateNewOffer(
   }
   if (input.endsAt.getTime() <= input.startsAt.getTime()) return { ok: false, reason: "bad_dates" };
   if (input.endsAt.getTime() <= now.getTime()) return { ok: false, reason: "ends_in_past" };
-  if (!validateCount(input.count)) return { ok: false, reason: "bad_count" };
+  if (!validateCreateCount(input.count)) return { ok: false, reason: "bad_count" };
   const codePrefix = input.codePrefix.trim().toUpperCase();
   if (!isValidPrefix(codePrefix)) return { ok: false, reason: "bad_prefix" };
   return {
@@ -280,12 +292,20 @@ export function offerSummary(input: {
   endsAt: Date;
   count: number;
 }): string {
-  const who = `${input.count.toLocaleString("en-IN")} ${input.count === 1 ? "student" : "students"} of ${input.institutionName.trim()}`;
+  const name = input.institutionName.trim();
+  const who =
+    input.count === 0
+      ? `Students of ${name}`
+      : `${input.count.toLocaleString("en-IN")} ${input.count === 1 ? "student" : "students"} of ${name}`;
   const get = input.count === 1 ? "gets" : "get";
   const what =
     input.discount.kind === "free"
       ? `${get} ${productsText(input.products)} free`
       : `${get} ${discountLabel(input.discount)} on ${productsText(input.products)}`;
+  const when = dateRangeText(input.startsAt, input.endsAt);
+  if (input.count === 0) {
+    return `${who} ${what}, ${when}. No codes yet: add students from a phone list, or generate codes, on the offer's page.`;
+  }
   const each = input.count === 1 ? "The student gets their own code" : "Each student gets their own code";
-  return `${who} ${what}, ${dateRangeText(input.startsAt, input.endsAt)}. ${each}, which works once.`;
+  return `${who} ${what}, ${when}. ${each}, which works once.`;
 }

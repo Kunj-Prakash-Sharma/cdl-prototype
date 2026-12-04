@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { maskPhone, nationalDigits, normalizePhone, parsePhoneList } from "./phone";
+import { maskLast4, maskPhone, nationalDigits, normalizePhone, parsePhoneList } from "./phone";
 
 describe("normalizePhone", () => {
   it.each([
@@ -34,6 +34,12 @@ describe("normalizePhone", () => {
 describe("maskPhone", () => {
   it("keeps the country code and last 4 digits", () => {
     expect(maskPhone("+919876543210")).toBe("+91******3210");
+  });
+});
+
+describe("maskLast4", () => {
+  it("shows only the last 4 digits", () => {
+    expect(maskLast4("3210")).toBe("••••••3210");
   });
 });
 
