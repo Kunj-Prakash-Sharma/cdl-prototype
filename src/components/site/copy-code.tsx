@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-/** The offer bar's code chip: a tap copies the code and says so for two seconds. */
+/**
+ * The offer bar's code chip: a tap copies the code and says so for two seconds. Sized by the strip's container
+ * (offer-bar-strip.tsx), not the screen, so the admin's phone-width preview matches the site.
+ */
 export function CopyCode({ code, note }: { code: string; note?: string }) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
 
@@ -29,7 +32,7 @@ export function CopyCode({ code, note }: { code: string; note?: string }) {
         type="button"
         onClick={copy}
         aria-label={`Copy code ${code}`}
-        className="inline-flex min-h-11 items-center rounded-lg border-[1.5px] border-dashed border-brand-300 bg-white px-3 font-bold tracking-[0.08em] text-ink transition-colors hover:bg-brand-50 sm:min-h-8"
+        className="inline-flex min-h-11 items-center rounded-lg border-[1.5px] border-dashed border-brand-300 bg-white px-3 font-bold tracking-[0.08em] text-ink transition-colors hover:bg-brand-50 @min-[40rem]:min-h-8"
       >
         {code}
       </button>

@@ -120,6 +120,13 @@
       "when": 1796376602638,
       "tag": "0016_coupon_once_per_learner",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796377122177,
+      "tag": "0017_offer_bar",
+      "breakpoints": true
     }
   ]
 }

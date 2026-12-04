@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/format";
 import { createCouponAction, setCouponActiveAction } from "@/modules/commerce/actions";
 import type { CommerceErrorCode, CouponRuleError } from "@/modules/commerce/types";
@@ -176,15 +176,36 @@ export function CreateCouponForm({ products }: { products: ProductOption[] }) {
   );
 }
 
-/** Switches a coupon on or off. The list reloads from the server afterwards, so it always shows the saved value. */
-export function CouponActiveToggle({ couponId, active, code }: { couponId: string; active: boolean; code: string }) {
+/**
+ * Switches a coupon on or off. The list reloads from the server afterwards, so it always shows the saved value. The
+ * coupon in the live top bar (D108) asks first: switching it off hides the bar.
+ */
+export function CouponActiveToggle({
+  couponId,
+  active,
+  code,
+  inBar = false,
+}: {
+  couponId: string;
+  active: boolean;
+  code: string;
+  inBar?: boolean;
+}) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const keepRef = useRef<HTMLButtonElement>(null);
+
+  // The switch is replaced by the question: move focus to the safe answer so it is not lost.
+  useEffect(() => {
+    if (confirming) keepRef.current?.focus();
+  }, [confirming]);
 
   async function toggle() {
     setPending(true);
     setError(false);
+    setConfirming(false);
     try {
       const result = await setCouponActiveAction({ couponId, active: !active });
       if (result.ok) router.refresh();
@@ -196,6 +217,35 @@ export function CouponActiveToggle({ couponId, active, code }: { couponId: strin
     }
   }
 
+  if (confirming) {
+    return (
+      <div className="flex flex-col items-start gap-2 sm:max-w-64" data-testid="coupon-bar-confirm">
+        <p role="alert" className="text-sm font-medium text-ink">
+          This coupon is in the top bar. Switching it off hides the bar.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => void toggle()}
+            className="inline-flex min-h-11 items-center rounded-full bg-ink px-4 text-xs font-bold text-white transition-colors hover:bg-brand-950 disabled:opacity-45"
+          >
+            Switch off
+          </button>
+          <button
+            ref={keepRef}
+            type="button"
+            disabled={pending}
+            onClick={() => setConfirming(false)}
+            className="inline-flex min-h-11 items-center rounded-full bg-white px-4 text-xs font-bold text-slate-700 ring-1 ring-slate-200 transition-colors hover:bg-slate-50"
+          >
+            Keep it on
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col items-start gap-1">
       <button
@@ -205,7 +255,7 @@ export function CouponActiveToggle({ couponId, active, code }: { couponId: strin
         aria-label={`${code} active`}
         data-testid="coupon-active"
         disabled={pending}
-        onClick={() => void toggle()}
+        onClick={() => (active && inBar ? setConfirming(true) : void toggle())}
         className={cn(
           "inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-xs font-bold ring-1 transition-colors disabled:opacity-45",
           active ? "bg-success-50 text-success ring-success/30" : "bg-slate-100 text-slate-700 ring-slate-200",

@@ -290,6 +290,14 @@ export async function createOfferCodes(opts: {
 }
 
 /**
+ * Removes the offer bar (D108). It is one row for the whole site, so the spec that sets it removes it again: a failed
+ * run must never leave a live bar (and its checkout suggestion) on every page of later tests.
+ */
+export async function resetOfferBar(): Promise<void> {
+  await db().query("delete from offer_bar");
+}
+
+/**
  * Pretends the helpline-stop cooldown has run out (this learner's stops are moved back an hour; other learners', such as
  * the same test in the other project running at the same time, are left alone), so "Start again" can be tested
  * without waiting. The server measures the cooldown from the saved time, so this is the same as really waiting.

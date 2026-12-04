@@ -1,7 +1,7 @@
 // Seeds local/dev data. Never run against production. Safe to run twice: a course that already has lessons is skipped,
-// an existing coupon is left as it is.
+// an existing coupon or offer bar is left as it is.
 //
-// Coupon (D84, sample content D92): the offer bar's code as a real coupon.
+// Offer bar (D108): the New Year coupon and the top bar that features it.
 //
 // Video (docs/specs/video.md, "Dev data"): one published lesson per SAMPLE course lesson (courses.ts), each with one ready
 // FAKE video (the fake adapter plays public/sample/lecture.mp4), and every admin account gets access to every course,
@@ -16,6 +16,11 @@ if (env.NODE_ENV === "production") {
   process.exit(1);
 }
 
+// The local offer bar (D108): the New Year coupon, 25% off any course or bundle until the end of 15 Jan 2027, India time
+// (midnight IST = 18:30 UTC the day before), featured in the top bar. In production an admin makes both in /admin.
+const NEW_YEAR = { code: "NEWYEAR26", kind: "percent", value: 25, endsAt: new Date("2027-01-15T18:30:00Z") } as const;
+const NEW_YEAR_BAR = { leadText: "New Year offer:", highlight: "25% off every course" };
+
 async function main() {
   // Loaded after the production check, so a production run never opens a database connection.
   const { db } = await import("@/lib/db");
@@ -25,8 +30,7 @@ async function main() {
   const { seedLessonsFor } = await import("@/modules/catalog/seed-data");
   const { lessons, videos } = await import("@/modules/catalog/schema");
   const { entitlements } = await import("@/modules/commerce/schema");
-  const { coupons } = await import("@/modules/commerce/schema");
-  const { sampleOffer } = await import("@/content/samples");
+  const { coupons, offerBar } = await import("@/modules/commerce/schema");
 
   let createdLessons = 0;
   for (const course of COURSES) {
@@ -81,23 +85,18 @@ async function main() {
         .onConflictDoNothing();
     }
   }
-  // The offer bar's code as a real coupon (D84, sample content D92): 25% off any course or bundle until the end of
-  // 15 Jan 2027, India time. Without it the course page shows no "with code" price.
-  if (sampleOffer) {
-    const added = await db
-      .insert(coupons)
-      .values({
-        code: sampleOffer.code,
-        kind: "percent",
-        value: 25,
-        endsAt: new Date("2027-01-15T18:30:00Z"),
-      })
-      .onConflictDoNothing()
-      .returning({ code: coupons.code });
-    console.log(
-      added.length ? `seed: coupon ${sampleOffer.code} added` : `seed: coupon ${sampleOffer.code} already there`,
-    );
-  }
+
+  const added = await db.insert(coupons).values(NEW_YEAR).onConflictDoNothing().returning({ code: coupons.code });
+  console.log(added.length ? `seed: coupon ${NEW_YEAR.code} added` : `seed: coupon ${NEW_YEAR.code} already there`);
+
+  // Only when there is no bar yet: a bar you changed in /admin/coupons/bar is kept.
+  const [coupon] = await db.select({ id: coupons.id }).from(coupons).where(eq(coupons.code, NEW_YEAR.code));
+  const bar = await db
+    .insert(offerBar)
+    .values({ id: 1, enabled: true, couponId: coupon!.id, ...NEW_YEAR_BAR })
+    .onConflictDoNothing()
+    .returning({ id: offerBar.id });
+  console.log(bar.length ? "seed: offer bar added" : "seed: offer bar already there");
   console.log(`seed: ${createdLessons} lessons created, ${admins.length} admin account(s) have access to every course`);
 }
 

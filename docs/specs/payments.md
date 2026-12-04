@@ -106,7 +106,7 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
   - `getOrderStatus(userId, orderId)` returns `created | paid | failed | refunded` (ownership checked), for the browser to poll while a payment is pending.
   - `ownedCourseSlugs(userId): Promise<string[]>`: active entitlements (`revoked_at is null`), distinct slugs.
   - `hasAccess(userId, courseSlug): Promise<boolean>`, for the video feature.
-  - `offerFor(kind, slug, code): Promise<{ code; amountPaise } | null>` (D100): the price with the offer bar's code, only when that code is a real coupon that works on the product now. Nothing is applied. `previewCheckout` also returns `offer` (null once a coupon is applied); the action passes the offer bar's code, never one from the browser.
+  - `offerFor(kind, slug): Promise<{ code; amountPaise } | null>` (D100, D108): the price with the offer bar's coupon, only while the bar shows and that coupon works on the product now. Nothing is applied. `previewCheckout` also returns `offer` (null once a coupon is applied, and null for a learner who already used a once-per-person coupon, D106); the service reads the bar itself, so no code ever comes from the browser. See [offer-bar.md](offer-bar.md).
   - Admin: `listCoupons()`, `createCoupon(adminId, input)`, `setCouponActive(adminId, id, active)`. Each takes the session and checks the admin role again, as leads does.
   - Re-exports `RECEIPT_JOB = "commerce.receipt"` and `receiptHandler`.
 - `jobs.ts`: `sendReceipt({ orderId })`.

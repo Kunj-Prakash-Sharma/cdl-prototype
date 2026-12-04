@@ -1,11 +1,10 @@
 "use server";
 
-// Server actions for checkout and the admin coupons and institution offers pages. Thin: zod-validate, require a login, rate-limit, call the
+// Server actions for checkout and the admin coupons, offer bar and institution offers pages. Thin: zod-validate, require a login, rate-limit, call the
 // service, return a typed `{ ok, code }`. Expected failures never throw. The buyer is always the logged-in user (never an
 // id from the browser), and the price is never taken from the browser: only a kind, a slug and a coupon code.
 import { headers } from "next/headers";
 import { z } from "zod";
-import { sampleOffer } from "@/content/samples";
 import { clientIp } from "@/lib/client-ip";
 import { env } from "@/lib/env";
 import { guardAction } from "@/lib/guard-action";
@@ -87,8 +86,8 @@ export async function previewCheckoutAction(input: unknown) {
       const limit = couponLimiter.hit(session?.userId ?? (await ipKey()), performance.now());
       if (!limit.ok) return limited(limit.retryAfterSec);
     }
-    // The suggested code is the offer bar's (set on the server, never by the browser).
-    return commerce.previewCheckout(session?.userId ?? null, { ...parsed.data, offerCode: sampleOffer?.code });
+    // The suggested code is the offer bar's, read on the server (D108), never sent by the browser.
+    return commerce.previewCheckout(session?.userId ?? null, parsed.data);
   });
 }
 
@@ -320,6 +319,25 @@ export async function offerCodesCsvAction(input: unknown) {
   return guarded(async () => {
     const session = await requireAdmin(OFFERS_PATH);
     return commerce.offerCodesCsv(session, parsed.data.offerId);
+  });
+}
+
+// ---- Admin: offer bar (D108). requireAdmin first; the service checks the role again --------------------------------
+
+// Loose bounds here; the real text rule (2–40 plain characters on one line) is the service's, in offer-bar.ts.
+const offerBarSchema = z.object({
+  enabled: z.boolean(),
+  couponId: z.uuid().nullable(),
+  leadText: z.string().max(100),
+  highlight: z.string().max(100),
+});
+
+export async function saveOfferBarAction(input: unknown) {
+  const parsed = offerBarSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin("/admin/coupons/bar");
+    return commerce.saveOfferBar(session, parsed.data);
   });
 }
 

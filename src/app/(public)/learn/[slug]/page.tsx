@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { CourseExperience } from "@/components/learn/course-experience";
 import { RealCourse, RealCourseSkeleton } from "@/components/learn/real-course";
-import { sampleOffer } from "@/content/samples";
 import { env } from "@/lib/env";
 import { getSession } from "@/modules/auth/service";
 import { COURSES } from "@/modules/catalog/courses";
@@ -34,13 +33,13 @@ const SITE_KEY = env.TURNSTILE_SITE_KEY ?? "1x00000000000000000000BB";
 
 // Ownership is request-time data (session + entitlements), read inside Suspense (Cache Components). The fallback is the
 // same page with `owned={null}`: no price or progress until it is known, so nobody sees the wrong state. The "with code"
-// price is read here too: it needs the coupon table, and it shows only when the advertised code really works.
+// price is read here too: it is the offer bar's coupon (D108), shown only when the bar is live and the coupon works here.
 async function CourseWithOwnership({ slug }: { slug: string }) {
   await connection(); // request time only: the offer check reads the clock (coupon end date)
   // The offer does not depend on the learner, so it is read alongside the ownership check and dropped if owned.
   const [owned, maybeOffer] = await Promise.all([
     getSession().then((session) => (session ? hasAccess(session.userId, slug) : false)),
-    offerFor("course", slug, sampleOffer?.code),
+    offerFor("course", slug),
   ]);
   const offer = owned ? null : maybeOffer;
   return (

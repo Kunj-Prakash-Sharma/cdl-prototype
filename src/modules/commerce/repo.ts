@@ -1,12 +1,13 @@
 // PRIVATE to modules/commerce: database access only. No rules live here (those are in service.ts, pricing.ts, coupons.ts).
-import { and, asc, count, desc, eq, gte, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { coupons, entitlements, offerCodes, orders, paymentEvents } from "./schema";
+import { coupons, entitlements, offerBar, offerCodes, orders, paymentEvents } from "./schema";
 
 export type OrderRow = typeof orders.$inferSelect;
 export type NewOrderRow = typeof orders.$inferInsert;
 export type CouponRow = typeof coupons.$inferSelect;
 export type NewCouponRow = typeof coupons.$inferInsert;
+export type OfferBarRow = typeof offerBar.$inferSelect;
 
 /** The database, or an open transaction: functions that take one run inside the caller's transaction. */
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -35,6 +36,49 @@ export async function insertCoupon(row: NewCouponRow): Promise<CouponRow | undef
 export async function setCouponActive(id: string, active: boolean): Promise<CouponRow | undefined> {
   const [row] = await db.update(coupons).set({ active }).where(eq(coupons.id, id)).returning();
   return row;
+}
+
+export async function findCouponById(id: string): Promise<CouponRow | undefined> {
+  const [row] = await db.select().from(coupons).where(eq(coupons.id, id));
+  return row;
+}
+
+/** Coupons that could be advertised now: switched on, not ended, not used up. Soonest end first. */
+export async function listLiveCoupons(now: Date, limit: number): Promise<CouponRow[]> {
+  return db
+    .select()
+    .from(coupons)
+    .where(
+      and(
+        eq(coupons.active, true),
+        gt(coupons.endsAt, now),
+        or(isNull(coupons.maxUses), lt(coupons.usedCount, coupons.maxUses)),
+      ),
+    )
+    .orderBy(asc(coupons.endsAt), asc(coupons.code))
+    .limit(limit);
+}
+
+// ---- Offer bar (D108): one row, id = 1 -----------------------------------------------------------------------------
+
+/** The bar and its coupon in one query (the site reads this on every page view). Undefined when there is no row. */
+export async function getOfferBarWithCoupon(): Promise<{ bar: OfferBarRow; coupon: CouponRow | null } | undefined> {
+  const [row] = await db
+    .select({ bar: offerBar, coupon: coupons })
+    .from(offerBar)
+    .leftJoin(coupons, eq(coupons.id, offerBar.couponId))
+    .where(eq(offerBar.id, 1));
+  return row;
+}
+
+/** Writes row 1. Two admins saving at once: the last save wins. */
+export async function upsertOfferBar(row: Omit<typeof offerBar.$inferInsert, "id">): Promise<OfferBarRow> {
+  const [saved] = await db
+    .insert(offerBar)
+    .values({ ...row, id: 1 })
+    .onConflictDoUpdate({ target: offerBar.id, set: row })
+    .returning();
+  return saved!;
 }
 
 // ---- Orders --------------------------------------------------------------------------------------------------------

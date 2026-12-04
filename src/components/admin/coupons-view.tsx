@@ -31,10 +31,13 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 export function CouponsView({
   coupons,
   products,
+  barCouponId,
   now,
 }: {
   coupons: CouponView[];
   products: ProductOption[];
+  /** The coupon the offer bar features while it is on (D108), or null. */
+  barCouponId: string | null;
   now: Date;
 }) {
   const productLabel = new Map(products.map((p) => [p.value, p.label]));
@@ -62,6 +65,7 @@ export function CouponsView({
           coupons.map((c) => {
             const expired = new Date(c.endsAt).getTime() <= now.getTime();
             const product = c.productKind ? `${c.productKind}:${c.productSlug}` : "";
+            const inBar = c.id === barCouponId;
             return (
               <article
                 key={c.id}
@@ -73,6 +77,14 @@ export function CouponsView({
                   <p className="text-sm text-slate-600">
                     {c.kind === "percent" ? `${c.value}% off` : `${formatPaise(c.value)} off`}
                   </p>
+                  {inBar && (
+                    <span
+                      data-testid="coupon-in-bar"
+                      className="mt-1.5 inline-flex items-center rounded-full bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700 ring-1 ring-brand-200"
+                    >
+                      In top bar
+                    </span>
+                  )}
                 </div>
                 <dl className="grid flex-1 grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
                   <Fact label="Works on">{product ? (productLabel.get(product) ?? product) : "Any"}</Fact>
@@ -90,7 +102,7 @@ export function CouponsView({
                     )}
                   </Fact>
                 </dl>
-                <CouponActiveToggle couponId={c.id} active={c.active} code={c.code} />
+                <CouponActiveToggle couponId={c.id} active={c.active} code={c.code} inBar={inBar} />
               </article>
             );
           })

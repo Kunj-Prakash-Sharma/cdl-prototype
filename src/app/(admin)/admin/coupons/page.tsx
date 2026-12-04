@@ -19,7 +19,7 @@ async function Coupons() {
       </div>
     );
   }
-  return <CouponsView coupons={result.coupons} products={PRODUCTS} now={new Date()} />;
+  return <CouponsView coupons={result.coupons} products={PRODUCTS} barCouponId={result.barCouponId} now={new Date()} />;
 }
 
 export default function CouponsPage() {

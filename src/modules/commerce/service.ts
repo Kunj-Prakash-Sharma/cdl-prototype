@@ -12,12 +12,14 @@ import { payments as defaultPayments, type PaymentEvent, type PaymentsProvider }
 import type { CheckoutParams } from "@/integrations/payments";
 import { queue } from "@/integrations/queue";
 import { env } from "@/lib/env";
+import { formatPaise } from "@/lib/format";
 import { logger } from "@/lib/logger";
 import { getBuyerContact, getUserNames, type BuyerContact, type SessionView } from "@/modules/auth/service";
 import { courseTitles, getProductForSale, type ProductForSale } from "@/modules/catalog/service";
 import { ORDERS_PAGE_SIZE, orderPageCount, orderSearchTerms, type OrderFilters } from "./admin-orders";
 import { normalizeCode, validateNewCoupon, type CouponRule, type NewCouponInput } from "./coupons";
 import { RECEIPT_JOB } from "./jobs";
+import { barLastDay, couponLive, offerBarVisible, validateOfferBar, type OfferBarInput } from "./offer-bar";
 import type { CodeListFilters, OfferListFilters } from "./admin-offers";
 import {
   checkOfferCode,
@@ -37,8 +39,11 @@ import type {
   CommerceErrorCode,
   CommerceResult,
   CouponKind,
+  CouponOption,
   CouponView,
   Offer,
+  OfferBarSettings,
+  OfferBarView,
   OfferDiscount,
   OrderStatus,
   PriceBreakdown,
@@ -46,6 +51,8 @@ import type {
   ProductView,
 } from "./types";
 
+export type { CouponOption, OfferBarRuleError, OfferBarSettings, OfferBarView } from "./types";
+export { OFFER_BAR_RULE_ERRORS, OFFER_BAR_TEXT_MAX, OFFER_BAR_TEXT_MIN } from "./types";
 export type {
   AdminOrderRow,
   AdminOrdersView,
@@ -261,34 +268,67 @@ function orderCodeFields(discount: CodeDiscount | null) {
 }
 
 /**
- * What a product costs with an advertised code (the offer bar's), for "Get it for ₹X with code Y". Null unless the code
- * is a real coupon that is active, unexpired, not used up, valid for this product and takes something off. Nothing is
- * applied: the learner still types or taps the code at checkout (D84: no auto-applied offer).
+ * The offer bar's coupon on this product (D108): what it costs with it, for "Get it for ₹X with code Y" and the
+ * checkout's suggestion. Null unless the bar shows right now (on, its coupon switched on, not ended, not used up), the
+ * coupon works on this product and takes something off. With a learner, a once-per-person coupon they already used or
+ * hold elsewhere (D106) is not suggested. Only a coupon can be in the bar (an institution code is one student's, D105).
+ * Nothing is applied: the learner still taps or types the code at checkout (D84).
  */
-export async function offerFor(
-  kind: ProductKind,
-  slug: string,
-  code: string | null | undefined,
-  deps?: Partial<CommerceDeps>,
-): Promise<Offer | null> {
-  if (!code) return null;
-  const d = withDefaults(deps);
-  const priced = await priceFor({ kind, slug, couponCode: code }, d.now(), null);
-  // Only a coupon is advertised: an institution code is personal to one student (D105).
-  if (!priced.ok || priced.discount?.type !== "coupon" || priced.price.discountPaise <= 0) return null;
-  return { code: priced.discount.coupon.code, amountPaise: priced.price.amountPaise };
+async function barOffer(product: ProductForSale, userId: string | null, now: Date): Promise<Offer | null> {
+  const row = await repo.getOfferBarWithCoupon();
+  if (!row?.coupon || !offerBarVisible(row.bar, row.coupon, now)) return null;
+  const { coupon } = row;
+  const learnerUsedIt =
+    coupon.oncePerLearner && userId ? await repo.learnerUsedCoupon(coupon.id, userId, product) : false;
+  const price = priceOrder(
+    { kind: product.kind, slug: product.slug, pricePaise: product.pricePaise },
+    toRule(coupon),
+    now,
+    learnerUsedIt,
+  );
+  if (!isPriced(price) || price.discountPaise <= 0) return null;
+  return { code: coupon.code, amountPaise: price.amountPaise };
+}
+
+/**
+ * The strip above the header (D108), for every public page: no session needed. Null when there is no bar, it is off, or
+ * its coupon is switched off, ended or used up, so a dead code is never advertised. Read at request time (the clock
+ * decides expiry). A database error hides the bar rather than breaking every page; it is logged by name only.
+ */
+export async function getOfferBar(deps?: Partial<CommerceDeps>): Promise<OfferBarView | null> {
+  const now = withDefaults(deps).now();
+  try {
+    const row = await repo.getOfferBarWithCoupon();
+    if (!row?.coupon || !offerBarVisible(row.bar, row.coupon, now)) return null;
+    return {
+      leadText: row.bar.leadText,
+      highlight: row.bar.highlight,
+      code: row.coupon.code,
+      lastDay: barLastDay(row.coupon.endsAt, now),
+    };
+  } catch (err) {
+    logger.warn("offer bar: read failed", { errorName: err instanceof Error ? err.name : "unknown" });
+    return null;
+  }
+}
+
+/** "Get it for ₹X with code Y" on a product page: the offer bar's coupon, when it works on this product (D100, D108). */
+export async function offerFor(kind: ProductKind, slug: string, deps?: Partial<CommerceDeps>): Promise<Offer | null> {
+  const product = getProductForSale(kind, slug);
+  if (!product) return null;
+  return barOffer(product, null, withDefaults(deps).now());
 }
 
 /**
  * The price breakdown for the checkout's review step, and which of the product's courses the learner already owns (for
- * the "you already own X" note). With no coupon typed, it also says whether the advertised `offerCode` works here, so
- * the checkout can suggest it. `buyer` is the learner's own name and email (D101), so the checkout knows whether to ask
- * for them and where the receipt goes. With no `userId` (nobody logged in yet, D102) the price still shows; `buyer` is then
- * null and nothing is owned. Creates nothing.
+ * the "you already own X" note). With no code typed, it also says whether the offer bar's coupon works here for this
+ * learner, so the checkout can suggest it (D108). `buyer` is the learner's own name and email (D101), so the checkout
+ * knows whether to ask for them and where the receipt goes. With no `userId` (nobody logged in yet, D102) the price still
+ * shows; `buyer` is then null and nothing is owned. Creates nothing.
  */
 export async function previewCheckout(
   userId: string | null,
-  input: CheckoutInput & { offerCode?: string | null },
+  input: CheckoutInput,
   deps?: Partial<CommerceDeps>,
 ): Promise<
   CommerceResult<{
@@ -300,13 +340,16 @@ export async function previewCheckout(
   }>
 > {
   const d = withDefaults(deps);
-  const priced = await priceFor(input, d.now(), userId);
+  const now = d.now();
+  const priced = await priceFor(input, now, userId);
   if (!priced.ok) return priced;
   const [ownedList, contact] = userId
     ? await Promise.all([repo.activeCourseSlugs(userId), d.buyerContact(userId)])
     : [[], null];
   const owned = new Set(ownedList);
-  const offer = priced.discount ? null : await offerFor(input.kind, input.slug, input.offerCode, d);
+  // D107's suggestion of a listed student's institution offer is not built yet. When it is, compare it here with the bar's
+  // offer: the lower total wins, and a tie goes to the institution offer.
+  const offer = priced.discount ? null : await barOffer(priced.product, userId, now);
   return {
     ok: true,
     product: toProductView(priced.product),
@@ -751,9 +794,17 @@ const toCouponView = (row: repo.CouponRow): CouponView => ({
   createdAt: row.createdAt.toISOString(),
 });
 
-export async function listCoupons(session: AdminSession): Promise<CommerceResult<{ coupons: CouponView[] }>> {
+/** The coupons list, and which coupon the offer bar features while it is on (for the "In top bar" badge, D108). */
+export async function listCoupons(
+  session: AdminSession,
+): Promise<CommerceResult<{ coupons: CouponView[]; barCouponId: string | null }>> {
   if (!isAdmin(session)) return { ok: false, code: "forbidden" };
-  return { ok: true, coupons: (await repo.listCoupons(COUPON_LIST_LIMIT)).map(toCouponView) };
+  const [rows, bar] = await Promise.all([repo.listCoupons(COUPON_LIST_LIMIT), repo.getOfferBarWithCoupon()]);
+  return {
+    ok: true,
+    coupons: rows.map(toCouponView),
+    barCouponId: bar?.bar.enabled ? bar.bar.couponId : null,
+  };
 }
 
 export type CreateCouponInput = {
@@ -810,6 +861,74 @@ export async function setCouponActive(
   if (!row) return { ok: false, code: "not_found" };
   logger.info("coupon switched", { couponId: row.id, active });
   return { ok: true, coupon: toCouponView(row) };
+}
+
+// ---- Admin: offer bar (D108). The page and the action call requireAdmin() first; this is the second lock ----------
+
+/** Enough for the picker: there are rarely more than a handful of live public coupons. */
+const BAR_COUPON_LIMIT = 200;
+
+const toCouponOption = (row: repo.CouponRow, usable: boolean): CouponOption => ({
+  id: row.id,
+  code: row.code,
+  discountLabel: row.kind === "percent" ? `${row.value}%` : formatPaise(row.value),
+  productTitle:
+    row.productKind && row.productSlug
+      ? (getProductForSale(row.productKind, row.productSlug)?.title ?? row.productSlug)
+      : null,
+  endsAt: row.endsAt.toISOString(),
+  oncePerLearner: row.oncePerLearner,
+  usable,
+});
+
+const toBarSettings = (row: repo.OfferBarRow): OfferBarSettings => ({
+  enabled: row.enabled,
+  couponId: row.couponId,
+  leadText: row.leadText,
+  highlight: row.highlight,
+  updatedAt: row.updatedAt.toISOString(),
+});
+
+/**
+ * The bar as saved (null before the first save) and the coupons the admin can pick: live ones (switched on, not ended,
+ * not used up). The bar's own coupon is listed too once it is dead (`usable: false`), so the form can say why the bar
+ * is hidden.
+ */
+export async function getOfferBarSettings(
+  session: AdminSession,
+  deps?: Partial<CommerceDeps>,
+): Promise<CommerceResult<{ bar: OfferBarSettings | null; coupons: CouponOption[] }>> {
+  if (!isAdmin(session)) return { ok: false, code: "forbidden" };
+  const now = withDefaults(deps).now();
+  const [row, live] = await Promise.all([repo.getOfferBarWithCoupon(), repo.listLiveCoupons(now, BAR_COUPON_LIMIT)]);
+  const coupons = live.map((c) => toCouponOption(c, true));
+  const current = row?.coupon;
+  if (current && !live.some((c) => c.id === current.id)) {
+    coupons.unshift(toCouponOption(current, couponLive(current, now)));
+  }
+  return { ok: true, bar: row ? toBarSettings(row.bar) : null, coupons };
+}
+
+export type SaveOfferBarInput = OfferBarInput;
+
+/**
+ * Saves the one bar (an upsert of row 1: the last save wins). On needs a live coupon; off keeps the settings for later.
+ * The texts are plain text, 2–40 characters on one line (offer-bar.ts). Logs the switch and the coupon id, not the text.
+ */
+export async function saveOfferBar(
+  session: AdminSession,
+  input: SaveOfferBarInput,
+  deps?: Partial<CommerceDeps>,
+): Promise<CommerceResult<{ bar: OfferBarSettings }>> {
+  if (!isAdmin(session)) return { ok: false, code: "forbidden" };
+  const now = withDefaults(deps).now();
+  const coupon = input.couponId ? await repo.findCouponById(input.couponId) : undefined;
+  if (input.couponId && !coupon) return { ok: false, code: "invalid_input", reason: "coupon_unavailable" };
+  const checked = validateOfferBar(input, coupon ?? null, now);
+  if (!checked.ok) return { ok: false, code: "invalid_input", reason: checked.reason };
+  const row = await repo.upsertOfferBar({ ...checked.bar, updatedBy: session.userId, updatedAt: now });
+  logger.info("offer bar saved", { enabled: row.enabled, couponId: row.couponId });
+  return { ok: true, bar: toBarSettings(row) };
 }
 
 // ---- Admin: institution offers (D105). Pages and actions call requireAdmin() first; each function checks again ----
