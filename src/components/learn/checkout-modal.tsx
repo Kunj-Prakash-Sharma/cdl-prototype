@@ -15,22 +15,25 @@ import { openCheckout, type CheckoutParams } from "@/integrations/payments/clien
 import { formatPaise } from "@/lib/format";
 import { sendOtp, verifyOtp } from "@/modules/auth/actions";
 import { nationalDigits } from "@/modules/auth/phone";
+import { clearOfferCode, savedOfferCode } from "@/lib/offer-code-store";
 import {
   checkBuyerDetailsAction,
   cancelCheckoutAction,
   confirmCheckoutAction,
+  enrolFreeAction,
   orderStatusAction,
   previewCheckoutAction,
   saveBuyerDetailsAction,
   startCheckoutAction,
 } from "@/modules/commerce/actions";
-import type {
-  BuyerView,
-  CommerceErrorCode,
-  Offer,
-  PriceBreakdown,
-  ProductKind,
-  ProductView,
+import {
+  CODE_ERROR_CODES,
+  type BuyerView,
+  type CommerceErrorCode,
+  type Offer,
+  type PriceBreakdown,
+  type ProductKind,
+  type ProductView,
 } from "@/modules/commerce/types";
 import { CourseThumb } from "./course-thumb";
 
@@ -42,6 +45,7 @@ const MESSAGES: Partial<Record<CommerceErrorCode, string>> = {
   coupon_expired: "That code has expired.",
   coupon_used_up: "That code has been used up.",
   coupon_not_for_this: "That code doesn't work on this course.",
+  coupon_already_used: "You have already used this code.",
   rate_limited: "Too many tries. Please wait a while and try again.",
   gateway_error: "Couldn't start the payment. Try again.",
   already_owned: "You already own this course.",
@@ -51,14 +55,22 @@ const MESSAGES: Partial<Record<CommerceErrorCode, string>> = {
   email_invalid: "Please enter a valid email address.",
   login_required: "Please verify your mobile number to continue.",
   details_required: "Please add your name and email to continue.",
+  // Institution codes (D105).
+  code_not_active_yet: "This code is not active yet.",
+  code_used: "This code has already been used.",
+  code_in_use: "Someone is paying with this code right now. If it's yours, try again in 30 minutes.",
+  offer_already_used: "You have already used an offer from this institution.",
+  offer_paused: "This offer is paused right now.",
 };
 const messageFor = (code: CommerceErrorCode) => MESSAGES[code] ?? "Something went wrong. Please try again.";
-const COUPON_CODES = new Set<CommerceErrorCode>([
-  "coupon_invalid",
-  "coupon_expired",
-  "coupon_used_up",
-  "coupon_not_for_this",
-]);
+/** A refusal of the typed code itself: the checkout drops the code and shows why. */
+const COUPON_CODES = new Set<CommerceErrorCode>(CODE_ERROR_CODES);
+
+/** The same code however it was typed (case, dash, spaces). */
+const sameCode = (a: string, b: string) => {
+  const plain = (s: string) => s.toUpperCase().replace(/[\s-]/g, "");
+  return plain(a) === plain(b);
+};
 
 const POLL_EVERY_MS = 3000;
 const POLL_FOR_MS = 60_000;
@@ -79,6 +91,7 @@ type Phase =
   | { step: "order" }
   | { step: "code" }
   | { step: "paying" }
+  | { step: "enrolling" } // a ₹0 total: enrolling without the payment page (D105)
   | { step: "pending"; slow: boolean }
   | { step: "failed" }
   | { step: "success" };
@@ -136,7 +149,9 @@ function CheckoutBody({
   const { container, getToken } = useTurnstile(siteKey);
   const [phase, setPhase] = useState<Phase>({ step: "loading" });
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [couponInput, setCouponInput] = useState("");
+  // A code from a slip's QR link is filled in (D105), never applied: the student taps Apply. This body mounts only
+  // after a tap, in the browser, so reading the tab's storage here cannot differ from a server render.
+  const [couponInput, setCouponInput] = useState(() => savedOfferCode() ?? "");
   const [appliedCode, setAppliedCode] = useState<string | null>(null);
   const [couponMessage, setCouponMessage] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
@@ -192,8 +207,11 @@ function CheckoutBody({
 
   const succeed = useCallback(() => {
     setPhase({ step: "success" });
+    // A code from a QR link works once: once it has been used, stop filling it in.
+    const saved = savedOfferCode();
+    if (saved && appliedCode && sameCode(saved, appliedCode)) clearOfferCode();
     router.refresh(); // every server-read "owned" on the page updates
-  }, [router]);
+  }, [router, appliedCode]);
 
   /** Waits for the bank to confirm (the webhook grants access); gives up showing a calm note after a minute. */
   const poll = useCallback(
@@ -341,7 +359,7 @@ function CheckoutBody({
         setNotice("Your total was updated. Please check it before paying.");
         return setPhase({ step: "order" });
       }
-      await pay({ saveDetails: false });
+      await pay({ saveDetails: false, free: res.price.amountPaise === 0 });
     } catch {
       if (!alive.current) return;
       setPayError(messageFor("unknown"));
@@ -376,11 +394,44 @@ function CheckoutBody({
     };
   }
 
-  async function pay({ saveDetails }: { saveDetails: boolean }) {
+  /** The server refused to start or enrol: show why in the right place, and go back to the order step. */
+  async function refused(code: CommerceErrorCode) {
+    if (code === "login_required") return void load(); // the session ended: back to the logged-out fields
+    if (code === "details_required") {
+      setEditing(true);
+      setFieldError({ field: "form", message: messageFor(code) });
+    } else if (COUPON_CODES.has(code)) {
+      setAppliedCode(null);
+      setCouponMessage(messageFor(code));
+      const res = await previewCheckoutAction({ kind: product.kind, slug: product.slug }).catch(() => null);
+      if (res?.ok) setPreview(res);
+    } else if (code === "free_enrolment" || code === "payment_required") {
+      // The total moved between Apply and now (₹0 ↔ paid): show the new one before going on.
+      const res = await previewCheckoutAction({
+        kind: product.kind,
+        slug: product.slug,
+        couponCode: appliedCode,
+      }).catch(() => null);
+      if (res?.ok) setPreview(res);
+      setNotice("Your total was updated. Please check it before going on.");
+    } else setPayError(messageFor(code));
+    setPhase({ step: "order" });
+  }
+
+  /** A ₹0 total (an institution code, D105): enrol at once, the payment page never opens. */
+  async function enrolForFree() {
+    const res = await enrolFreeAction({ kind: product.kind, slug: product.slug, couponCode: appliedCode });
+    if (res.ok && res.status === "paid") return succeed();
+    if (!res.ok) return refused(res.code);
+    setPayError(messageFor("unknown"));
+    setPhase({ step: "order" });
+  }
+
+  async function pay({ saveDetails, free }: { saveDetails: boolean; free: boolean }) {
     setPayError(null);
     setFieldError(null);
     setNotice(null);
-    setPhase({ step: "paying" });
+    setPhase({ step: free ? "enrolling" : "paying" });
     try {
       if (saveDetails) {
         const saved = await saveBuyerDetailsAction({ name, email });
@@ -392,6 +443,7 @@ function CheckoutBody({
         setEditing(false);
         setPreview((p) => (p ? { ...p, buyer: { name: name.trim(), email: email.trim().toLowerCase() } } : p));
       }
+      if (free) return await enrolForFree();
       // An order whose popup was closed or failed unpaid is reopened instead of making a new one: a UPI request approved
       // late on the phone then pays that same order, so the learner can never pay twice for one Pay.
       const reusable = await reusableOrder();
@@ -399,20 +451,7 @@ function CheckoutBody({
       const started = reusable
         ? ({ ok: true, ...reusable } as const)
         : await startCheckoutAction({ kind: product.kind, slug: product.slug, couponCode: appliedCode });
-      if (!started.ok) {
-        if (started.code === "login_required") return void load(); // the session ended: back to the logged-out fields
-        if (started.code === "details_required") {
-          setEditing(true);
-          setFieldError({ field: "form", message: messageFor(started.code) });
-        } else if (COUPON_CODES.has(started.code)) {
-          setAppliedCode(null);
-          setCouponMessage(messageFor(started.code));
-          const res = await previewCheckoutAction({ kind: product.kind, slug: product.slug }).catch(() => null);
-          if (res?.ok) setPreview(res);
-        } else setPayError(messageFor(started.code));
-        setPhase({ step: "order" });
-        return;
-      }
+      if (!started.ok) return await refused(started.code);
       const outcome = await openCheckout(withCurrentPrefill(started.checkout));
       if (outcome.status === "dismissed") {
         // A UPI payment approved on the phone can still complete after the popup closed. If it already did, show it;
@@ -596,11 +635,13 @@ function CheckoutBody({
     const fieldsReady =
       name.trim().length > 0 && EMAIL_SHAPE.test(email.trim()) && (!loggedOut || PHONE_SHAPE.test(digits));
     const busy = phase.step !== "order" || sending;
+    // A ₹0 total (an institution code, D105): "Enrol for free", and the payment page never opens.
+    const free = price.amountPaise === 0;
 
     return (
       <div className="relative p-5 sm:p-8">
         <AnimatePresence>
-          {phase.step === "paying" && (
+          {(phase.step === "paying" || phase.step === "enrolling") && (
             <m.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -609,7 +650,9 @@ function CheckoutBody({
               className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 rounded-[28px] bg-white/90 backdrop-blur-sm"
             >
               <LoaderCircle className="size-10 animate-spin text-brand-600 motion-reduce:animate-none" aria-hidden />
-              <p className="font-display text-xl font-medium text-ink">Opening the secure payment page…</p>
+              <p className="font-display text-xl font-medium text-ink">
+                {phase.step === "enrolling" ? "Enrolling you…" : "Opening the secure payment page…"}
+              </p>
             </m.div>
           )}
         </AnimatePresence>
@@ -748,7 +791,7 @@ function CheckoutBody({
             e.preventDefault();
             if (busy || (showFields && !fieldsReady)) return;
             if (loggedOut) void continueToCode();
-            else void pay({ saveDetails: showFields });
+            else void pay({ saveDetails: showFields, free });
           }}
         >
           {showFields ? (
@@ -794,10 +837,20 @@ function CheckoutBody({
             </p>
           )}
 
-          <p className="mt-4 flex items-start gap-2 rounded-2xl bg-sun-100 px-3.5 py-3 text-[13px] leading-normal text-sun-700">
-            <Info className="mt-px size-4 shrink-0" aria-hidden />
-            <span>You pay on our payment partner&apos;s secure page. Your card or bank details never reach us.</span>
-          </p>
+          {free ? (
+            <p
+              data-testid="checkout-free-note"
+              className="mt-4 flex items-start gap-2 rounded-2xl bg-success-50 px-3.5 py-3 text-[13px] leading-normal text-success"
+            >
+              <Check className="mt-px size-4 shrink-0" aria-hidden />
+              <span>No payment needed. Your course unlocks as soon as you enrol.</span>
+            </p>
+          ) : (
+            <p className="mt-4 flex items-start gap-2 rounded-2xl bg-sun-100 px-3.5 py-3 text-[13px] leading-normal text-sun-700">
+              <Info className="mt-px size-4 shrink-0" aria-hidden />
+              <span>You pay on our payment partner&apos;s secure page. Your card or bank details never reach us.</span>
+            </p>
+          )}
 
           {payError && (
             <p role="alert" className="mt-4 text-center text-sm text-danger" data-testid="checkout-error">
@@ -818,7 +871,22 @@ function CheckoutBody({
               </Button>
               <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[13px] text-muted">
                 <ShieldCheck className="size-3.5 shrink-0" aria-hidden /> We&apos;ll text a code to verify your number,
-                then open the payment.
+                then {free ? "enrol you" : "open the payment"}.
+              </p>
+            </>
+          ) : free ? (
+            <>
+              <Button
+                type="submit"
+                size="lg"
+                className="mt-5 w-full"
+                disabled={busy || (showFields && !fieldsReady)}
+                data-testid="checkout-enrol-free"
+              >
+                <Check className="size-4" aria-hidden /> Enrol for free
+              </Button>
+              <p className="mt-3 flex items-center justify-center gap-1.5 text-[13px] text-muted">
+                <ShieldCheck className="size-3.5" aria-hidden /> Lifetime access
               </p>
             </>
           ) : (

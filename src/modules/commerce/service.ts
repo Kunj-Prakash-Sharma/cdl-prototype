@@ -18,15 +18,28 @@ import { courseTitles, getProductForSale, type ProductForSale } from "@/modules/
 import { ORDERS_PAGE_SIZE, orderPageCount, orderSearchTerms, type OrderFilters } from "./admin-orders";
 import { normalizeCode, validateNewCoupon, type CouponRule, type NewCouponInput } from "./coupons";
 import { RECEIPT_JOB } from "./jobs";
+import type { CodeListFilters, OfferListFilters } from "./admin-offers";
+import {
+  checkOfferCode,
+  formatOfferCode,
+  normalizeOfferCode,
+  offerPrice,
+  type NewOfferInput,
+  type OfferRule,
+} from "./offers";
+import * as offersAdmin from "./offers-admin";
+import * as offersRepo from "./offers-repo";
 import { isPriced, priceOrder } from "./pricing";
 import * as repo from "./repo";
 import type {
   AdminOrdersView,
   BuyerView,
+  CommerceErrorCode,
   CommerceResult,
   CouponKind,
   CouponView,
   Offer,
+  OfferDiscount,
   OrderStatus,
   PriceBreakdown,
   ProductKind,
@@ -52,6 +65,22 @@ export { COMMERCE_ERROR_CODES, COUPON_KINDS, COUPON_RULE_ERRORS, MAX_PERCENT, PR
 export { RECEIPT_JOB, receiptHandler } from "./jobs";
 export type { OrderFilters, OrderStatusFilter } from "./admin-orders";
 export { parseOrderFilters } from "./admin-orders";
+export type { CodeListFilters, CodeStateFilter, OfferListFilters } from "./admin-offers";
+export { parseBatch, parseCodeListFilters, parseOfferListFilters } from "./admin-offers";
+export type {
+  CodeState,
+  OfferCodeLookup,
+  OfferCodeView,
+  OfferDetailsView,
+  OfferDiscount,
+  OfferDiscountKind,
+  OfferRuleError,
+  OffersListView,
+  OfferSlip,
+  OfferState,
+  OfferView,
+} from "./types";
+export { MAX_CODES_PER_BATCH, MAX_OFFER_PERCENT, OFFER_DISCOUNT_KINDS, OFFER_RULE_ERRORS } from "./types";
 
 /** What the service talks to. Defaults are the real integrations; tests hand in their own. */
 export type CommerceDeps = {
@@ -95,6 +124,18 @@ const toRule = (row: repo.CouponRow): CouponRule => ({
   maxUses: row.maxUses,
   usedCount: row.usedCount,
   active: row.active,
+  oncePerLearner: row.oncePerLearner,
+});
+
+const toOfferRule = (row: offersRepo.OfferRow): OfferRule => ({
+  paused: row.status === "paused",
+  startsAt: row.startsAt,
+  endsAt: row.endsAt,
+  productRefs: row.productRefs,
+});
+const toOfferDiscount = (row: offersRepo.OfferRow): OfferDiscount => ({
+  kind: row.discountKind,
+  value: row.discountValue,
 });
 
 const toProductView = (product: ProductForSale): ProductView => {
@@ -112,25 +153,111 @@ export type CheckoutInput = { kind: ProductKind; slug: string; couponCode?: stri
 /** How long an unpaid order holds a use of a limited coupon (a UPI approval can take a few minutes). */
 const COUPON_HOLD_MS = 30 * 60 * 1000;
 
-type Priced = { product: ProductForSale; price: PriceBreakdown; coupon: repo.CouponRow | null };
+/** A typed code is a coupon (D84) or an institution code (D105). One namespace: both tables refuse the other's codes. */
+type CodeDiscount =
+  | { type: "coupon"; coupon: repo.CouponRow }
+  | { type: "offer"; offer: offersRepo.OfferRow; code: offersRepo.OfferCodeRow };
+type Priced = { product: ProductForSale; price: PriceBreakdown; discount: CodeDiscount | null };
 
-/** Product + coupon → price, or the error code. Shared by preview and start, so both apply the same rules. */
-async function priceFor(input: CheckoutInput, now: Date): Promise<CommerceResult<Priced>> {
+/** A coupon first (only a dash-free 4–20 code can be one), else an institution code in any case, dash or not. */
+async function findCode(typed: string): Promise<CodeDiscount | null> {
+  const couponCode = normalizeCode(typed);
+  const coupon = couponCode ? await repo.findCouponByCode(couponCode) : undefined;
+  if (coupon) return { type: "coupon", coupon };
+  const offerCode = normalizeOfferCode(typed);
+  const found = offerCode ? await offersRepo.findOfferCode(offerCode) : undefined;
+  return found ? { type: "offer", ...found } : null;
+}
+
+const holdSince = (now: Date) => new Date(now.getTime() - COUPON_HOLD_MS);
+
+/**
+ * The institution-code checks (D105) for this student. Outside a transaction for the preview; inside the order's
+ * transaction (after the locks) at Pay/Enrol, so the second check sees every committed use. With no student (logged
+ * out), nothing of theirs is known and any unpaid order holding the code counts as someone else's.
+ */
+async function checkOffer(
+  found: { offer: offersRepo.OfferRow; code: offersRepo.OfferCodeRow },
+  product: ProductForSale,
+  userId: string | null,
+  now: Date,
+  tx?: repo.Tx,
+) {
+  const since = holdSince(now);
+  // One after the other: a transaction is one connection.
+  const heldByOther = await offersRepo.isHeldByOther(found.code.id, userId, since, tx);
+  const studentUsedOffer = userId
+    ? await offersRepo.studentUsedOffer(found.offer.id, found.code.id, userId, product, tx)
+    : false;
+  return checkOfferCode({
+    offer: toOfferRule(found.offer),
+    code: found.code,
+    product: { kind: product.kind, slug: product.slug },
+    now,
+    heldByOther,
+    studentUsedOffer,
+  });
+}
+
+/**
+ * In the order's transaction: a lock per (offer, student), then the code row lock, then every check again. Two students
+ * on one code, or one student on two codes of the same offer, queue here and the later one is refused.
+ */
+async function lockAndCheckOffer(
+  tx: repo.Tx,
+  found: { offer: offersRepo.OfferRow; code: offersRepo.OfferCodeRow },
+  product: ProductForSale,
+  userId: string,
+  now: Date,
+): Promise<
+  { ok: true; offer: offersRepo.OfferRow; code: offersRepo.OfferCodeRow } | { ok: false; code: CommerceErrorCode }
+> {
+  await offersRepo.lockOfferForStudent(tx, found.offer.id, userId);
+  const locked = await offersRepo.lockOfferCode(tx, found.code.id);
+  if (!locked) return { ok: false, code: "coupon_invalid" };
+  const check = await checkOffer(locked, product, userId, now, tx);
+  return check.ok ? { ok: true, ...locked } : check;
+}
+
+/**
+ * Product + typed code → price, or the error code. Shared by preview, start and the free enrolment, so all apply the
+ * same rules. `userId` is the student (null when logged out), for the once-per-student and hold checks of D105.
+ */
+async function priceFor(input: CheckoutInput, now: Date, userId: string | null): Promise<CommerceResult<Priced>> {
   const product = getProductForSale(input.kind, input.slug);
   if (!product) return { ok: false, code: "not_found" };
-  let coupon: repo.CouponRow | null = null;
-  if (input.couponCode != null && input.couponCode.trim() !== "") {
-    const code = normalizeCode(input.couponCode);
-    coupon = code ? ((await repo.findCouponByCode(code)) ?? null) : null;
-    if (!coupon) return { ok: false, code: "coupon_invalid" };
+  const pricedProduct = { kind: product.kind, slug: product.slug, pricePaise: product.pricePaise };
+  if (input.couponCode == null || input.couponCode.trim() === "") {
+    return { ok: true, product, price: priceOrder(pricedProduct, null, now) as PriceBreakdown, discount: null };
   }
-  const price = priceOrder(
-    { kind: product.kind, slug: product.slug, pricePaise: product.pricePaise },
-    coupon ? toRule(coupon) : null,
-    now,
-  );
-  if (!isPriced(price)) return { ok: false, code: price.code };
-  return { ok: true, product, price, coupon };
+  const discount = await findCode(input.couponCode);
+  if (!discount) return { ok: false, code: "coupon_invalid" };
+  if (discount.type === "coupon") {
+    // D106: a once-per-person coupon needs to know the learner (a logged-out preview cannot; Pay checks again).
+    const learnerUsedIt =
+      discount.coupon.oncePerLearner && userId
+        ? await repo.learnerUsedCoupon(discount.coupon.id, userId, product)
+        : false;
+    const price = priceOrder(pricedProduct, toRule(discount.coupon), now, learnerUsedIt);
+    if (!isPriced(price)) return { ok: false, code: price.code };
+    return { ok: true, product, price, discount };
+  }
+  const check = await checkOffer(discount, product, userId, now);
+  if (!check.ok) return check;
+  return { ok: true, product, price: offerPrice(product.pricePaise, toOfferDiscount(discount.offer)), discount };
+}
+
+/** What the order stores for its code: the coupon, or the institution code as printed. */
+function orderCodeFields(discount: CodeDiscount | null) {
+  if (!discount) return { couponId: null, couponCode: null, offerCodeId: null };
+  if (discount.type === "coupon") {
+    return { couponId: discount.coupon.id, couponCode: discount.coupon.code, offerCodeId: null };
+  }
+  return {
+    couponId: null,
+    couponCode: formatOfferCode(discount.offer.codePrefix, discount.code.code),
+    offerCodeId: discount.code.id,
+  };
 }
 
 /**
@@ -146,9 +273,10 @@ export async function offerFor(
 ): Promise<Offer | null> {
   if (!code) return null;
   const d = withDefaults(deps);
-  const priced = await priceFor({ kind, slug, couponCode: code }, d.now());
-  if (!priced.ok || !priced.coupon || priced.price.discountPaise <= 0) return null;
-  return { code: priced.coupon.code, amountPaise: priced.price.amountPaise };
+  const priced = await priceFor({ kind, slug, couponCode: code }, d.now(), null);
+  // Only a coupon is advertised: an institution code is personal to one student (D105).
+  if (!priced.ok || priced.discount?.type !== "coupon" || priced.price.discountPaise <= 0) return null;
+  return { code: priced.discount.coupon.code, amountPaise: priced.price.amountPaise };
 }
 
 /**
@@ -172,13 +300,13 @@ export async function previewCheckout(
   }>
 > {
   const d = withDefaults(deps);
-  const priced = await priceFor(input, d.now());
+  const priced = await priceFor(input, d.now(), userId);
   if (!priced.ok) return priced;
   const [ownedList, contact] = userId
     ? await Promise.all([repo.activeCourseSlugs(userId), d.buyerContact(userId)])
     : [[], null];
   const owned = new Set(ownedList);
-  const offer = priced.coupon ? null : await offerFor(input.kind, input.slug, input.offerCode, d);
+  const offer = priced.discount ? null : await offerFor(input.kind, input.slug, input.offerCode, d);
   return {
     ok: true,
     product: toProductView(priced.product),
@@ -202,25 +330,42 @@ export async function startCheckout(
 ): Promise<CommerceResult<{ orderId: string; checkout: CheckoutParams }>> {
   const d = withDefaults(deps);
   const now = d.now();
-  const priced = await priceFor(input, now);
+  const priced = await priceFor(input, now, userId);
   if (!priced.ok) return priced;
-  const { product, price, coupon } = priced;
+  const { product, price, discount } = priced;
+  // A ₹0 total never opens the gateway (D105): the checkout uses enrolFree instead. No order is made.
+  if (price.amountPaise === 0) return { ok: false, code: "free_enrolment" };
   if (product.kind === "course" && (await repo.hasActiveEntitlement(userId, product.slug))) {
     return { ok: false, code: "already_owned" };
   }
   const buyer = await d.buyerContact(userId);
   if (!buyer.name.trim() || !buyer.email) return { ok: false, code: "details_required" };
 
-  const order = await repo.transaction(async (tx) => {
+  const made = await repo.transaction(async (tx): Promise<{ order: repo.OrderRow } | { error: CommerceErrorCode }> => {
+    // A once-per-person coupon (D106): checked again under a lock per (coupon, learner), so two tabs cannot both get it.
+    // Taken before the coupon row lock below (the same order everywhere: no deadlock).
+    if (discount?.type === "coupon" && discount.coupon.oncePerLearner) {
+      await repo.lockCouponForLearner(tx, discount.coupon.id, userId);
+      if (await repo.learnerUsedCoupon(discount.coupon.id, userId, product, tx)) {
+        return { error: "coupon_already_used" };
+      }
+    }
     // A coupon with max uses: other learners' recent unpaid orders hold a use, so checkouts started at the same time
     // cannot all get a limited code. The lock makes them count one after another. A held order that is paid after its
     // hold ran out still grants (counted on paid).
-    if (coupon?.maxUses != null) {
-      const locked = await repo.lockCoupon(tx, coupon.id);
-      const held = await repo.countOpenCouponOrders(tx, coupon.id, userId, new Date(now.getTime() - COUPON_HOLD_MS));
-      if (!locked || locked.maxUses == null || locked.usedCount + held >= locked.maxUses) return null;
+    if (discount?.type === "coupon" && discount.coupon.maxUses != null) {
+      const locked = await repo.lockCoupon(tx, discount.coupon.id);
+      const held = await repo.countOpenCouponOrders(tx, discount.coupon.id, userId, holdSince(now));
+      if (!locked || locked.maxUses == null || locked.usedCount + held >= locked.maxUses) {
+        return { error: "coupon_used_up" };
+      }
     }
-    return repo.insertOrder(
+    // An institution code (D105): checked again under its locks. The new order then holds it for 30 minutes.
+    if (discount?.type === "offer") {
+      const checked = await lockAndCheckOffer(tx, discount, product, userId, now);
+      if (!checked.ok) return { error: checked.code };
+    }
+    const order = await repo.insertOrder(
       {
         userId,
         productKind: product.kind,
@@ -231,8 +376,7 @@ export async function startCheckout(
         discountPaise: price.discountPaise,
         amountPaise: price.amountPaise,
         currency: "INR",
-        couponId: coupon?.id ?? null,
-        couponCode: coupon?.code ?? null,
+        ...orderCodeFields(discount),
         status: "created",
         provider: d.provider,
         createdAt: now,
@@ -240,8 +384,10 @@ export async function startCheckout(
       },
       tx,
     );
+    return { order };
   });
-  if (!order) return { ok: false, code: "coupon_used_up" };
+  if ("error" in made) return { ok: false, code: made.error };
+  const { order } = made;
   const pid = productId(product.kind, product.slug);
 
   try {
@@ -296,8 +442,91 @@ async function afterPaid(order: repo.OrderRow, d: CommerceDeps) {
   track(d, analyticsId(order.userId), "payment_succeeded", {
     productId: productId(order.productKind, order.productSlug),
     amountPaise: order.amountPaise,
-    gatewayResult: "paid",
+    gatewayResult: order.provider === FREE_PROVIDER ? "free" : "paid",
   });
+}
+
+/** The provider of a ₹0 enrolment: no gateway was involved (D105). */
+const FREE_PROVIDER = "free";
+
+/**
+ * A free enrolment (D105): a ₹0 total from an institution code, without the payment gateway. Login, a name and a contact
+ * email are required as for a payment (the enrolment email needs an address). In ONE transaction, under the same locks
+ * as a payment: the code is checked again, a ₹0 order (provider `free`) is made and marked paid, the courses are
+ * granted and the code is used. A repeat by the same student (double tap, refresh) returns the same order; another
+ * student on the same code is refused. Then the receipt job (₹0) and `payment_succeeded { gatewayResult: "free" }`.
+ */
+export async function enrolFree(
+  userId: string,
+  input: CheckoutInput,
+  deps?: Partial<CommerceDeps>,
+): Promise<CommerceResult<{ orderId: string; status: OrderStatus }>> {
+  const d = withDefaults(deps);
+  const now = d.now();
+
+  // Already enrolled with this very code (a double tap or a refresh after success): the same order, nothing new.
+  const typed = input.couponCode ? normalizeOfferCode(input.couponCode) : null;
+  const known = typed ? await offersRepo.findOfferCode(typed) : undefined;
+  if (known && known.code.usedBy === userId) {
+    const done = await repo.transaction((tx) => offersRepo.findPaidOrderForCode(tx, known.code.id, userId));
+    if (done && done.productKind === input.kind && done.productSlug === input.slug) {
+      return { ok: true, orderId: done.id, status: done.status };
+    }
+  }
+
+  const priced = await priceFor(input, now, userId);
+  if (!priced.ok) return priced;
+  const { product, price, discount } = priced;
+  if (price.amountPaise !== 0 || discount?.type !== "offer") return { ok: false, code: "payment_required" };
+  if (product.kind === "course" && (await repo.hasActiveEntitlement(userId, product.slug))) {
+    return { ok: false, code: "already_owned" };
+  }
+  const buyer = await d.buyerContact(userId);
+  if (!buyer.name.trim() || !buyer.email) return { ok: false, code: "details_required" };
+
+  const made = await repo.transaction(
+    async (tx): Promise<{ order: repo.OrderRow; fresh: boolean } | { error: CommerceErrorCode }> => {
+      await offersRepo.lockOfferForStudent(tx, discount.offer.id, userId);
+      const locked = await offersRepo.lockOfferCode(tx, discount.code.id);
+      if (!locked) return { error: "coupon_invalid" };
+      // The racing twin of a double tap got here first: hand back its order.
+      if (locked.code.usedBy === userId) {
+        const done = await offersRepo.findPaidOrderForCode(tx, locked.code.id, userId);
+        if (done && done.productKind === product.kind && done.productSlug === product.slug) {
+          return { order: done, fresh: false };
+        }
+      }
+      const check = await checkOffer(locked, product, userId, now, tx);
+      if (!check.ok) return { error: check.code };
+      const created = await repo.insertOrder(
+        {
+          userId,
+          productKind: product.kind,
+          productSlug: product.slug,
+          productTitle: product.title,
+          courseSlugs: product.courseSlugs,
+          pricePaise: price.pricePaise,
+          discountPaise: price.discountPaise,
+          amountPaise: 0,
+          currency: "INR",
+          ...orderCodeFields(discount),
+          status: "created",
+          provider: FREE_PROVIDER,
+          createdAt: now,
+          updatedAt: now,
+        },
+        tx,
+      );
+      const paid = await repo.markPaid(tx, created.id, null, now);
+      return paid ? { order: paid, fresh: true } : { error: "unknown" };
+    },
+  );
+  if ("error" in made) return { ok: false, code: made.error };
+  if (made.fresh) {
+    logger.info("free enrolment", { orderId: made.order.id });
+    await afterPaid(made.order, d);
+  }
+  return { ok: true, orderId: made.order.id, status: made.order.status };
 }
 
 export type ConfirmInput = { orderId: string; providerRef: string; paymentRef: string; signature: string };
@@ -517,6 +746,7 @@ const toCouponView = (row: repo.CouponRow): CouponView => ({
   endsAt: row.endsAt.toISOString(),
   maxUses: row.maxUses,
   usedCount: row.usedCount,
+  oncePerLearner: row.oncePerLearner,
   active: row.active,
   createdAt: row.createdAt.toISOString(),
 });
@@ -534,6 +764,8 @@ export type CreateCouponInput = {
   product: { kind: ProductKind; slug: string } | null;
   endsAt: Date;
   maxUses: number | null;
+  /** Each learner may use it once (D106). Default off. */
+  oncePerLearner?: boolean;
 };
 
 export async function createCoupon(
@@ -549,6 +781,8 @@ export async function createCoupon(
   );
   if (!checked.ok) return { ok: false, code: "invalid_input", reason: checked.reason };
   const c = checked.coupon;
+  // Coupons and institution codes share the checkout's code box (D105): a coupon may not take an institution code.
+  if (await offersRepo.isOfferCode(c.code)) return { ok: false, code: "duplicate_code" };
   const row = await repo.insertCoupon({
     code: c.code,
     kind: c.kind,
@@ -556,6 +790,7 @@ export async function createCoupon(
     productKind: c.product?.kind ?? null,
     productSlug: c.product?.slug ?? null,
     endsAt: c.endsAt,
+    oncePerLearner: c.oncePerLearner ?? false,
     maxUses: c.maxUses,
     createdBy: session.userId,
     createdAt: now,
@@ -576,6 +811,31 @@ export async function setCouponActive(
   logger.info("coupon switched", { couponId: row.id, active });
   return { ok: true, coupon: toCouponView(row) };
 }
+
+// ---- Admin: institution offers (D105). Pages and actions call requireAdmin() first; each function checks again ----
+
+const offerDeps = (now: Date = new Date()): offersAdmin.OfferAdminDeps => ({ now: () => now, appUrl: env.APP_URL });
+
+export type CreateOfferInput = NewOfferInput;
+
+export const createOffer = (session: AdminSession, input: CreateOfferInput, now?: Date) =>
+  offersAdmin.createOffer(session, input, offerDeps(now));
+export const generateMoreCodes = (session: AdminSession, offerId: string, count: number, now?: Date) =>
+  offersAdmin.generateMoreCodes(session, offerId, count, offerDeps(now));
+export const listOffers = (session: AdminSession, filters: OfferListFilters, now?: Date) =>
+  offersAdmin.listOffers(session, filters, offerDeps(now));
+export const getOfferDetails = (session: AdminSession, offerId: string, filters: CodeListFilters, now?: Date) =>
+  offersAdmin.getOfferDetails(session, offerId, filters, offerDeps(now));
+export const setOfferPaused = (session: AdminSession, offerId: string, paused: boolean, now?: Date) =>
+  offersAdmin.setOfferPaused(session, offerId, paused, offerDeps(now));
+export const changeOfferEndDate = (session: AdminSession, offerId: string, endsAt: Date, now?: Date) =>
+  offersAdmin.changeOfferEndDate(session, offerId, endsAt, offerDeps(now));
+export const cancelOfferCode = (session: AdminSession, offerId: string, codeId: string, now?: Date) =>
+  offersAdmin.cancelOfferCode(session, offerId, codeId, offerDeps(now));
+export const offerCodesCsv = (session: AdminSession, offerId: string, now?: Date) =>
+  offersAdmin.offerCodesCsv(session, offerId, offerDeps(now));
+export const offerSlips = (session: AdminSession, offerId: string, batch: number | null, now?: Date) =>
+  offersAdmin.offerSlips(session, offerId, batch, offerDeps(now));
 
 // ---- Admin: purchases (D104). The page calls requireAdmin() first; this is the second lock -------------------------
 
@@ -600,7 +860,11 @@ export async function listOrdersForAdmin(
     repo.listOrdersForAdmin(query, ORDERS_PAGE_SIZE, (filters.page - 1) * ORDERS_PAGE_SIZE),
     repo.orderTotals(new Date(d.now().getTime() - WEEK_MS)),
   ]);
-  const names = await getUserNames([...new Set(rows.map((r) => r.userId))]);
+  const codeIds = [...new Set(rows.flatMap((r) => (r.offerCodeId ? [r.offerCodeId] : [])))];
+  const [names, institutions] = await Promise.all([
+    getUserNames([...new Set(rows.map((r) => r.userId))]),
+    offersRepo.institutionNamesForCodes(codeIds),
+  ]);
   return {
     ok: true,
     view: {
@@ -614,6 +878,7 @@ export async function listOrdersForAdmin(
         amountPaise: r.amountPaise,
         refundedPaise: r.refundedPaise,
         couponCode: r.couponCode,
+        institutionName: r.offerCodeId ? (institutions.get(r.offerCodeId) ?? null) : null,
         status: r.status,
         paymentRef: r.paymentRef,
         providerRef: r.providerRef,

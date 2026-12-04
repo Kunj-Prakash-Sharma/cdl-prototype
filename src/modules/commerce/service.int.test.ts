@@ -13,6 +13,7 @@ import {
   cancelCheckout,
   confirmCheckout,
   createCoupon,
+  listCoupons,
   getOrderStatus,
   grantAccess,
   hasAccess,
@@ -730,6 +731,7 @@ describe("admin purchases list (D104)", () => {
     // A coupon code matches whatever the case; our order id matches too.
     const byCoupon = ok(await listOrdersForAdmin(ADMIN, { ...all, q: coupon.code.toLowerCase() }, deps)).view;
     expect(byCoupon.rows.map((r) => r.id)).toEqual([paidOrder.id]);
+    expect(byCoupon.rows[0]!.institutionName).toBeNull(); // an ordinary coupon has no institution
     const byId = ok(await listOrdersForAdmin(ADMIN, { ...all, q: refundedOrder.id }, deps)).view;
     expect(byId.rows.map((r) => r.status)).toEqual(["refunded"]);
 
@@ -754,5 +756,67 @@ describe("admin purchases list (D104)", () => {
       await listOrdersForAdmin(ADMIN, { ...all, q: paymentRef }, { ...linked, provider: "razorpay" }),
     );
     expect(otherGateway.view.rows[0]!.dashboardUrl).toBeNull();
+  });
+});
+
+describe("once-per-person coupons (D106)", () => {
+  const OTHER = "sustainability-esg";
+  const product = (slug: string, couponCode: string) => ({ kind: "course" as const, slug, couponCode });
+
+  it("anyone may use it, but each learner only once", async () => {
+    const coupon = await makeCoupon({ oncePerLearner: true });
+    const [asha, ravi] = [await makeUser(), await makeUser()];
+    const { deps } = makeDeps();
+    expect(ok(await buy(asha, product(COURSE, coupon.code), deps).then((r) => r.confirmed)).status).toBe("paid");
+
+    expect(await previewCheckout(asha, product(OTHER, coupon.code), deps)).toEqual({
+      ok: false,
+      code: "coupon_already_used",
+    });
+    expect(await startCheckout(asha, product(OTHER, coupon.code), deps)).toEqual({
+      ok: false,
+      code: "coupon_already_used",
+    });
+    // Another learner, and the same learner without the code, are fine.
+    expect(ok(await buy(ravi, product(COURSE, coupon.code), deps).then((r) => r.confirmed)).status).toBe("paid");
+    expect((await startCheckout(asha, { kind: "course", slug: OTHER }, deps)).ok).toBe(true);
+    const listed = ok(await listCoupons(ADMIN)).coupons.find((c) => c.id === coupon.id);
+    expect(listed).toMatchObject({ oncePerLearner: true, usedCount: 2 });
+  });
+
+  it("an unpaid order ties the coupon to its product (any age); paying again for that product still works", async () => {
+    const coupon = await makeCoupon({ oncePerLearner: true });
+    const asha = await makeUser();
+    const { deps } = makeDeps();
+    ok(await startCheckout(asha, product(COURSE, coupon.code), deps)); // popup closed, unpaid
+    const nextWeek = makeDeps({ now: () => new Date(NOW.getTime() + 7 * 24 * 60 * 60 * 1000) }).deps;
+    expect(await startCheckout(asha, product(OTHER, coupon.code), nextWeek)).toEqual({
+      ok: false,
+      code: "coupon_already_used",
+    });
+    expect((await startCheckout(asha, product(COURSE, coupon.code), deps)).ok).toBe(true);
+  });
+
+  it("two tabs, two products, one learner, at the same moment: only one order gets the coupon", async () => {
+    const coupon = await makeCoupon({ oncePerLearner: true });
+    const asha = await makeUser();
+    const { deps } = makeDeps();
+    const results = await Promise.all([
+      startCheckout(asha, product(COURSE, coupon.code), deps),
+      startCheckout(asha, product(OTHER, coupon.code), deps),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toEqual({ ok: false, code: "coupon_already_used" });
+  });
+
+  it("a logged-out preview prices it (nobody known yet); an ordinary coupon still works twice for one learner", async () => {
+    const once = await makeCoupon({ oncePerLearner: true });
+    const { deps } = makeDeps();
+    expect((await previewCheckout(null, product(COURSE, once.code), deps)).ok).toBe(true);
+
+    const plain = await makeCoupon();
+    const asha = await makeUser();
+    ok(await buy(asha, product(COURSE, plain.code), deps).then((r) => r.confirmed));
+    expect((await startCheckout(asha, product(OTHER, plain.code), deps)).ok).toBe(true);
   });
 });

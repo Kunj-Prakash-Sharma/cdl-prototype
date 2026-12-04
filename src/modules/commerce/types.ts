@@ -8,6 +8,7 @@ export const COMMERCE_ERROR_CODES = [
   "coupon_expired", // the code's end date has passed
   "coupon_used_up", // the code reached its max uses
   "coupon_not_for_this", // the code is limited to another course or bundle
+  "coupon_already_used", // a once-per-person coupon this learner already used (D106)
   "gateway_error", // the payment gateway could not start the payment
   "invalid_signature", // the payment confirmation did not verify
   "rate_limited", // too many tries in an hour (see retryAfterSec)
@@ -18,9 +19,32 @@ export const COMMERCE_ERROR_CODES = [
   "name_invalid", // the name is not a name (format or an abuse word)
   "name_blocked", // the name is a self-harm phrase: refused, and the helpline is shown (D70)
   "email_invalid", // not an email address
+  // Institution offer codes (D105). Expired, unknown and wrong-product codes reuse the coupon codes above.
+  "code_not_active_yet", // before the offer's start
+  "code_used", // the code was used (paid or enrolled) or cancelled
+  "code_in_use", // another student's unpaid order holds the code (30 minutes)
+  "offer_already_used", // this student already used a code from the same offer
+  "offer_paused", // the admin paused the offer
+  "free_enrolment", // the total is ₹0: use the free enrolment, not the payment gateway
+  "payment_required", // the total is above ₹0: a free enrolment is refused
   "unknown", // anything unexpected
 ] as const;
 export type CommerceErrorCode = (typeof COMMERCE_ERROR_CODES)[number];
+
+/** Every refusal a typed code can get at checkout (coupons and offer codes): the checkout drops the code on these. */
+export const CODE_ERROR_CODES = [
+  "coupon_invalid",
+  "coupon_expired",
+  "coupon_used_up",
+  "coupon_not_for_this",
+  "coupon_already_used",
+  "code_not_active_yet",
+  "code_used",
+  "code_in_use",
+  "offer_already_used",
+  "offer_paused",
+] as const satisfies readonly CommerceErrorCode[];
+export type CodeErrorCode = (typeof CODE_ERROR_CODES)[number];
 
 /** Why the admin's new coupon was refused (D99). The admin form owns the wording. */
 export const COUPON_RULE_ERRORS = [
@@ -34,8 +58,23 @@ export const COUPON_RULE_ERRORS = [
 ] as const;
 export type CouponRuleError = (typeof COUPON_RULE_ERRORS)[number];
 
+/** Why the admin's new institution offer (or a change to one) was refused (D105). The admin form owns the wording. */
+export const OFFER_RULE_ERRORS = [
+  "bad_institution", // the name is not 2–80 characters
+  "bad_percent", // percent outside 1–99 (100% is "free")
+  "bad_fixed", // a ₹ amount below ₹1
+  "bad_products", // "selected courses" with none ticked, or one that does not exist
+  "bad_dates", // the end day is before the start day
+  "ends_in_past", // the end day has already passed
+  "bad_count", // number of students outside 1–2,000
+  "bad_prefix", // the prefix is not 2–6 letters or digits
+  "too_many_codes", // the offer would have more than 10,000 codes
+] as const;
+export type OfferRuleError = (typeof OFFER_RULE_ERRORS)[number];
+
 export type CommerceResult<T extends object = object> =
-  ({ ok: true } & T) | { ok: false; code: CommerceErrorCode; retryAfterSec?: number; reason?: CouponRuleError };
+  | ({ ok: true } & T)
+  | { ok: false; code: CommerceErrorCode; retryAfterSec?: number; reason?: CouponRuleError | OfferRuleError };
 
 export const PRODUCT_KINDS = ["course", "bundle"] as const;
 export type ProductKind = (typeof PRODUCT_KINDS)[number];
@@ -84,6 +123,8 @@ export type AdminOrderRow = {
   amountPaise: number;
   refundedPaise: number;
   couponCode: string | null;
+  /** The institution whose offer code this order used (D105), or null for a coupon or no code. */
+  institutionName: string | null;
   status: OrderStatus;
   paymentRef: string | null;
   providerRef: string | null;
@@ -107,6 +148,84 @@ export type AdminOrdersView = {
   };
 };
 
+// ---- Institution offers (D105) -------------------------------------------------------------------------------------
+
+export const OFFER_DISCOUNT_KINDS = ["percent", "fixed", "free"] as const;
+export type OfferDiscountKind = (typeof OFFER_DISCOUNT_KINDS)[number];
+/** Percent offers are 1–99; 100% is the "free" kind. */
+export const MAX_OFFER_PERCENT = 99;
+/** Codes made in one go, and in all for one offer. */
+export const MAX_CODES_PER_BATCH = 2000;
+export const MAX_CODES_PER_OFFER = 10_000;
+
+export type OfferDiscount = { kind: OfferDiscountKind; /** percent, paise for "fixed", 0 for "free" */ value: number };
+
+/** How an offer reads in the admin list. Worked out from the dates, the pause switch and the codes. */
+export const OFFER_STATES = ["active", "paused", "scheduled", "expired", "all_used"] as const;
+export type OfferState = (typeof OFFER_STATES)[number];
+
+/** One code's state. `reserved` = another unpaid order holds it (30 minutes). */
+export const CODE_STATES = ["unused", "reserved", "used", "cancelled"] as const;
+export type CodeState = (typeof CODE_STATES)[number];
+
+/** An offer as the admin screens show it. Plain data. */
+export type OfferView = {
+  id: string;
+  institutionName: string;
+  discount: OfferDiscount;
+  /** Null = every course and bundle; else `{ kind, slug, title }` of each. */
+  products: { kind: ProductKind; slug: string; title: string }[] | null;
+  startsAt: string; // ISO, inclusive
+  endsAt: string; // ISO, exclusive (midnight after the last day, India time)
+  paused: boolean;
+  codePrefix: string;
+  state: OfferState;
+  codes: { total: number; used: number; cancelled: number };
+  batches: number;
+  createdAt: string; // ISO
+};
+
+export type OfferCodeView = {
+  id: string;
+  /** As printed: PREFIX-XXXXXX. */
+  code: string;
+  batch: number;
+  state: CodeState;
+  usedAt: string | null; // ISO
+};
+
+/** What the admin search box found for a single code. */
+export type OfferCodeLookup = { offer: OfferView; code: OfferCodeView };
+
+export type OffersListView = {
+  offers: OfferView[];
+  total: number;
+  page: number;
+  pageCount: number;
+  /** Set when the search text is one code. */
+  codeMatch: OfferCodeLookup | null;
+};
+
+export type OfferDetailsView = {
+  offer: OfferView;
+  stats: {
+    unused: number;
+    reserved: number;
+    used: number;
+    cancelled: number;
+    /** Paid (and free) orders made with this offer's codes, by course title. */
+    enrolmentsByCourse: { slug: string; title: string; enrolments: number }[];
+    totalDiscountPaise: number;
+  };
+  codes: OfferCodeView[];
+  codesTotal: number;
+  codesPage: number;
+  codesPageCount: number;
+};
+
+/** One printable slip. */
+export type OfferSlip = { code: string; url: string };
+
 /** A coupon as the admin list shows it. */
 export type CouponView = {
   id: string;
@@ -118,6 +237,8 @@ export type CouponView = {
   endsAt: string; // ISO
   maxUses: number | null;
   usedCount: number;
+  /** Each learner may use it once (D106). */
+  oncePerLearner: boolean;
   active: boolean;
   createdAt: string; // ISO
 };

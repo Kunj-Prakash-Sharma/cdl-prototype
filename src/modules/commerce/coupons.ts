@@ -21,24 +21,32 @@ export type CouponRule = {
   maxUses: number | null;
   usedCount: number;
   active: boolean;
+  /** D106: each learner may use it once. Missing = false (the D84 behaviour). */
+  oncePerLearner?: boolean;
 };
 
 export type ProductRef = { kind: ProductKind; slug: string };
 
 export type CouponCheck =
-  { ok: true } | { ok: false; code: "coupon_invalid" | "coupon_expired" | "coupon_used_up" | "coupon_not_for_this" };
+  | { ok: true }
+  | {
+      ok: false;
+      code: "coupon_invalid" | "coupon_expired" | "coupon_used_up" | "coupon_not_for_this" | "coupon_already_used";
+    };
 
 /**
  * Can this coupon be used on this product now? A switched-off coupon looks the same as an unknown one. The end date is
- * exclusive: at `endsAt` the coupon has expired.
+ * exclusive: at `endsAt` the coupon has expired. `learnerUsedIt` (D106): this learner already used it, or holds it on
+ * another product; it only matters for a once-per-person coupon, and is false when nobody is logged in yet.
  */
-export function checkCoupon(coupon: CouponRule, product: ProductRef, now: Date): CouponCheck {
+export function checkCoupon(coupon: CouponRule, product: ProductRef, now: Date, learnerUsedIt = false): CouponCheck {
   if (!coupon.active) return { ok: false, code: "coupon_invalid" };
   if (now.getTime() >= coupon.endsAt.getTime()) return { ok: false, code: "coupon_expired" };
   if (coupon.maxUses != null && coupon.usedCount >= coupon.maxUses) return { ok: false, code: "coupon_used_up" };
   if (coupon.productKind != null && (coupon.productKind !== product.kind || coupon.productSlug !== product.slug)) {
     return { ok: false, code: "coupon_not_for_this" };
   }
+  if (coupon.oncePerLearner && learnerUsedIt) return { ok: false, code: "coupon_already_used" };
   return { ok: true };
 }
 
@@ -49,6 +57,8 @@ export type NewCouponInput = {
   product: ProductRef | null;
   endsAt: Date;
   maxUses: number | null;
+  /** D106. Missing = false. */
+  oncePerLearner?: boolean;
 };
 
 /**

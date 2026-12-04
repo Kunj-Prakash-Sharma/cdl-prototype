@@ -19,11 +19,12 @@ export function priceOrder(
   product: PricedProduct,
   coupon: CouponRule | null,
   now: Date,
+  learnerUsedIt = false,
 ): PriceBreakdown | Extract<CouponCheck, { ok: false }> {
   const pricePaise = product.pricePaise;
   let discountPaise = 0;
   if (coupon) {
-    const check = checkCoupon(coupon, product, now);
+    const check = checkCoupon(coupon, product, now, learnerUsedIt);
     if (!check.ok) return check;
     const room = Math.max(0, pricePaise - MIN_AMOUNT_PAISE);
     discountPaise = Math.min(Math.max(0, rawDiscount(coupon, pricePaise)), room);

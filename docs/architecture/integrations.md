@@ -103,6 +103,7 @@ Cost reference (US East examples from the architecture doc, India rates differ):
 | `better-auth` | Phone-OTP login, sessions, roles, admin email + password, captcha plugin (Turnstile). Only `modules/auth` imports it |
 | `razorpay` | Official Razorpay SDK (orders, order status, refunds). Only `integrations/payments/razorpay.ts` imports it; signatures are checked with Node crypto, not the SDK |
 | `motion`, `lucide-react` | Animations and icons used by the prototype UI |
+| `qrcode` | QR codes on the printable institution slips (D105). Server only, through `src/lib/qr.ts`, which draws its module matrix as SVG (no generated markup injected). Not a vendor, so no wrapper |
 | `@dnd-kit/core` 6.3.1, `@dnd-kit/sortable` 10.0.0, `@dnd-kit/utilities` | Drag and drop of lessons on the admin course page (`components/admin/lesson-rail.tsx`): mouse, touch on a handle, and keyboard. Maintenance check 2026-12-01: about 40 million downloads a week, accepts React 19; last release December 2024 (stable, not abandoned; its successor `@dnd-kit/react` is still 0.x). Re-check at each upgrade |
 
 ### Dev only

@@ -1,6 +1,7 @@
 import { cn, formatPaise } from "@/lib/format";
 import type { CouponView } from "@/modules/commerce/service";
 import { CouponActiveToggle, CreateCouponForm, type ProductOption } from "./coupons-actions";
+import { CouponsTabs } from "./coupons-tabs";
 
 // The admin coupons page (D84, D99). Server-rendered; the create form and the on/off switch are the only client bits.
 // Each coupon is a card row (not a wide table) so the page never scrolls sideways at 375px.
@@ -39,6 +40,7 @@ export function CouponsView({
   const productLabel = new Map(products.map((p) => [p.value, p.label]));
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
+      <CouponsTabs current="coupons" />
       <div>
         <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Coupons</h1>
         <p className="mt-2 text-slate-600">
@@ -81,6 +83,11 @@ export function CouponsView({
                   <Fact label="Used">
                     {c.usedCount}
                     {c.maxUses != null ? ` of ${c.maxUses}` : ""}
+                    {c.oncePerLearner && (
+                      <span className="block text-xs font-bold text-brand-700" data-testid="coupon-once">
+                        Once per person
+                      </span>
+                    )}
                   </Fact>
                 </dl>
                 <CouponActiveToggle couponId={c.id} active={c.active} code={c.code} />

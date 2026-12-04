@@ -1,6 +1,6 @@
 "use server";
 
-// Server actions for checkout and the admin coupons page. Thin: zod-validate, require a login, rate-limit, call the
+// Server actions for checkout and the admin coupons and institution offers pages. Thin: zod-validate, require a login, rate-limit, call the
 // service, return a typed `{ ok, code }`. Expected failures never throw. The buyer is always the logged-in user (never an
 // id from the browser), and the price is never taken from the browser: only a kind, a slug and a coupon code.
 import { headers } from "next/headers";
@@ -13,6 +13,7 @@ import { createLimiter } from "@/lib/limiter";
 import { getSession, requireAdmin, requireUser, updateBuyerContact } from "@/modules/auth/service";
 import { courseExists } from "@/modules/catalog/service";
 import { validateName } from "@/modules/chat/service";
+import { istDayEnd, istDayStart } from "./offers";
 import * as commerce from "./service";
 import type { CommerceResult } from "./types";
 
@@ -104,6 +105,22 @@ export async function startCheckoutAction(input: unknown) {
 }
 
 /**
+ * A free enrolment with an institution code (D105): the total is ₹0, so the payment gateway never opens. Same login,
+ * limit and buyer-details rules as starting a payment; the server checks the code again before enrolling.
+ */
+export async function enrolFreeAction(input: unknown) {
+  const parsed = productSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await getSession();
+    if (!session) return loginRequired;
+    const limit = startLimiter.hit(session.userId, performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+    return commerce.enrolFree(session.userId, parsed.data);
+  });
+}
+
+/**
  * Checks the name and email a logged-out buyer typed, before the OTP is sent (D102), so a bad name is caught before an
  * SMS goes out. Saves nothing and needs no login; the save after the OTP checks again. The values are never logged.
  */
@@ -185,17 +202,19 @@ const createCouponSchema = z.object({
   /** The last day the coupon works (India time), as YYYY-MM-DD. */
   endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   maxUses: z.number().int().min(0).max(1_000_000).nullable(),
+  /** D106: each learner may use it once. */
+  oncePerLearner: z.boolean().default(false),
 });
 
 /** End of the given day in India time (UTC+5:30): the coupon expires at midnight after its last day. */
-const endOfIstDay = (date: string) => new Date(new Date(`${date}T00:00:00+05:30`).getTime() + 24 * 60 * 60 * 1000);
+const endOfIstDay = istDayEnd;
 
 export async function createCouponAction(input: unknown) {
   const parsed = createCouponSchema.safeParse(input);
   if (!parsed.success) return invalid;
   return guarded(async () => {
     const session = await requireAdmin("/admin/coupons");
-    const { code, kind, value, product, endsOn, maxUses } = parsed.data;
+    const { code, kind, value, product, endsOn, maxUses, oncePerLearner } = parsed.data;
     const [productKind, productSlug] = product ? (product.split(":") as [commerce.ProductKind, string]) : [];
     return commerce.createCoupon(session, {
       code,
@@ -204,7 +223,103 @@ export async function createCouponAction(input: unknown) {
       product: productKind && productSlug ? { kind: productKind, slug: productSlug } : null,
       endsAt: endOfIstDay(endsOn),
       maxUses,
+      oncePerLearner,
     });
+  });
+}
+
+// ---- Admin: institution offers (D105). requireAdmin first on every one; the service checks the role again ---------
+// Pages read lists and details on the server; these are the changes and the CSV download.
+
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const productRefSchema = z.string().regex(/^(course|bundle):[a-z0-9-]{1,80}$/);
+const OFFERS_PATH = "/admin/coupons/offers";
+
+const createOfferSchema = z.object({
+  institutionName: z.string().max(200),
+  discountKind: z.enum(commerce.OFFER_DISCOUNT_KINDS),
+  /** Percent for a percent offer; whole rupees for a fixed one (turned into paise here); ignored for Free. */
+  value: z.number().int().min(0).max(10_000_000),
+  /** Null = every course and bundle. */
+  products: z.array(productRefSchema).max(200).nullable(),
+  /** First and last day the codes work (India time), as YYYY-MM-DD. */
+  startsOn: isoDay,
+  endsOn: isoDay,
+  count: z.number().int().min(0).max(1_000_000),
+  codePrefix: z.string().max(20),
+});
+
+export async function createOfferAction(input: unknown) {
+  const parsed = createOfferSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(`${OFFERS_PATH}/new`);
+    const { institutionName, discountKind, value, products, startsOn, endsOn, count, codePrefix } = parsed.data;
+    return commerce.createOffer(session, {
+      institutionName,
+      discount: {
+        kind: discountKind,
+        value: discountKind === "fixed" ? value * 100 : discountKind === "free" ? 0 : value,
+      },
+      products: products
+        ? products.map((ref) => {
+            const [kind, slug] = ref.split(":") as [commerce.ProductKind, string];
+            return { kind, slug };
+          })
+        : null,
+      startsAt: istDayStart(startsOn),
+      endsAt: istDayEnd(endsOn),
+      count,
+      codePrefix,
+    });
+  });
+}
+
+const offerIdSchema = z.object({ offerId: z.uuid() });
+
+export async function setOfferPausedAction(input: unknown) {
+  const parsed = offerIdSchema.extend({ paused: z.boolean() }).safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    return commerce.setOfferPaused(session, parsed.data.offerId, parsed.data.paused);
+  });
+}
+
+export async function changeOfferEndDateAction(input: unknown) {
+  const parsed = offerIdSchema.extend({ endsOn: isoDay }).safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    return commerce.changeOfferEndDate(session, parsed.data.offerId, istDayEnd(parsed.data.endsOn));
+  });
+}
+
+export async function generateMoreCodesAction(input: unknown) {
+  const parsed = offerIdSchema.extend({ count: z.number().int().min(0).max(1_000_000) }).safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    return commerce.generateMoreCodes(session, parsed.data.offerId, parsed.data.count);
+  });
+}
+
+export async function cancelOfferCodeAction(input: unknown) {
+  const parsed = offerIdSchema.extend({ codeId: z.uuid() }).safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    return commerce.cancelOfferCode(session, parsed.data.offerId, parsed.data.codeId);
+  });
+}
+
+/** Returns the CSV text; the page turns it into a file download (same as the callbacks CSV). */
+export async function offerCodesCsvAction(input: unknown) {
+  const parsed = offerIdSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    return commerce.offerCodesCsv(session, parsed.data.offerId);
   });
 }
 

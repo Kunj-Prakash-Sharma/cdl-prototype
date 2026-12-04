@@ -1,0 +1,1 @@
+ALTER TABLE "coupons" ADD COLUMN "once_per_learner" boolean DEFAULT false NOT NULL;

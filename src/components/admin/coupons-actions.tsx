@@ -53,6 +53,7 @@ export function CreateCouponForm({ products }: { products: ProductOption[] }) {
         product: String(data.get("product") ?? ""),
         endsOn: String(data.get("endsOn") ?? ""),
         maxUses: maxUses === "" ? null : Number(maxUses),
+        oncePerLearner: data.get("oncePerLearner") === "on",
       });
       if (result.ok) {
         setSaved(`Coupon ${result.coupon.code} created.`);
@@ -60,7 +61,8 @@ export function CreateCouponForm({ products }: { products: ProductOption[] }) {
         setKind("percent");
         router.refresh();
       } else {
-        setError((result.reason && RULE_MESSAGES[result.reason]) ?? CODE_MESSAGES[result.code] ?? GENERIC);
+        const reason = result.reason as CouponRuleError | undefined; // a coupon create only returns coupon reasons
+        setError((reason && RULE_MESSAGES[reason]) ?? CODE_MESSAGES[result.code] ?? GENERIC);
       }
     } catch {
       setError(GENERIC);
@@ -141,6 +143,16 @@ export function CreateCouponForm({ products }: { products: ProductOption[] }) {
           placeholder="No limit"
           className={field}
         />
+      </label>
+      <label className="flex min-h-11 cursor-pointer items-start gap-3 sm:col-span-2 lg:col-span-2">
+        <input type="checkbox" name="oncePerLearner" className="mt-1 size-4 shrink-0 accent-brand-600" />
+        <span>
+          <span className="block text-sm font-bold text-ink">Once per person</span>
+          <span className="block text-[13px] text-slate-600">
+            Anyone with the code can use it, but each learner only once. Good for a session where you don&apos;t know
+            how many will join.
+          </span>
+        </span>
       </label>
       <div className="flex flex-col justify-end gap-2">
         <button

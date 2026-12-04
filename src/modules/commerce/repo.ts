@@ -1,7 +1,7 @@
 // PRIVATE to modules/commerce: database access only. No rules live here (those are in service.ts, pricing.ts, coupons.ts).
 import { and, asc, count, desc, eq, gte, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { coupons, entitlements, orders, paymentEvents } from "./schema";
+import { coupons, entitlements, offerCodes, orders, paymentEvents } from "./schema";
 
 export type OrderRow = typeof orders.$inferSelect;
 export type NewOrderRow = typeof orders.$inferInsert;
@@ -66,6 +66,39 @@ export async function countOpenCouponOrders(tx: Tx, couponId: string, exceptUser
   return row?.n ?? 0;
 }
 
+/**
+ * D106: has this learner used this coupon (a paid or refunded order with it), or do they hold it on another product (an
+ * unpaid order of any age, which the gateway could still be paid)? Their own unpaid order on this product is fine.
+ */
+export async function learnerUsedCoupon(
+  couponId: string,
+  userId: string,
+  product: { kind: OrderRow["productKind"]; slug: string },
+  tx: Executor = db,
+): Promise<boolean> {
+  const sameProduct = and(eq(orders.productKind, product.kind), eq(orders.productSlug, product.slug));
+  const [row] = await tx
+    .select({ id: orders.id })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.couponId, couponId),
+        eq(orders.userId, userId),
+        or(
+          inArray(orders.status, ["paid", "refunded"]),
+          and(inArray(orders.status, ["created", "failed"]), sql`not (${sameProduct})`),
+        ),
+      ),
+    )
+    .limit(1);
+  return row != null;
+}
+
+/** Serialises one learner's checkouts with one coupon until the transaction ends (taken before the coupon row lock). */
+export async function lockCouponForLearner(tx: Tx, couponId: string, userId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`coupon:${couponId}:${userId}`}, 0))`);
+}
+
 export async function setProviderRef(id: string, providerRef: string, now: Date): Promise<void> {
   await db.update(orders).set({ providerRef, updatedAt: now }).where(eq(orders.id, id));
 }
@@ -115,7 +148,12 @@ export async function markFailedIfCreated(id: string, now: Date, tx: Executor = 
  * through (browser confirm and webhook can race): the loser gets undefined and changes nothing. Entitlement rows are
  * unique per (order, course), and the coupon is counted once, by the winner.
  */
-export async function markPaid(tx: Tx, orderId: string, paymentRef: string, now: Date): Promise<OrderRow | undefined> {
+export async function markPaid(
+  tx: Tx,
+  orderId: string,
+  paymentRef: string | null,
+  now: Date,
+): Promise<OrderRow | undefined> {
   const [paid] = await tx
     .update(orders)
     .set({ status: "paid", paymentRef, paidAt: now, updatedAt: now })
@@ -141,6 +179,14 @@ export async function markPaid(tx: Tx, orderId: string, paymentRef: string, now:
       .update(coupons)
       .set({ usedCount: sql`${coupons.usedCount} + 1` })
       .where(eq(coupons.id, paid.couponId));
+  }
+  // An institution code is single use (D105): it is used once its order is paid, in this same transaction. A code
+  // already used by another order (paid after its 30-minute hold ran out) keeps its first use; the payment still grants.
+  if (paid.offerCodeId) {
+    await tx
+      .update(offerCodes)
+      .set({ usedAt: now, usedBy: paid.userId })
+      .where(and(eq(offerCodes.id, paid.offerCodeId), isNull(offerCodes.usedAt)));
   }
   return paid;
 }

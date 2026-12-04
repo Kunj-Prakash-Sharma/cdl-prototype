@@ -38,8 +38,8 @@ function BackLink() {
 // It replaces the public navbar and footer (see src/app/(admin)/layout.tsx).
 export function AdminShell({ session, children }: { session: SessionView; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-1 flex-col bg-paper text-ink lg:flex-row">
-      <aside className="hidden w-64 shrink-0 flex-col gap-7 border-r border-slate-200 bg-white p-4 lg:sticky lg:top-0 lg:flex lg:h-screen">
+    <div className="flex min-h-screen flex-1 flex-col bg-paper text-ink lg:flex-row print:bg-white">
+      <aside className="hidden w-64 shrink-0 flex-col gap-7 border-r border-slate-200 bg-white p-4 lg:sticky lg:top-0 lg:flex lg:h-screen print:hidden!">
         <div className="flex items-center justify-between px-2">
           <Logo preload className="h-7" />
           <span className="rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-brand-700">Admin</span>
@@ -51,7 +51,7 @@ export function AdminShell({ session, children }: { session: SessionView; childr
         </div>
       </aside>
 
-      <header className="border-b border-slate-200 bg-white lg:hidden">
+      <header className="border-b border-slate-200 bg-white lg:hidden print:hidden">
         <details className="group">
           <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between px-4 [&::-webkit-details-marker]:hidden">
             <span className="flex items-center gap-3">
@@ -71,7 +71,7 @@ export function AdminShell({ session, children }: { session: SessionView; childr
         </details>
       </header>
 
-      <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 sm:py-8">{children}</main>
+      <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 sm:py-8 print:p-0">{children}</main>
     </div>
   );
 }
