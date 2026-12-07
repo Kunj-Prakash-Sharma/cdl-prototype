@@ -88,8 +88,48 @@ test.describe("learner page: lesson description, skills and files", () => {
     // Back on the same lesson, now logged in without the course: the Buy panel (unchanged), not the login panel.
     await expect(page).toHaveURL(new RegExp(`/learn/${COURSE}\\?lesson=`));
     await expect(row(page, "E2E learner paid")).toHaveAttribute("aria-current", "true");
-    await expect(page.getByTestId("player-locked")).toContainText("Buy to unlock — coming soon");
+    await expect(page.getByTestId("player-locked").getByTestId("player-buy")).toBeEnabled();
+    await expect(page.getByTestId("player-locked")).toContainText("Buy to unlock");
     await expect(page.getByTestId("player-login")).toHaveCount(0);
+  });
+
+  // docs/specs/payments.md, "Real courses": the same checkout as a sample course, with the fake gateway.
+  test("a logged-in learner buys the course from a paid lesson; the lesson then plays and the course is in My Learning", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await page.goto(`/learn/${COURSE}`);
+    await row(page, "E2E learner paid").click();
+    await page.getByTestId("player-login").getByRole("link", { name: "Log in" }).click();
+    await enterCode(page, await requestCode(page, newLearnerPhone()));
+    await expect(page).toHaveURL(new RegExp(`/learn/${COURSE}\\?lesson=`));
+
+    // A click before hydration does nothing, and the checkout's code loads on demand: click only while it is not open,
+    // so a second click never lands on its backdrop.
+    const dialog = page.getByRole("dialog");
+    await expect(async () => {
+      if (!(await dialog.isVisible())) await page.getByTestId("player-buy").click({ timeout: 2000 });
+      await expect(dialog).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+    await expect(page.getByTestId("checkout-pay")).toBeVisible({ timeout: 15_000 });
+    const buyer = page.getByTestId("checkout-buyer");
+    await buyer.getByLabel("Full name").fill("Asha Verma"); // a new learner: name and email first (D101)
+    await buyer.getByLabel("Email").fill("asha@example.com");
+    await page.getByTestId("checkout-pay").click();
+    await expect(page.getByTestId("checkout-success")).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+
+    // Owned now (the checkout refreshed the page): the paid lesson plays and nothing is for sale.
+    await expect(page.getByTestId("player-locked")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByTestId("real-player")).toBeVisible();
+    await expect(row(page, "E2E learner paid")).toHaveAttribute("data-locked", "false");
+    await expect(page.getByTestId("buy-course")).toHaveCount(0);
+
+    await page.goto("/my-self");
+    const card = page.getByRole("article").filter({ has: page.locator(`a[href^="/learn/${COURSE}"]`) });
+    await expect(card).toContainText("Enrolled", { timeout: 15_000 });
+    // An owned real course shows where the learner is (T4c): "Start learning" until a lesson is finished, then "Continue".
+    await expect(card).toContainText(/Start learning|Continue learning/);
   });
 
   // The fake video provider gives a URL the test browser cannot decode, so "the video ended" is sent by hand.
@@ -362,6 +402,23 @@ test.describe("a database course on the public pages", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "E2E Live Course" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "E2E Draft Course" })).toHaveCount(0);
+  });
+
+  test("a published database course's card has Buy now, which opens the checkout in place", async ({ page }) => {
+    await page.goto("/learn");
+    const card = page.locator("article:visible").filter({ hasText: "E2E Live Course" });
+    await expect(card.getByText("View course")).toHaveCount(0);
+    // A click before hydration does nothing, and the checkout's code loads on demand: click only while it is not open.
+    const dialog = page.getByRole("dialog");
+    await expect(async () => {
+      if (!(await dialog.isVisible())) {
+        await card.getByRole("button", { name: "Buy E2E Live Course" }).click({ timeout: 2000 });
+      }
+      await expect(dialog).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+    await expect(page.getByTestId("checkout-total")).toHaveText("₹499", { timeout: 15_000 }); // seedRealCourse's price
+    await expect(dialog).toContainText("E2E Live Course");
+    await expect(page).toHaveURL(/\/learn$/);
   });
 
   test("a learner who bought a course that is now unpublished sees 'not available right now', not a lost page", async ({
