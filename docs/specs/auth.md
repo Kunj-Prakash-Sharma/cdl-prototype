@@ -1,6 +1,6 @@
 # Spec: Auth (phone OTP login + roles)
 
-- **Status:** decisions closed Oct 28, 2026 (D64); ready to build
+- **Status:** implemented (2026-12-03); decisions closed Oct 28, 2026 (D64). Open: the real SMS adapter (needs the client's DLT registration; only the fake adapter exists) and email login (D65).
 - **Owner:** Tanu
 - **Related decisions:** D43 (Better Auth), D54 (Turnstile + rate limits), D57 (sms wrapper), D46, D18, Age rule, **D64 (auth rules)**
 

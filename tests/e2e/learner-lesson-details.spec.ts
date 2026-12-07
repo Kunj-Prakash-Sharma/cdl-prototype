@@ -37,7 +37,7 @@ test.describe("learner page: lesson description, skills and files", () => {
   test.beforeAll(() => seedLearnerLessons(COURSE));
   test.afterAll(() => removeLearnerSeed(COURSE));
 
-  test("a free lesson shows text, skills and files; a visitor must log in to download", async ({ page }) => {
+  test("a free lesson shows text, skills and files; a visitor must log in to download @smoke", async ({ page }) => {
     await page.goto(`/learn/${COURSE}`);
     const details = page.getByTestId("lesson-details");
     await expect(details.getByTestId("lesson-description")).toContainText("Line two of the free lesson");
@@ -65,7 +65,7 @@ test.describe("learner page: lesson description, skills and files", () => {
     expect(overflow).toBe(false);
   });
 
-  test("a visitor on a paid lesson sees a login panel that returns to that lesson; a logged-in learner sees Buy", async ({
+  test("a visitor on a paid lesson sees a login panel that returns to that lesson; a logged-in learner sees Buy @smoke", async ({
     page,
   }) => {
     await page.goto(`/learn/${COURSE}`);
@@ -154,7 +154,7 @@ test.describe("learner page: lesson description, skills and files", () => {
     await expect.poll(() => page.locator("video").evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true);
   });
 
-  test("the player's own controls: play, speed, mute, seek, keys, full screen, idle fade, no download", async ({
+  test("the player's own controls: play, speed, mute, seek, keys, full screen, idle fade, no download @smoke", async ({
     page,
   }) => {
     await page.goto(`/learn/${COURSE}`);
@@ -317,7 +317,7 @@ test.describe("a database course on the public pages", () => {
     await removeRealCourse(DRAFT);
   });
 
-  test("a published database course opens, shows its lessons and no placeholder text", async ({ page }) => {
+  test("a published database course opens, shows its lessons and no placeholder text @smoke", async ({ page }) => {
     await page.goto(`/learn/${LIVE}`);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("E2E Live Course");
     await expect(page.getByTestId("lesson-row")).toHaveCount(4);

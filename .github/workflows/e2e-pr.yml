@@ -1,0 +1,58 @@
+name: E2E (PR)
+
+# Opt-in full e2e for a risky pull request (auth, payments, database migrations): add the `full-e2e` label.
+# Without the label nothing here runs, so ordinary PRs cost no e2e minutes. While the label stays on, every new
+# push to the PR runs the full suite again (about 13 min each); remove the label to stop.
+on:
+  pull_request:
+    branches: [dev]
+    types: [labeled, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: e2e-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    # `labeled` fires for every label: only react to ours. Other events run when the label is already on the PR.
+    if: >-
+      github.event.pull_request.draft != true &&
+      contains(github.event.pull_request.labels.*.name, 'full-e2e') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-e2e')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: self
+          POSTGRES_PASSWORD: self
+          POSTGRES_DB: self
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U self -d self"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://self:self@localhost:5432/self_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: cp .env.example .env
+      - run: npx playwright install --with-deps chromium
+      # Starts its own dev server on the test database (see playwright.config.ts).
+      - run: npm run test:e2e
+      - run: node scripts/e2e-slowest.mjs
+        if: always()
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7

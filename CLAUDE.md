@@ -16,10 +16,18 @@ Phase 1 of TEMPLE: a mobile-first career-discovery + learning site (Mira chat 鈫
 ## Commands
 Run `nvm use` first (Node 22; the shell may default to 23).
 - `npm run dev` / `build` / `lint` / `typecheck` / `format`
-- `npm run test` (vitest) 路 `npm run test:e2e` (playwright, 375px mobile + desktop)
+- `npm run test` (vitest) 路 `npm run test:int` (needs Postgres) 路 `npm run test:e2e` (playwright, 375px mobile + desktop)
+- `npm run test:e2e:smoke` (only `@smoke` tests, desktop, about 2 min) 路 `npm run test:e2e:changed` (specs your changes touch + smoke)
 - `npm run db:generate` / `db:migrate` / `db:seed` / `db:studio` (Postgres via `docker compose up -d`)
 - `npm run worker` (pg-boss worker) 路 `npm run build:worker`
 - Prefer running a single test file over the whole suite.
+
+## Testing and CI
+- **Browser (e2e) tests do not run on pull requests.** They run on your machine: a `pre-push` hook (`.githooks/`, installed by `npm install`) runs lint, typecheck, format, unit tests, then the e2e specs your changes touch plus all `@smoke` tests. Push `wip/*` branches to skip it; `SKIP_E2E=1 git push` skips only the browser part. The hook needs Postgres: `docker compose up -d db`.
+- Before marking a feature done, run the whole suite once: `npm run test:e2e`.
+- **Pull requests (CI)** run lint, typecheck, format, unit + integration tests, builds and security scans. Add the `full-e2e` label to a risky PR (auth, payments, migrations) to run the full e2e there too.
+- **Nightly (CI)** runs the full e2e on `dev` when it changed that day (needs the workflow on `main` to fire).
+- **`@smoke`**: add ` @smoke` to the end of a test title for a critical flow (login, checkout, quiz and report, video lessons, admin login). Keep it to a few tests per spec; they run on every push. `scripts/e2e-changed.mjs` maps changed source paths to specs: extend its table when you add a module.
 
 ## Architecture rules
 - Modules talk to each other **only through `service.ts`**. Never import another module's `repo`, `schema` or `actions`.

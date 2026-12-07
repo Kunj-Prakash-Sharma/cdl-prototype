@@ -40,6 +40,8 @@ In dev every outside service (SMS, payments, video, AI, email, analytics) uses a
 | `npm run lint` / `typecheck` / `format` / `format:check` | Code quality |
 | `npm run test` | Unit tests (Vitest) |
 | `npm run test:e2e` | Browser tests (Playwright, 375px phone + desktop) on their own dev server (port 3100) and the `self_test` database. Needs Postgres up and `npx playwright install chromium` once |
+| `npm run test:e2e:smoke` | Only the `@smoke` browser tests, desktop, about 2 min |
+| `npm run test:e2e:changed` | The browser tests for the specs your changes touch, plus the smoke tests. The `pre-push` hook runs this |
 | `npm run db:generate` / `db:migrate` / `db:seed` / `db:studio` | Drizzle migrations and data |
 | `npm run worker` | Background worker (pg-boss) |
 | `npm run build:worker` | Bundles the worker and migrate scripts to `dist/` for the container |
