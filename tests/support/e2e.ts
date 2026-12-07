@@ -1,7 +1,11 @@
 // Helpers for the Playwright tests. They talk to the TEST database only (assertTestDbUrl refuses anything else).
 import { execFileSync } from "node:child_process";
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { CURRENT_QUESTION_SET } from "../../src/modules/chat/question-set";
+import { toResultRow } from "../../src/modules/chat/result";
+import { scoreAttempt } from "../../src/modules/chat/scoring";
+import { variantFor } from "../../src/modules/chat/variants";
 import { assertTestDbUrl } from "./test-db";
 
 /**
@@ -340,4 +344,85 @@ export async function seedExtraLesson(courseSlug: string, title: string): Promis
     `insert into lessons (course_slug, title, position) values ($1, $2, (select coalesce(max(position), 0) + 1 from lessons where course_slug = $1))`,
     [courseSlug, title],
   );
+}
+
+/**
+ * Gives a logged-in learner a finished quiz without clicking through 26 answers (about 25 seconds): the same rows the
+ * app writes when the last answer is saved. Answers are chosen like the browser helpers do (the age is the second
+ * basics question, every scored answer is `varied`), the result comes from the app's own pure scoring, and an open
+ * attempt (made by logging in and answering the status question) is finished instead of a second one being added.
+ * Use it in tests that need "a learner who has a report"; keep the click-through in the tests about the quiz itself.
+ */
+export async function seedCompletedAttempt(nationalNumber: string, ageIndex = 0): Promise<void> {
+  const set = CURRENT_QUESTION_SET;
+  const client = await db().connect();
+  try {
+    await client.query("begin");
+    const user = await client.query<{ id: string }>(`select id from auth_user where "phoneNumber" = $1`, [
+      `+91${nationalNumber}`,
+    ]);
+    const userId = user.rows[0]?.id;
+    if (!userId) throw new Error(`seedCompletedAttempt: +91${nationalNumber} has not logged in yet`);
+    // The name the learner would have typed: the report and the callback form need a profile name.
+    await client.query(`update auth_user set name = 'Asha' where id = $1 and name = ''`, [userId]);
+
+    const open = await client.query<{ id: string }>(
+      `select id from chat_attempts where user_id = $1 and status = 'in_progress'`,
+      [userId],
+    );
+    const attemptId = open.rows[0]?.id ?? randomUUID();
+    if (!open.rows[0]) {
+      await client.query(
+        `insert into chat_attempts (id, user_id, set_version, status) values ($1, $2, $3, 'in_progress')`,
+        [attemptId, userId, set.version],
+      );
+    }
+
+    const answers: Record<string, number> = {};
+    set.items.forEach((item, i) => (answers[item.id] = (i % 5) + 1));
+    const rows: { questionId: string; variantId: string | null; value: number }[] = [
+      ...set.basics.map((basic, i) => ({ questionId: basic.id, variantId: null, value: i === 1 ? ageIndex : 0 })),
+      ...set.items.map((item) => ({
+        questionId: item.id,
+        variantId: variantFor(attemptId, item).id,
+        value: answers[item.id]!,
+      })),
+    ];
+    for (const row of rows) {
+      await client.query(
+        `insert into chat_answers (attempt_id, question_id, variant_id, value) values ($1, $2, $3, $4)
+         on conflict (attempt_id, question_id) do update set value = excluded.value, variant_id = excluded.variant_id`,
+        [attemptId, row.questionId, row.variantId, row.value],
+      );
+    }
+
+    const score = scoreAttempt(answers, set);
+    if (score.status !== "ok")
+      throw new Error(`seedCompletedAttempt: the chosen answers do not score (${score.status})`);
+    const result = toResultRow(attemptId, set, score);
+    await client.query(
+      `update chat_attempts set status = 'completed', last_answer_at = now(), completed_at = now() where id = $1`,
+      [attemptId],
+    );
+    await client.query(
+      `insert into chat_results (attempt_id, set_version, report_version, scores, holland, holland_close, flat, stage_status)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        attemptId,
+        result.setVersion,
+        result.reportVersion,
+        JSON.stringify(result.scores),
+        result.holland,
+        result.hollandClose,
+        result.flat,
+        JSON.stringify(result.stageStatus),
+      ],
+    );
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback");
+    throw err;
+  } finally {
+    client.release();
+  }
 }

@@ -3,7 +3,7 @@
 // Needs network access: the invisible Cloudflare Turnstile widget (dummy keys) loads from Cloudflare.
 import { expect, type Locator, type Page } from "@playwright/test";
 import { CURRENT_QUESTION_SET } from "../../src/modules/chat/question-set";
-import { latestOtp, newLearnerPhone } from "./e2e";
+import { latestOtp, newLearnerPhone, seedCompletedAttempt } from "./e2e";
 
 const items = CURRENT_QUESTION_SET.items;
 export const scoredCount = items.length;
@@ -125,5 +125,16 @@ export async function finishQuiz(page: Page, ageIndex = 0) {
   await answerScored(page, scoredCount, varied);
   // Finishing opens the report by itself (E4-S11).
   await expect(page).toHaveURL(/\/discover\/report$/, { timeout: 20_000 });
+  await expect(page.getByTestId("report")).toBeVisible();
+}
+
+/**
+ * A learner who has already finished the quiz, without answering 26 questions: the finished attempt is written to the
+ * test database and the report opens. For tests about what happens after the quiz (callback form, My SELF, retake);
+ * the tests about the quiz itself use `finishQuiz`.
+ */
+export async function openReportWithSeededQuiz(page: Page, phone: string, ageIndex = 0) {
+  await seedCompletedAttempt(phone, ageIndex);
+  await page.goto("/discover/report");
   await expect(page.getByTestId("report")).toBeVisible();
 }

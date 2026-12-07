@@ -14,7 +14,7 @@ import { newLearnerPhone } from "../support/e2e";
 
 test.describe("guest quiz", () => {
   test.describe.configure({ timeout: 150_000 });
-  test("a guest finishes the quiz, meets the phone gate with a sample, verifies, and then sees the real report", async ({
+  test("a guest finishes the quiz, meets the phone gate with a sample, verifies, and then sees the real report @smoke", async ({
     page,
   }) => {
     // 1. No login and no Start screen: the chat opens by itself at its first question.

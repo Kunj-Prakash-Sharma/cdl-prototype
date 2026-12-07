@@ -41,7 +41,7 @@ test.describe("video: catalog and admin lessons", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Storytelling");
   });
 
-  test("an admin adds a lesson, renames it, cannot publish without a video, and reorders", async ({
+  test("an admin adds a lesson, renames it, cannot publish without a video, and reorders @smoke", async ({
     page,
   }, testInfo) => {
     // Index 0 and 1 of each project are used by the auth and callbacks specs; this one takes the next.

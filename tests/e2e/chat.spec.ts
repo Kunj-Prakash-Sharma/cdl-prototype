@@ -4,7 +4,7 @@
 import { expect, test, type Locator, type Page } from "../support/fixtures";
 import { CURRENT_QUESTION_SET } from "../../src/modules/chat/question-set";
 import { awayFromChat, endStopCooldown, latestOtp, newLearnerPhone } from "../support/e2e";
-import { enterCode } from "../support/chat-e2e";
+import { enterCode, openReportWithSeededQuiz } from "../support/chat-e2e";
 
 const items = CURRENT_QUESTION_SET.items;
 const lastStage = items[items.length - 1]!.stage;
@@ -100,28 +100,26 @@ async function answerScored(page: Page, count: number, value: (i: number) => num
   }
 }
 
-async function finishQuiz(page: Page) {
-  await finishBasics(page);
-  await answerScored(page, scoredCount, varied);
-  // Finishing opens the report by itself (E4-S11).
-  await expect(page).toHaveURL(/\/discover\/report$/, { timeout: 20_000 });
-  await expect(page.getByTestId("report")).toBeVisible();
-}
-
 test.describe("chat", () => {
   // Each question slides out and the next slides in (like the prototype), so a full quiz takes about half a minute.
   test.describe.configure({ timeout: 120_000 });
-  test("a learner answers every question and lands on their report", async ({ page }) => {
-    await openChat(page);
-    await expect(page.getByTestId("helpline")).toBeVisible();
+  // The one full quiz with animations on, as a normal visitor sees it. All other tests run with reduced motion
+  // (playwright.config.ts), which is faster.
+  test.describe("with animations", () => {
+    test.use({ reducedMotion: "no-preference" });
 
-    await finishBasics(page);
-    await expect(page.getByTestId("helpline")).toBeVisible();
-    await answerScored(page, scoredCount, varied);
+    test("a learner answers every question and lands on their report", async ({ page }) => {
+      await openChat(page);
+      await expect(page.getByTestId("helpline")).toBeVisible();
 
-    await expect(page).toHaveURL(/\/discover\/report$/, { timeout: 20_000 });
-    await expect(page.getByTestId("report")).toBeVisible();
-    await expect(page.getByTestId("report").getByTestId("helpline")).toBeVisible();
+      await finishBasics(page);
+      await expect(page.getByTestId("helpline")).toBeVisible();
+      await answerScored(page, scoredCount, varied);
+
+      await expect(page).toHaveURL(/\/discover\/report$/, { timeout: 20_000 });
+      await expect(page.getByTestId("report")).toBeVisible();
+      await expect(page.getByTestId("report").getByTestId("helpline")).toBeVisible();
+    });
   });
 
   test("reloading in the middle shows the same question and progress", async ({ page }) => {
@@ -263,8 +261,8 @@ test.describe("chat", () => {
   });
 
   test("after finishing, a reload shows the saved result and Take it again starts a new attempt", async ({ page }) => {
-    await openChat(page);
-    await finishQuiz(page);
+    const phone = await openChat(page);
+    await openReportWithSeededQuiz(page, phone); // the quiz itself is covered by the first test above
 
     // The saved-result screen is what /discover shows after the report has opened.
     await page.goto("/discover");

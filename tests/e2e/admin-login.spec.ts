@@ -31,7 +31,7 @@ async function logInAs(page: Page, email: string, password: string) {
 test.describe("admin login", () => {
   test.describe.configure({ timeout: 90_000 });
 
-  test("a logged-out visitor to an admin page lands on the admin login (no redirect loop) and can use a phone instead", async ({
+  test("a logged-out visitor to an admin page lands on the admin login (no redirect loop) and can use a phone instead @smoke", async ({
     page,
   }) => {
     await page.goto("/admin/callbacks");
@@ -46,7 +46,9 @@ test.describe("admin login", () => {
     await expect(page).toHaveURL(/\/admin\/login/);
   });
 
-  test("the right email and password open the admin area and the session survives a reload", async ({ page }) => {
+  test("the right email and password open the admin area and the session survives a reload @smoke", async ({
+    page,
+  }) => {
     const { email, password } = createEmailAdmin();
     await page.goto("/admin/login");
     await logInAs(page, email, password);
