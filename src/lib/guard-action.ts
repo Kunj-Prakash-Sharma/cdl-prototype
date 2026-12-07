@@ -18,7 +18,13 @@ export async function guardAction<R>(name: string, run: () => Promise<R>, fallba
   } catch (err) {
     if (err && typeof err === "object" && "digest" in err && String(err.digest).startsWith("NEXT_")) throw err;
     unstable_rethrow(err);
-    logger.error("server action failed", { action: name, errorName: err instanceof Error ? err.name : "unknown" });
+    logger.error("server action failed", {
+      action: name,
+      errorName: err instanceof Error ? err.name : "unknown",
+      // Message only (no stack, no input): AWS/DB messages carry no personal data. Cut short to be safe.
+      errorMessage: err instanceof Error ? err.message.slice(0, 300) : undefined,
+      errorCause: err instanceof Error && err.cause instanceof Error ? err.cause.message.slice(0, 300) : undefined,
+    });
     return arguments.length >= 3 ? (fallback as R) : UNKNOWN;
   }
 }
