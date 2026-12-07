@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Runs before every `git push`: the quick checks CI also runs, then the browser tests for what you changed.
+# Skipped for branches named wip/* (work in progress) and for deleting a branch or pushing a tag.
+# Browser tests only: SKIP_E2E=1 git push   |   Everything (use rarely): git push --no-verify
+# Installed by `npm install` (the `prepare` script sets core.hooksPath to .githooks).
+set -u
+
+while read -r local_ref local_sha remote_ref _remote_sha; do
+  case "$remote_ref" in
+    refs/heads/wip/*) echo "pre-push: wip branch, skipping checks."; exit 0 ;;
+    refs/heads/*) ;;
+    *) exit 0 ;; # tags and the like
+  esac
+  # Deleting a branch: nothing to test.
+  [ "$local_sha" = "0000000000000000000000000000000000000000" ] && exit 0
+done
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+step() { echo; echo "pre-push > $*"; }
+fail() { echo; echo "pre-push: $1 failed. Fix it, or push a wip/* branch, or use --no-verify." >&2; exit 1; }
+
+step "lint, typecheck, format, unit tests"
+npm run lint --silent || fail "lint"
+npm run typecheck --silent || fail "typecheck"
+npm run format:check --silent || fail "format check (run: npm run format)"
+npm run test --silent || fail "unit tests"
+
+if [ "${SKIP_E2E:-}" = "1" ]; then
+  echo "pre-push: SKIP_E2E=1, skipping browser tests."
+  exit 0
+fi
+
+step "browser tests (changed specs + smoke, desktop)"
+# The browser tests need the test database: fail early with a hint instead of a long Playwright error.
+if ! node -e 'process.loadEnvFile?.(".env"); const u=new URL(process.env.TEST_DATABASE_URL||"postgres://x@localhost:5432/x"); require("net").connect(+u.port||5432,u.hostname).on("connect",function(){this.end()}).on("error",()=>process.exit(1))' 2>/dev/null; then
+  echo "pre-push: cannot reach Postgres. Start it with: docker compose up -d db" >&2
+  exit 1
+fi
+npm run test:e2e:changed --silent || fail "browser tests"
+
+echo; echo "pre-push: all green."
