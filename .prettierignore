@@ -9,3 +9,6 @@ drizzle
 docs/requirements
 *.md
 .next-test
+# Kubeship-generated Helm chart and deploy workflow: Go templates, not plain YAML
+deploy
+.github/workflows/kubeship-whytemple-dev.yml
