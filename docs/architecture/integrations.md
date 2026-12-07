@@ -9,7 +9,7 @@ One place for **what we depend on**: how outside services are wrapped in code (p
 - Modules import `@/integrations/<name>` only. **Never import a vendor SDK from a module.**
 - The interface is in **our** terms, not the vendor's (e.g. our `PaymentEvent`, not Razorpay's payload).
 - Each wrapper has one real adapter and one `fake` (console/in-memory, for dev and tests). An env var picks the adapter, e.g. `SMS_PROVIDER=fake|msg91`.
-- The `fake` adapter is refused when `NODE_ENV=production` (a real deployment must never run on it silently). A deployed **dev** environment with no vendor keys yet may opt in with `ALLOW_FAKE_ADAPTERS=true` (D104); never set it in real production.
+- The `fake` adapter is refused when `NODE_ENV=production` (a real deployment must never run on it silently). A deployed **dev** environment with no vendor keys yet may opt in with `ALLOW_FAKE_ADAPTERS=true` (D109); never set it in real production.
 - Store vendor references as `provider` + `provider_ref` columns, never vendor-specific columns.
 - Do not build a second real adapter until a client actually switches vendor.
 - Keep vendor calls in one place. If a service is not in the table below, do not build a wrapper for it until there is a reason; a plain function in `src/integrations/` that holds all calls to that vendor is enough.
@@ -29,7 +29,7 @@ src/integrations/<name>/
 | Wrapper | Interface | Today | Swap candidates |
 |---|---|---|---|
 | `sms` | `sendOtp(phone, code)` | fake, then the client's pick (MSG91 likely) | Gupshup, WhatsApp OTP |
-| `payments` | server: `createOrder`, `verifyCheckout`, `parseWebhook` → `PaymentEvent`, `getStatus`, `refund`; client (`payments/client.ts`): `openCheckout` | Razorpay (`razorpay.ts`), `fake` in dev/test | Cashfree |
+| `payments` | server: `createOrder`, `verifyCheckout`, `parseWebhook` → `PaymentEvent`, `getStatus`, `refund`, `dashboardUrl` (admin link to a payment, D104); client (`payments/client.ts`): `openCheckout` | Razorpay (`razorpay.ts`), `fake` in dev/test | Cashfree |
 | `video` | `createUpload`, `getPlayback` (signed MP4 URL), `markReady` (D95) | S3 + CloudFront, client-supplied 720p MP4, no transcoding | Mux, VdoCipher, DRM platform |
 | `storage` | `uploadUrl`, `downloadUrl` (signed), `remove` | S3 | R2 |
 | `email` | `send(template, to, data)`; templates are ours | SES | Mailgun, Resend |
@@ -104,6 +104,8 @@ Cost reference (US East examples from the architecture doc, India rates differ):
 | `better-auth` | Phone-OTP login, sessions, roles, admin email + password, captcha plugin (Turnstile). Only `modules/auth` imports it |
 | `razorpay` | Official Razorpay SDK (orders, order status, refunds). Only `integrations/payments/razorpay.ts` imports it; signatures are checked with Node crypto, not the SDK |
 | `motion`, `lucide-react` | Animations and icons used by the prototype UI |
+| `qrcode` | QR codes on the printable institution slips (D105). Server only, through `src/lib/qr.ts`, which draws its module matrix as SVG (no generated markup injected). Not a vendor, so no wrapper |
+| `read-excel-file` (9.3.15, exact) | Reads an institution's `.xlsx` phone list in the **admin's browser** (D107): the file never reaches the server. Browser entry only (`read-excel-file/browser`, which parses in a Web Worker), loaded with a dynamic `import()` on the offer page only; the 2 MB limit is checked before reading. MIT, maintained, no network access. Chosen over `xlsx` from npm (unfixed CVEs) and `exceljs` (last release 2024, heavy). Not a vendor, so no wrapper |
 | `@dnd-kit/core` 6.3.1, `@dnd-kit/sortable` 10.0.0, `@dnd-kit/utilities` | Drag and drop of lessons on the admin course page (`components/admin/lesson-rail.tsx`): mouse, touch on a handle, and keyboard. Maintenance check 2026-12-01: about 40 million downloads a week, accepts React 19; last release December 2024 (stable, not abandoned; its successor `@dnd-kit/react` is still 0.x). Re-check at each upgrade |
 
 ### Dev only
@@ -117,6 +119,7 @@ Cost reference (US East examples from the architecture doc, India rates differ):
 | `@playwright/test` | Browser tests at phone and desktop size |
 | `drizzle-kit` | Generates migrations and runs Drizzle Studio |
 | `tsx`, `esbuild` | Run the worker and scripts in dev; bundle them for the image |
+| `fflate` (0.8.3, exact) | Zips the small `.xlsx` the D107 e2e test builds in memory (`tests/support/xlsx.ts`). Already a dependency of `read-excel-file` |
 
 ### Planned (not installed yet)
 Added with the feature that needs them: the SES client (the S3 and CloudFront clients are installed, see above), `mixpanel`, the Sentry SDK, a video player (plain `<video>` is enough for MP4; `video.js` only if we need its controls), an Excel export library (to choose). The Turnstile browser script is loaded from Cloudflare at runtime (`components/auth/use-turnstile.ts`), not installed.

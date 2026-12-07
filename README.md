@@ -14,11 +14,23 @@ npm install
 cp .env.example .env        # fake values, safe for dev
 docker compose up -d --wait # Postgres 16 on localhost:5433
 npm run db:migrate
+npm run db:seed             # sample courses, the NEWYEAR26 coupon and the offer bar (safe to run twice)
 npm run dev                 # http://localhost:3000
 npm run worker              # background jobs (separate terminal)
 ```
 
 In dev every outside service (SMS, payments, video, AI, email, analytics) uses a **fake** adapter: OTP codes and emails are printed to the console. No keys needed.
+
+**Logging in locally**
+
+- Learner: open `/login` with any +91 number. The OTP is printed in the `npm run dev` terminal (`[fake sms] OTP for …`).
+- Admin: put your number in `ADMIN_PHONES` in `.env` and log in at `/login`, or run `npm run admin:create -- you@example.com` and log in at `/admin/login` with the password it prints.
+
+**If something fails**
+
+- _Port 5433 is taken_: set `DB_PORT` in `.env` to a free port and use the same port in `DATABASE_URL` and `TEST_DATABASE_URL`, then `docker compose up -d --wait` again.
+- _`Invalid environment … See .env.example`_: your `.env` is missing a variable added since you copied it. Copy the missing lines from `.env.example` (for example `PHONE_MATCH_KEY`).
+- _After `git pull`_: run `npm install` and `npm run db:migrate` again; new features often add packages or tables.
 
 ## Scripts
 
@@ -49,7 +61,7 @@ docker run -w /worker self-app node dist/migrate.js                # migrations
 
 Start with `CLAUDE.md` (rules for working in this repo, including with Claude Code).
 
-- [docs/decisions.md](docs/decisions.md): every decision, one numbered list (`D1`–`D61`)
+- [docs/decisions.md](docs/decisions.md): every decision, one numbered list (`D1`–`D108`)
 - [docs/architecture/modules.md](docs/architecture/modules.md): the 5 modules and boundary rules
 - [docs/architecture/integrations.md](docs/architecture/integrations.md): third-party services, wrappers, AWS resources and dependencies
 - [docs/design/design-system.md](docs/design/design-system.md): tokens, patterns, mobile rules

@@ -4,9 +4,11 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "./auth";
 import { safeNextPath } from "./next-path";
-import { maskPhone } from "./phone";
+import { env } from "@/lib/env";
+import { maskPhone, normalizePhone } from "@/lib/phone";
 import { USERS_PAGE_SIZE, pageCount, type UserFilters } from "./admin-users";
 import { GUEST_TTL_DAYS } from "./limits";
+import { phoneMatchKey } from "./phone-key";
 import {
   deleteGuestUsers,
   findGuestsCreatedBefore,
@@ -157,6 +159,34 @@ export async function listUsersForAdmin(filters: UserFilters): Promise<AdminUser
  */
 export async function getLearnerPhone(userId: string): Promise<string | null> {
   return findPhoneByUserId(userId);
+}
+
+function matchSecret(): string {
+  if (!env.PHONE_MATCH_KEY) throw new Error("PHONE_MATCH_KEY is required");
+  return env.PHONE_MATCH_KEY;
+}
+
+/**
+ * The keys that lock institution codes to these mobile numbers (D107), one per number, in order. Each number is
+ * normalised first, so `9876543210` and `+91 98765 43210` give one key. The caller has already checked the numbers: an
+ * invalid one is a programming error and throws. Computed without the database; the numbers are never stored or logged.
+ */
+export function phoneKeys(numbers: readonly string[]): string[] {
+  const secret = matchSecret();
+  return numbers.map((raw) => {
+    const e164 = normalizePhone(raw);
+    if (!e164) throw new Error("phoneKeys: not a mobile number");
+    return phoneMatchKey(secret, e164);
+  });
+}
+
+/**
+ * The key of this learner's own verified mobile (D107), to tell whether a locked code is theirs. Null when the account has
+ * no phone (a future email-only login, D65): such a learner never matches a locked code.
+ */
+export async function learnerPhoneKey(userId: string): Promise<string | null> {
+  const phone = await findPhoneByUserId(userId);
+  return phone ? phoneMatchKey(matchSecret(), phone) : null;
 }
 
 /**

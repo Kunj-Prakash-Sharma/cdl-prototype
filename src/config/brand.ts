@@ -6,4 +6,4 @@ export const brand = {
   guideName: "Mira", // D87, D92 (was Meera)
 } as const;
 
-// The offer bar's text is sample content: see `sampleOffer` in src/content/samples.ts (D92).
+// The offer bar's text is admin data, not copy: an admin writes it at /admin/coupons/bar (D108).

@@ -2,7 +2,7 @@
 
 - **Status:** implemented (2026-12-03) for sample courses and bundles. Open: real database courses still show "Payments coming soon" (price from `courses.price` at order time is the next step).
 - **Owner:** Tanvi
-- **Related decisions:** D17, D50, D55, D83, D84, D86, D92, **D99** (this spec's choices), D100, **D101** (login and buyer details inside the checkout), **D102** (the shorter checkout: one screen, OTP, Razorpay)
+- **Related decisions:** D17, D50, D55, D83, D84, D86, D92, **D99** (this spec's choices), D100, **D101** (login and buyer details inside the checkout), **D102** (the shorter checkout: one screen, OTP, Razorpay), **D105** (institution offers: single-use codes and the ₹0 free enrolment, in [institution-offers.md](institution-offers.md)), **D106** (coupons usable once per person)
 
 ## Goal
 A verified learner (logged in before, or inside the checkout popup) buys a course or a fixed bundle, optionally with a coupon code, on Razorpay's hosted checkout. A verified payment creates an order and the entitlements it pays for, and the course unlocks on every screen. A full refund issued from the Razorpay dashboard takes the access away again. Admins create and switch off coupon codes.
@@ -11,7 +11,7 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
 1. **Razorpay adapter** for the existing `payments` wrapper (server) plus a client `openCheckout` that opens Razorpay Standard Checkout. The `fake` adapter keeps working for dev, tests and e2e.
 2. **New `commerce` module:** orders, entitlements, coupons, processed webhook events, a receipt job.
 3. **Products:** single courses and **fixed bundles** (D86: slug, title, fixed price, list of course slugs). Both live in the static catalog (`src/modules/catalog/courses.ts`). Prices are read on the server only, from the catalog service. The real catalog tables come with E7; commerce does not change then, because orders store a snapshot of what was sold.
-4. **Coupons (D84):** a typed code at checkout, checked on the server. Percent or fixed amount, end date, optional max uses, optional limit to one course or bundle. No stacking and no auto-applied offer.
+4. **Coupons (D84):** a typed code at checkout, checked on the server. Percent or fixed amount, end date, optional max uses, optional limit to one course or bundle, and (D106) an optional "Once per person" switch: a learner with a paid or refunded order with the coupon, or an unpaid one on another product, gets `coupon_already_used`. No stacking and no auto-applied offer.
 5. **Confirming a payment:** the browser sends Razorpay's signed IDs after the popup succeeds, and the server verifies them and grants access straight away. **The webhook also grants access**, so a closed tab still gets the course. Both paths are idempotent.
 6. **Refunds:** a `refund.processed` webhook. A full refund marks the order `refunded` and revokes the entitlements from that order. A partial refund is recorded and access stays.
 7. **Ownership comes from the server everywhere.** The course card, course page, My Learning and the checkout modal read entitlements. The demo `purchases` in `src/lib/store.ts` is removed. Lesson progress stays in the browser store (it belongs to the video feature).
@@ -21,7 +21,7 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
 11. **Login and buyer details inside the checkout (D101, D102):** one order screen holds the items, the price, the coupon and the buyer fields. A logged-out visitor types name, email and mobile there, enters the OTP inside the popup (no trip to /login), and Razorpay opens straight after the code. A known learner sees "Receipt to <email>" and taps Pay. Name and email are required to pay. Razorpay opens prefilled with the verified phone, the email and the name; phone and email are read-only there.
 
 ## Out of scope
-- **Admin orders list and manual access grant** (D50): later. Until then use the Razorpay dashboard and the DB. The `entitlements.source` enum already has `manual`, so it can be added without a migration.
+- **Manual access grant** (D50): later. The admin orders list is now `/admin/purchases` (D104); fees, settlements and refunds stay in the Razorpay dashboard. The `entitlements.source` enum already has `manual`, so it can be added without a migration.
 - A cart or any multi-course auto-discount. The demo `bundlePrice()` / `BUNDLE_DISCOUNT` are removed.
 - GST invoices. Razorpay's own receipt plus ours is enough until the client confirms their GST status (open-questions).
 - Refunds started from our app (`payments.refund` stays unused), partial-refund access rules, subscriptions, EMI settings, international cards.
@@ -106,7 +106,7 @@ A verified learner (logged in before, or inside the checkout popup) buys a cours
   - `getOrderStatus(userId, orderId)` returns `created | paid | failed | refunded` (ownership checked), for the browser to poll while a payment is pending.
   - `ownedCourseSlugs(userId): Promise<string[]>`: active entitlements (`revoked_at is null`), distinct slugs.
   - `hasAccess(userId, courseSlug): Promise<boolean>`, for the video feature.
-  - `offerFor(kind, slug, code): Promise<{ code; amountPaise } | null>` (D100): the price with the offer bar's code, only when that code is a real coupon that works on the product now. Nothing is applied. `previewCheckout` also returns `offer` (null once a coupon is applied); the action passes the offer bar's code, never one from the browser.
+  - `offerFor(kind, slug): Promise<{ code; amountPaise } | null>` (D100, D108): the price with the offer bar's coupon, only while the bar shows and that coupon works on the product now. Nothing is applied. `previewCheckout` also returns `offer` (null once a coupon is applied, and null for a learner who already used a once-per-person coupon, D106); the service reads the bar itself, so no code ever comes from the browser. See [offer-bar.md](offer-bar.md).
   - Admin: `listCoupons()`, `createCoupon(adminId, input)`, `setCouponActive(adminId, id, active)`. Each takes the session and checks the admin role again, as leads does.
   - Re-exports `RECEIPT_JOB = "commerce.receipt"` and `receiptHandler`.
 - `jobs.ts`: `sendReceipt({ orderId })`.

@@ -1,11 +1,10 @@
 "use server";
 
-// Server actions for checkout and the admin coupons page. Thin: zod-validate, require a login, rate-limit, call the
+// Server actions for checkout and the admin coupons, offer bar, institution offers and phone lists (D107) pages. Thin: zod-validate, require a login, rate-limit, call the
 // service, return a typed `{ ok, code }`. Expected failures never throw. The buyer is always the logged-in user (never an
 // id from the browser), and the price is never taken from the browser: only a kind, a slug and a coupon code.
 import { headers } from "next/headers";
 import { z } from "zod";
-import { sampleOffer } from "@/content/samples";
 import { clientIp } from "@/lib/client-ip";
 import { env } from "@/lib/env";
 import { guardAction } from "@/lib/guard-action";
@@ -13,6 +12,7 @@ import { createLimiter } from "@/lib/limiter";
 import { getSession, requireAdmin, requireUser, updateBuyerContact } from "@/modules/auth/service";
 import { courseExists } from "@/modules/catalog/service";
 import { validateName } from "@/modules/chat/service";
+import { istDayEnd, istDayStart } from "./offers";
 import * as commerce from "./service";
 import type { CommerceResult } from "./types";
 
@@ -24,6 +24,10 @@ const checkLimiter = createLimiter(60, HOUR); // logged-out name/email checks be
 const confirmLimiter = createLimiter(60, HOUR);
 const statusLimiter = createLimiter(60, HOUR);
 const detailsLimiter = createLimiter(20, HOUR);
+// Admin phone lists (D107), per admin: the check (dry run) and the import share one limit; the search by number has its
+// own. Each list call hashes up to 2,000 numbers, and a search by number is a lookup of a student, so both are capped.
+const phoneListLimiter = createLimiter(30, HOUR);
+const phoneSearchLimiter = createLimiter(60, HOUR);
 
 const slug = z.string().regex(/^[a-z0-9-]{1,80}$/);
 const productSchema = z.object({
@@ -86,8 +90,8 @@ export async function previewCheckoutAction(input: unknown) {
       const limit = couponLimiter.hit(session?.userId ?? (await ipKey()), performance.now());
       if (!limit.ok) return limited(limit.retryAfterSec);
     }
-    // The suggested code is the offer bar's (set on the server, never by the browser).
-    return commerce.previewCheckout(session?.userId ?? null, { ...parsed.data, offerCode: sampleOffer?.code });
+    // The suggested code is the offer bar's, read on the server (D108), never sent by the browser.
+    return commerce.previewCheckout(session?.userId ?? null, parsed.data);
   });
 }
 
@@ -100,6 +104,22 @@ export async function startCheckoutAction(input: unknown) {
     const limit = startLimiter.hit(session.userId, performance.now());
     if (!limit.ok) return limited(limit.retryAfterSec);
     return commerce.startCheckout(session.userId, parsed.data);
+  });
+}
+
+/**
+ * A free enrolment with an institution code (D105): the total is ₹0, so the payment gateway never opens. Same login,
+ * limit and buyer-details rules as starting a payment; the server checks the code again before enrolling.
+ */
+export async function enrolFreeAction(input: unknown) {
+  const parsed = productSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await getSession();
+    if (!session) return loginRequired;
+    const limit = startLimiter.hit(session.userId, performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+    return commerce.enrolFree(session.userId, parsed.data);
   });
 }
 
@@ -185,17 +205,19 @@ const createCouponSchema = z.object({
   /** The last day the coupon works (India time), as YYYY-MM-DD. */
   endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   maxUses: z.number().int().min(0).max(1_000_000).nullable(),
+  /** D106: each learner may use it once. */
+  oncePerLearner: z.boolean().default(false),
 });
 
 /** End of the given day in India time (UTC+5:30): the coupon expires at midnight after its last day. */
-const endOfIstDay = (date: string) => new Date(new Date(`${date}T00:00:00+05:30`).getTime() + 24 * 60 * 60 * 1000);
+const endOfIstDay = istDayEnd;
 
 export async function createCouponAction(input: unknown) {
   const parsed = createCouponSchema.safeParse(input);
   if (!parsed.success) return invalid;
   return guarded(async () => {
     const session = await requireAdmin("/admin/coupons");
-    const { code, kind, value, product, endsOn, maxUses } = parsed.data;
+    const { code, kind, value, product, endsOn, maxUses, oncePerLearner } = parsed.data;
     const [productKind, productSlug] = product ? (product.split(":") as [commerce.ProductKind, string]) : [];
     return commerce.createCoupon(session, {
       code,
@@ -204,7 +226,172 @@ export async function createCouponAction(input: unknown) {
       product: productKind && productSlug ? { kind: productKind, slug: productSlug } : null,
       endsAt: endOfIstDay(endsOn),
       maxUses,
+      oncePerLearner,
     });
+  });
+}
+
+// ---- Admin: institution offers (D105). requireAdmin first on every one; the service checks the role again ---------
+// Pages read lists and details on the server; these are the changes and the CSV download.
+
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const productRefSchema = z.string().regex(/^(course|bundle):[a-z0-9-]{1,80}$/);
+const OFFERS_PATH = "/admin/coupons/offers";
+
+const createOfferSchema = z.object({
+  institutionName: z.string().max(200),
+  discountKind: z.enum(commerce.OFFER_DISCOUNT_KINDS),
+  /** Percent for a percent offer; whole rupees for a fixed one (turned into paise here); ignored for Free. */
+  value: z.number().int().min(0).max(10_000_000),
+  /** Null = every course and bundle. */
+  products: z.array(productRefSchema).max(200).nullable(),
+  /** First and last day the codes work (India time), as YYYY-MM-DD. */
+  startsOn: isoDay,
+  endsOn: isoDay,
+  count: z.number().int().min(0).max(1_000_000),
+  codePrefix: z.string().max(20),
+});
+
+export async function createOfferAction(input: unknown) {
+  const parsed = createOfferSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(`${OFFERS_PATH}/new`);
+    const { institutionName, discountKind, value, products, startsOn, endsOn, count, codePrefix } = parsed.data;
+    return commerce.createOffer(session, {
+      institutionName,
+      discount: {
+        kind: discountKind,
+        value: discountKind === "fixed" ? value * 100 : discountKind === "free" ? 0 : value,
+      },
+      products: products
+        ? products.map((ref) => {
+            const [kind, slug] = ref.split(":") as [commerce.ProductKind, string];
+            return { kind, slug };
+          })
+        : null,
+      startsAt: istDayStart(startsOn),
+      endsAt: istDayEnd(endsOn),
+      count,
+      codePrefix,
+    });
+  });
+}
+
+const offerIdSchema = z.object({ offerId: z.uuid() });
+
+export async function setOfferPausedAction(input: unknown) {
+  const parsed = offerIdSchema.extend({ paused: z.boolean() }).safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    return commerce.setOfferPaused(session, parsed.data.offerId, parsed.data.paused);
+  });
+}
+
+export async function changeOfferEndDateAction(input: unknown) {
+  const parsed = offerIdSchema.extend({ endsOn: isoDay }).safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    return commerce.changeOfferEndDate(session, parsed.data.offerId, istDayEnd(parsed.data.endsOn));
+  });
+}
+
+export async function generateMoreCodesAction(input: unknown) {
+  const parsed = offerIdSchema.extend({ count: z.number().int().min(0).max(1_000_000) }).safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    return commerce.generateMoreCodes(session, parsed.data.offerId, parsed.data.count);
+  });
+}
+
+export async function cancelOfferCodeAction(input: unknown) {
+  const parsed = offerIdSchema.extend({ codeId: z.uuid() }).safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    return commerce.cancelOfferCode(session, parsed.data.offerId, parsed.data.codeId);
+  });
+}
+
+// ---- Admin: phone lists (D107). requireAdmin first, then the limit; the service checks the role again --------------
+// The browser reads the file and sends only the numbers it found valid (as +91…, max 2,000); the service checks every
+// one again. Numbers are never logged; the results come back by position, never with a number.
+
+const phoneListSchema = offerIdSchema.extend({
+  numbers: z.array(z.string().max(40)).max(commerce.MAX_CODES_PER_BATCH),
+});
+
+async function phoneList(input: unknown, dryRun: boolean) {
+  const parsed = phoneListSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    const limit = phoneListLimiter.hit(session.userId, performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+    return commerce.importPhoneList(session, parsed.data.offerId, { numbers: parsed.data.numbers, dryRun });
+  });
+}
+
+/** The preview: what an import would do with these numbers. Makes nothing. */
+export async function checkPhoneListAction(input: unknown) {
+  return phoneList(input, true);
+}
+
+/** Makes one code per new number, locked to it, as a new batch. */
+export async function importPhoneListAction(input: unknown) {
+  return phoneList(input, false);
+}
+
+export async function cancelUnusedInBatchAction(input: unknown) {
+  const parsed = offerIdSchema.extend({ batch: z.number().int().min(1).max(1000) }).safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    return commerce.cancelUnusedInBatch(session, parsed.data.offerId, parsed.data.batch);
+  });
+}
+
+/** A student's codes by their mobile number: a POST, so the number never sits in a URL, the history or a request log. */
+export async function findOfferCodesByPhoneAction(input: unknown) {
+  const parsed = z.object({ phone: z.string().max(40) }).safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    const limit = phoneSearchLimiter.hit(session.userId, performance.now());
+    if (!limit.ok) return limited(limit.retryAfterSec);
+    return commerce.findOfferCodesByPhone(session, parsed.data.phone);
+  });
+}
+
+/** Returns the CSV text; the page turns it into a file download (same as the callbacks CSV). */
+export async function offerCodesCsvAction(input: unknown) {
+  const parsed = offerIdSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin(OFFERS_PATH);
+    return commerce.offerCodesCsv(session, parsed.data.offerId);
+  });
+}
+
+// ---- Admin: offer bar (D108). requireAdmin first; the service checks the role again --------------------------------
+
+// Loose bounds here; the real text rule (2–40 plain characters on one line) is the service's, in offer-bar.ts.
+const offerBarSchema = z.object({
+  enabled: z.boolean(),
+  couponId: z.uuid().nullable(),
+  leadText: z.string().max(100),
+  highlight: z.string().max(100),
+});
+
+export async function saveOfferBarAction(input: unknown) {
+  const parsed = offerBarSchema.safeParse(input);
+  if (!parsed.success) return invalid;
+  return guarded(async () => {
+    const session = await requireAdmin("/admin/coupons/bar");
+    return commerce.saveOfferBar(session, parsed.data);
   });
 }
 

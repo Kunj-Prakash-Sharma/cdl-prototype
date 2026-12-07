@@ -1,6 +1,7 @@
 import { cn, formatPaise } from "@/lib/format";
 import type { CouponView } from "@/modules/commerce/service";
 import { CouponActiveToggle, CreateCouponForm, type ProductOption } from "./coupons-actions";
+import { CouponsTabs } from "./coupons-tabs";
 
 // The admin coupons page (D84, D99). Server-rendered; the create form and the on/off switch are the only client bits.
 // Each coupon is a card row (not a wide table) so the page never scrolls sideways at 375px.
@@ -30,15 +31,19 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 export function CouponsView({
   coupons,
   products,
+  barCouponId,
   now,
 }: {
   coupons: CouponView[];
   products: ProductOption[];
+  /** The coupon the offer bar features while it is on (D108), or null. */
+  barCouponId: string | null;
   now: Date;
 }) {
   const productLabel = new Map(products.map((p) => [p.value, p.label]));
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
+      <CouponsTabs current="coupons" />
       <div>
         <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Coupons</h1>
         <p className="mt-2 text-slate-600">
@@ -60,6 +65,7 @@ export function CouponsView({
           coupons.map((c) => {
             const expired = new Date(c.endsAt).getTime() <= now.getTime();
             const product = c.productKind ? `${c.productKind}:${c.productSlug}` : "";
+            const inBar = c.id === barCouponId;
             return (
               <article
                 key={c.id}
@@ -71,6 +77,14 @@ export function CouponsView({
                   <p className="text-sm text-slate-600">
                     {c.kind === "percent" ? `${c.value}% off` : `${formatPaise(c.value)} off`}
                   </p>
+                  {inBar && (
+                    <span
+                      data-testid="coupon-in-bar"
+                      className="mt-1.5 inline-flex items-center rounded-full bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700 ring-1 ring-brand-200"
+                    >
+                      In top bar
+                    </span>
+                  )}
                 </div>
                 <dl className="grid flex-1 grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
                   <Fact label="Works on">{product ? (productLabel.get(product) ?? product) : "Any"}</Fact>
@@ -81,9 +95,14 @@ export function CouponsView({
                   <Fact label="Used">
                     {c.usedCount}
                     {c.maxUses != null ? ` of ${c.maxUses}` : ""}
+                    {c.oncePerLearner && (
+                      <span className="block text-xs font-bold text-brand-700" data-testid="coupon-once">
+                        Once per person
+                      </span>
+                    )}
                   </Fact>
                 </dl>
-                <CouponActiveToggle couponId={c.id} active={c.active} code={c.code} />
+                <CouponActiveToggle couponId={c.id} active={c.active} code={c.code} inBar={inBar} />
               </article>
             );
           })

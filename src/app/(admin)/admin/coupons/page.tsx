@@ -2,17 +2,10 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CouponsView } from "@/components/admin/coupons-view";
 import { requireAdmin } from "@/modules/auth/service";
-import { COURSES } from "@/modules/catalog/courses";
-import { listBundles } from "@/modules/catalog/service";
 import { listCoupons } from "@/modules/commerce/service";
+import { PRODUCT_OPTIONS as PRODUCTS } from "./products";
 
 export const metadata: Metadata = { title: "Coupons" };
-
-// The products a coupon can be limited to, as "<kind>:<slug>" values for the form.
-const PRODUCTS = [
-  ...COURSES.map((c) => ({ value: `course:${c.slug}`, label: c.title })),
-  ...listBundles().map((b) => ({ value: `bundle:${b.slug}`, label: `${b.title} (bundle)` })),
-];
 
 // The session and the database are request-time work, so they sit inside Suspense (Cache Components).
 async function Coupons() {
@@ -26,7 +19,7 @@ async function Coupons() {
       </div>
     );
   }
-  return <CouponsView coupons={result.coupons} products={PRODUCTS} now={new Date()} />;
+  return <CouponsView coupons={result.coupons} products={PRODUCTS} barCouponId={result.barCouponId} now={new Date()} />;
 }
 
 export default function CouponsPage() {

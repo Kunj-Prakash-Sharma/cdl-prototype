@@ -7,23 +7,29 @@ import { FAKE_VALID_SIGNATURE } from "@/integrations/payments/fake-signature";
 import type { PaymentEvent } from "@/integrations/payments";
 import { db } from "@/lib/db";
 import { BUNDLES } from "@/modules/catalog/courses";
-import { coupons, entitlements, orders, paymentEvents } from "./schema";
+import { coupons, entitlements, offerBar, orders, paymentEvents } from "./schema";
 import {
   applyPaymentEvent,
   cancelCheckout,
   confirmCheckout,
   createCoupon,
+  getOfferBar,
+  getOfferBarSettings,
+  listCoupons,
   getOrderStatus,
   grantAccess,
   hasAccess,
+  listOrdersForAdmin,
   listAccess,
   offerFor,
   ownedCourseSlugs,
   previewCheckout,
+  saveOfferBar,
   revokeAccess,
   setCouponActive,
   startCheckout,
   type CommerceDeps,
+  type SaveOfferBarInput,
 } from "./service";
 
 const COURSE = "python-for-beginners"; // ₹3,999
@@ -109,7 +115,15 @@ const event = (over: Partial<PaymentEvent>): PaymentEvent => ({
   ...over,
 });
 
+/** Sets the one offer bar (D108) as an admin would, on with the given coupon unless `over` says otherwise. */
+async function setBar(over: Partial<SaveOfferBarInput> & { couponId: string | null }, deps?: Partial<CommerceDeps>) {
+  const input = { enabled: true, leadText: "New Year offer:", highlight: "25% off every course", ...over };
+  return ok(await saveOfferBar(ADMIN, input, deps ?? makeDeps().deps)).bar;
+}
+
 async function cleanup() {
+  // The bar is global: never leave one behind for another test (or another test file).
+  await db.delete(offerBar);
   // Orders restrict user deletion (financial record), so they go first.
   await db.execute(sql`delete from entitlements where user_id like 'commerce-test-%'`);
   await db.execute(sql`delete from orders where user_id like 'commerce-test-%'`);
@@ -579,33 +593,30 @@ describe("coupons", () => {
     });
   });
 
-  it("prices an advertised code only when it works on the product, and never applies it", async () => {
+  it("advertises the offer bar's coupon only when it works on the product, and never applies it", async () => {
     const user = await makeUser();
     const { deps } = makeDeps();
     const coupon = await makeCoupon({ value: 25, product: { kind: "course", slug: COURSE } });
-    expect(await offerFor("course", COURSE, coupon.code.toLowerCase(), deps)).toEqual({
+    expect(await offerFor("course", COURSE, deps)).toBeNull(); // no bar yet
+    await setBar({ couponId: coupon.id });
+    expect(await offerFor("course", COURSE, deps)).toEqual({
+      source: "coupon",
       code: coupon.code,
       amountPaise: 399900 - Math.floor(399900 / 4),
     });
-    expect(await offerFor("bundle", BUNDLE.slug, coupon.code, deps)).toBeNull(); // limited to the course
-    expect(await offerFor("course", COURSE, "NOSUCHCODE", deps)).toBeNull();
-    expect(await offerFor("course", COURSE, null, deps)).toBeNull();
+    expect(await offerFor("bundle", BUNDLE.slug, deps)).toBeNull(); // limited to the course
+    expect(await offerFor("course", "no-such-course", deps)).toBeNull();
 
     // The preview charges the plain price and only suggests the code.
-    const preview = ok(await previewCheckout(user, { kind: "course", slug: COURSE, offerCode: coupon.code }, deps));
+    const preview = ok(await previewCheckout(user, { kind: "course", slug: COURSE }, deps));
     expect(preview.price).toEqual({ pricePaise: 399900, discountPaise: 0, amountPaise: 399900 });
-    expect(preview.offer).toEqual({ code: coupon.code, amountPaise: 299925 });
-    // With a code applied, no suggestion; switched off, no suggestion either.
-    const applied = ok(
-      await previewCheckout(
-        user,
-        { kind: "course", slug: COURSE, couponCode: coupon.code, offerCode: coupon.code },
-        deps,
-      ),
-    );
+    expect(preview.offer).toEqual({ source: "coupon", code: coupon.code, amountPaise: 299925 });
+    // With a code applied, no suggestion; switched off, no suggestion and no "with code" price either.
+    const applied = ok(await previewCheckout(user, { kind: "course", slug: COURSE, couponCode: coupon.code }, deps));
     expect(applied.offer).toBeNull();
     ok(await setCouponActive(ADMIN, coupon.id, false));
-    expect(await offerFor("course", COURSE, coupon.code, deps)).toBeNull();
+    expect(await offerFor("course", COURSE, deps)).toBeNull();
+    expect(ok(await previewCheckout(user, { kind: "course", slug: COURSE }, deps)).offer).toBeNull();
   });
 
   it("refuses a coupon switched off between preview and Pay", async () => {
@@ -686,5 +697,270 @@ describe("coupons", () => {
       ok: false,
       code: "forbidden",
     });
+  });
+});
+
+describe("offer bar (D108)", () => {
+  // The end of 15 Jan 2027, India time: the bar says "ends 15 Jan 2027" on NOW (1 Dec 2026).
+  const ENDS = new Date("2027-01-15T18:30:00Z");
+  const at = (now: Date) => makeDeps({ now: () => now }).deps;
+
+  it("shows nothing with no row, when off, ended or used up; shows the admin's text and the coupon's last day when live", async () => {
+    const { deps } = makeDeps();
+    const coupon = await makeCoupon({ value: 25, endsAt: ENDS, maxUses: 2 });
+    expect(await getOfferBar(deps)).toBeNull(); // a fresh database: no row, no bar
+
+    await setBar({ couponId: coupon.id, enabled: false });
+    expect(await getOfferBar(deps)).toBeNull();
+
+    await setBar({ couponId: coupon.id });
+    expect(await getOfferBar(deps)).toEqual({
+      leadText: "New Year offer:",
+      highlight: "25% off every course",
+      code: coupon.code,
+      lastDay: "15 Jan 2027",
+    });
+    expect((await getOfferBar(at(new Date("2027-01-02T00:00:00Z"))))?.lastDay).toBe("15 Jan");
+    expect(await getOfferBar(at(new Date(ENDS.getTime() - 1)))).not.toBeNull();
+    expect(await getOfferBar(at(ENDS))).toBeNull();
+
+    await db.update(coupons).set({ usedCount: 2 }).where(eq(coupons.id, coupon.id));
+    expect(await getOfferBar(deps)).toBeNull();
+  });
+
+  it("hides the bar, the 'with code' price and the suggestion when its coupon is switched off", async () => {
+    const user = await makeUser();
+    const { deps } = makeDeps();
+    const coupon = await makeCoupon({ value: 25, endsAt: ENDS });
+    await setBar({ couponId: coupon.id });
+    expect(await offerFor("bundle", BUNDLE.slug, deps)).not.toBeNull(); // an all-products coupon works on bundles too
+    ok(await setCouponActive(ADMIN, coupon.id, false));
+    expect(await getOfferBar(deps)).toBeNull();
+    expect(await offerFor("course", COURSE, deps)).toBeNull();
+    expect(ok(await previewCheckout(user, { kind: "course", slug: COURSE }, deps)).offer).toBeNull();
+  });
+
+  it("does not suggest a once-per-person coupon to a learner who used it (D106); others still get it", async () => {
+    const [used, fresh] = [await makeUser(), await makeUser()];
+    const { deps } = makeDeps();
+    const coupon = await makeCoupon({ value: 20, endsAt: ENDS, oncePerLearner: true });
+    await setBar({ couponId: coupon.id });
+    await buy(used, { kind: "course", slug: COURSE, couponCode: coupon.code }, deps);
+
+    const other = { kind: "bundle" as const, slug: BUNDLE.slug };
+    expect(ok(await previewCheckout(used, other, deps)).offer).toBeNull();
+    expect(ok(await previewCheckout(fresh, other, deps)).offer).toMatchObject({ code: coupon.code });
+    // Logged out, nobody is known yet: the suggestion shows (the re-check after the OTP drops it, as for a typed code).
+    expect(ok(await previewCheckout(null, other, deps)).offer).toMatchObject({ code: coupon.code });
+    // The product page's line is the same for everyone.
+    expect(await offerFor("bundle", BUNDLE.slug, deps)).toMatchObject({ code: coupon.code });
+  });
+
+  it("saves as an admin only, and refuses bad text, a missing coupon and a dead or unknown one", async () => {
+    const { deps } = makeDeps();
+    const coupon = await makeCoupon({ endsAt: ENDS });
+    const input: SaveOfferBarInput = {
+      enabled: true,
+      couponId: coupon.id,
+      leadText: "New Year offer:",
+      highlight: "25% off every course",
+    };
+    const refused = (reason: string) => ({ ok: false, code: "invalid_input", reason });
+
+    expect(await saveOfferBar({ role: "learner", userId: "x" }, input, deps)).toEqual({ ok: false, code: "forbidden" });
+    expect(await saveOfferBar(ADMIN, { ...input, leadText: "<b>Sale</b>" }, deps)).toEqual(refused("bad_lead"));
+    expect(await saveOfferBar(ADMIN, { ...input, highlight: "two\nlines" }, deps)).toEqual(refused("bad_highlight"));
+    expect(await saveOfferBar(ADMIN, { ...input, highlight: "x".repeat(41) }, deps)).toEqual(refused("bad_highlight"));
+    expect(await saveOfferBar(ADMIN, { ...input, couponId: null }, deps)).toEqual(refused("coupon_required"));
+    const unknown = "00000000-0000-4000-8000-000000000000";
+    expect(await saveOfferBar(ADMIN, { ...input, couponId: unknown }, deps)).toEqual(refused("coupon_unavailable"));
+    expect(await saveOfferBar(ADMIN, input, at(ENDS))).toEqual(refused("coupon_unavailable")); // ended
+    expect(await db.select().from(offerBar)).toHaveLength(0); // nothing was written
+
+    ok(await setCouponActive(ADMIN, coupon.id, false));
+    expect(await saveOfferBar(ADMIN, input, deps)).toEqual(refused("coupon_unavailable"));
+    // Off keeps the settings, even with a dead coupon.
+    const off = ok(await saveOfferBar(ADMIN, { ...input, enabled: false, leadText: "  Diwali   offer: " }, deps));
+    expect(off.bar).toMatchObject({ enabled: false, couponId: coupon.id, leadText: "Diwali offer:" });
+  });
+
+  it("keeps one row: the last save wins", async () => {
+    const [first, second] = [await makeCoupon({ endsAt: ENDS }), await makeCoupon({ endsAt: ENDS })];
+    await setBar({ couponId: first.id, leadText: "First offer:" });
+    await setBar({ couponId: second.id, leadText: "Second offer:" });
+    const rows = await db.select().from(offerBar);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 1, couponId: second.id, leadText: "Second offer:", updatedBy: ADMIN.userId });
+  });
+
+  it("admin settings: live coupons to pick from, the bar's dead coupon flagged, and the coupons list's badge", async () => {
+    const { deps } = makeDeps();
+    const learner = { role: "learner" as const, userId: "x" };
+    expect(await getOfferBarSettings(learner, deps)).toEqual({ ok: false, code: "forbidden" });
+    expect(ok(await getOfferBarSettings(ADMIN, deps)).bar).toBeNull(); // empty form on a fresh database
+
+    const live = await makeCoupon({ endsAt: ENDS, value: 25, oncePerLearner: true });
+    const limited = await makeCoupon({
+      endsAt: ENDS,
+      kind: "fixed",
+      value: 50000,
+      product: { kind: "course", slug: COURSE },
+    });
+    const usedUp = await makeCoupon({ endsAt: ENDS, maxUses: 1 });
+    await db.update(coupons).set({ usedCount: 1 }).where(eq(coupons.id, usedUp.id));
+    await setBar({ couponId: live.id });
+
+    const settings = ok(await getOfferBarSettings(ADMIN, deps));
+    expect(settings.bar).toMatchObject({ enabled: true, couponId: live.id, leadText: "New Year offer:" });
+    const option = (id: string) => settings.coupons.find((c) => c.id === id);
+    expect(option(live.id)).toMatchObject({
+      discountLabel: "25%",
+      productTitle: null,
+      oncePerLearner: true,
+      usable: true,
+    });
+    expect(option(limited.id)).toMatchObject({
+      discountLabel: "₹500",
+      productTitle: "Python Programming for Beginners",
+      usable: true,
+    });
+    expect(option(usedUp.id)).toBeUndefined();
+    expect(ok(await listCoupons(ADMIN)).barCouponId).toBe(live.id);
+
+    ok(await setCouponActive(ADMIN, live.id, false));
+    expect(ok(await getOfferBarSettings(ADMIN, deps)).coupons[0]).toMatchObject({ id: live.id, usable: false });
+
+    await setBar({ couponId: limited.id, enabled: false });
+    expect(ok(await listCoupons(ADMIN)).barCouponId).toBeNull(); // no badge while the bar is off
+  });
+});
+
+describe("admin purchases list (D104)", () => {
+  const all = { status: "all" as const, q: "", page: 1 };
+
+  it("refuses non-admins", async () => {
+    expect(await listOrdersForAdmin({ role: "learner", userId: "x" }, all)).toEqual({ ok: false, code: "forbidden" });
+  });
+
+  it("lists orders with the buyer name, coupon and status; filters by status and exact search; totals net of refunds", async () => {
+    const { deps } = makeDeps();
+    const before = ok(await listOrdersForAdmin(ADMIN, all, deps)).view.stats;
+
+    const user = await makeUser();
+    const coupon = await makeCoupon({ value: 10 });
+    const paid = await buy(user, { kind: "course", slug: COURSE, couponCode: coupon.code }, deps);
+    const refunded = await buy(user, { kind: "bundle", slug: BUNDLE.slug }, deps);
+    const refundedOrder = await orderRow(refunded.started.orderId);
+    await applyPaymentEvent(
+      event({ type: "refund.processed", paymentRef: refunded.paymentRef, amountPaise: refundedOrder.amountPaise }),
+      deps,
+    );
+    const pending = ok(await startCheckout(await makeUser(), { kind: "course", slug: COURSE }, deps));
+    const paidOrder = await orderRow(paid.started.orderId);
+
+    const byPayment = ok(await listOrdersForAdmin(ADMIN, { ...all, q: paid.paymentRef }, deps)).view;
+    expect(byPayment.total).toBe(1);
+    expect(byPayment.rows[0]).toMatchObject({
+      id: paidOrder.id,
+      buyerName: "Asha Verma",
+      status: "paid",
+      couponCode: coupon.code,
+      discountPaise: paidOrder.discountPaise,
+      amountPaise: paidOrder.amountPaise,
+      paymentRef: paid.paymentRef,
+      dashboardUrl: null, // the fake gateway has no dashboard
+    });
+    expect(paidOrder.discountPaise).toBeGreaterThan(0);
+
+    // A coupon code matches whatever the case; our order id matches too.
+    const byCoupon = ok(await listOrdersForAdmin(ADMIN, { ...all, q: coupon.code.toLowerCase() }, deps)).view;
+    expect(byCoupon.rows.map((r) => r.id)).toEqual([paidOrder.id]);
+    expect(byCoupon.rows[0]!.institutionName).toBeNull(); // an ordinary coupon has no institution
+    const byId = ok(await listOrdersForAdmin(ADMIN, { ...all, q: refundedOrder.id }, deps)).view;
+    expect(byId.rows.map((r) => r.status)).toEqual(["refunded"]);
+
+    const pendingOnly = ok(await listOrdersForAdmin(ADMIN, { ...all, status: "created" }, deps)).view;
+    expect(pendingOnly.rows.map((r) => r.id)).toContain(pending.orderId);
+    expect(pendingOnly.rows.every((r) => r.status === "created")).toBe(true);
+
+    const after = ok(await listOrdersForAdmin(ADMIN, all, deps)).view.stats;
+    expect(after.paidOrders - before.paidOrders).toBe(1);
+    expect(after.netRevenuePaise - before.netRevenuePaise).toBe(paidOrder.amountPaise); // the refund nets to zero
+    expect(after.refundedPaise - before.refundedPaise).toBe(refundedOrder.amountPaise);
+    expect(after.netRevenueLast7DaysPaise - before.netRevenueLast7DaysPaise).toBe(paidOrder.amountPaise);
+  });
+
+  it("links each order to the gateway's dashboard only for the gateway that made it", async () => {
+    const { deps } = makeDeps();
+    const { paymentRef } = await buy(await makeUser(), { kind: "course", slug: COURSE }, deps);
+    const linked = { ...deps, payments: { ...fakePayments, dashboardUrl: () => "https://dashboard.example/pay" } };
+    const row = ok(await listOrdersForAdmin(ADMIN, { ...all, q: paymentRef }, linked)).view.rows[0]!;
+    expect(row.dashboardUrl).toBe("https://dashboard.example/pay");
+    const otherGateway = ok(
+      await listOrdersForAdmin(ADMIN, { ...all, q: paymentRef }, { ...linked, provider: "razorpay" }),
+    );
+    expect(otherGateway.view.rows[0]!.dashboardUrl).toBeNull();
+  });
+});
+
+describe("once-per-person coupons (D106)", () => {
+  const OTHER = "sustainability-esg";
+  const product = (slug: string, couponCode: string) => ({ kind: "course" as const, slug, couponCode });
+
+  it("anyone may use it, but each learner only once", async () => {
+    const coupon = await makeCoupon({ oncePerLearner: true });
+    const [asha, ravi] = [await makeUser(), await makeUser()];
+    const { deps } = makeDeps();
+    expect(ok(await buy(asha, product(COURSE, coupon.code), deps).then((r) => r.confirmed)).status).toBe("paid");
+
+    expect(await previewCheckout(asha, product(OTHER, coupon.code), deps)).toEqual({
+      ok: false,
+      code: "coupon_already_used",
+    });
+    expect(await startCheckout(asha, product(OTHER, coupon.code), deps)).toEqual({
+      ok: false,
+      code: "coupon_already_used",
+    });
+    // Another learner, and the same learner without the code, are fine.
+    expect(ok(await buy(ravi, product(COURSE, coupon.code), deps).then((r) => r.confirmed)).status).toBe("paid");
+    expect((await startCheckout(asha, { kind: "course", slug: OTHER }, deps)).ok).toBe(true);
+    const listed = ok(await listCoupons(ADMIN)).coupons.find((c) => c.id === coupon.id);
+    expect(listed).toMatchObject({ oncePerLearner: true, usedCount: 2 });
+  });
+
+  it("an unpaid order ties the coupon to its product (any age); paying again for that product still works", async () => {
+    const coupon = await makeCoupon({ oncePerLearner: true });
+    const asha = await makeUser();
+    const { deps } = makeDeps();
+    ok(await startCheckout(asha, product(COURSE, coupon.code), deps)); // popup closed, unpaid
+    const nextWeek = makeDeps({ now: () => new Date(NOW.getTime() + 7 * 24 * 60 * 60 * 1000) }).deps;
+    expect(await startCheckout(asha, product(OTHER, coupon.code), nextWeek)).toEqual({
+      ok: false,
+      code: "coupon_already_used",
+    });
+    expect((await startCheckout(asha, product(COURSE, coupon.code), deps)).ok).toBe(true);
+  });
+
+  it("two tabs, two products, one learner, at the same moment: only one order gets the coupon", async () => {
+    const coupon = await makeCoupon({ oncePerLearner: true });
+    const asha = await makeUser();
+    const { deps } = makeDeps();
+    const results = await Promise.all([
+      startCheckout(asha, product(COURSE, coupon.code), deps),
+      startCheckout(asha, product(OTHER, coupon.code), deps),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)).toEqual({ ok: false, code: "coupon_already_used" });
+  });
+
+  it("a logged-out preview prices it (nobody known yet); an ordinary coupon still works twice for one learner", async () => {
+    const once = await makeCoupon({ oncePerLearner: true });
+    const { deps } = makeDeps();
+    expect((await previewCheckout(null, product(COURSE, once.code), deps)).ok).toBe(true);
+
+    const plain = await makeCoupon();
+    const asha = await makeUser();
+    ok(await buy(asha, product(COURSE, plain.code), deps).then((r) => r.confirmed));
+    expect((await startCheckout(asha, product(OTHER, plain.code), deps)).ok).toBe(true);
   });
 });

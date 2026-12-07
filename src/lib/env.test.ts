@@ -22,6 +22,18 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ DATABASE_URL: "x" })).not.toThrow();
     expect(() => parseEnv({ DATABASE_URL: "x", NODE_ENV: "production" })).toThrow(/AUTH_SECRET/);
   });
+  it("needs the phone match key in production only, and refuses a short one (D107)", () => {
+    const prod = {
+      DATABASE_URL: "x",
+      NODE_ENV: "production",
+      AUTH_SECRET: "a".repeat(32),
+      TURNSTILE_SITE_KEY: "s",
+      TURNSTILE_SECRET_KEY: "t",
+    };
+    expect(() => parseEnv(prod)).toThrow(/PHONE_MATCH_KEY: required in production/);
+    expect(() => parseEnv({ ...prod, PHONE_MATCH_KEY: "p".repeat(32) })).not.toThrow();
+    expect(() => parseEnv({ DATABASE_URL: "x", PHONE_MATCH_KEY: "short" })).toThrow(/PHONE_MATCH_KEY/);
+  });
   it("accepts a missing callback alert address, and rejects one that is not an email", () => {
     expect(() => parseEnv({ DATABASE_URL: "x" })).not.toThrow();
     expect(() => parseEnv({ DATABASE_URL: "x", CALLBACK_ALERT_EMAIL: "team@example.com" })).not.toThrow();
@@ -47,6 +59,7 @@ describe("parseEnv", () => {
       VIDEO_BUCKET: "b",
       NODE_ENV: "production",
       AUTH_SECRET: "s".repeat(32),
+      PHONE_MATCH_KEY: "p".repeat(32),
       TURNSTILE_SITE_KEY: "k",
       TURNSTILE_SECRET_KEY: "k",
     };
