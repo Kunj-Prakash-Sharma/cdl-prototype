@@ -9,6 +9,7 @@ One place for **what we depend on**: how outside services are wrapped in code (p
 - Modules import `@/integrations/<name>` only. **Never import a vendor SDK from a module.**
 - The interface is in **our** terms, not the vendor's (e.g. our `PaymentEvent`, not Razorpay's payload).
 - Each wrapper has one real adapter and one `fake` (console/in-memory, for dev and tests). An env var picks the adapter, e.g. `SMS_PROVIDER=fake|msg91`.
+- The `fake` adapter is refused when `NODE_ENV=production` (a real deployment must never run on it silently). A deployed **dev** environment with no vendor keys yet may opt in with `ALLOW_FAKE_ADAPTERS=true` (D109); never set it in real production.
 - Store vendor references as `provider` + `provider_ref` columns, never vendor-specific columns.
 - Do not build a second real adapter until a client actually switches vendor.
 - Keep vendor calls in one place. If a service is not in the table below, do not build a wrapper for it until there is a reason; a plain function in `src/integrations/` that holds all calls to that vendor is enough.
