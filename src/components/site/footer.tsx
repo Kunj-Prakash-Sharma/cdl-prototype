@@ -6,7 +6,7 @@ import { helpline } from "@/config/helpline";
 // V5 footer, single-row form (D91), in the navbar's navy and gold: the wordmark, gold links, a faint gold rule.
 // Privacy, Terms and Refunds links are added when those pages exist.
 const LINKS = [
-  { href: "/#faq", label: "FAQ" },
+  { href: "/help", label: "Help & FAQ" },
   { href: "/learn", label: "Courses" },
 ];
 

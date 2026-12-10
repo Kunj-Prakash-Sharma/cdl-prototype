@@ -148,6 +148,20 @@
       "when": 1796732171226,
       "tag": "0020_purple_garia",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796809638265,
+      "tag": "0021_remarkable_tempest",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796817863951,
+      "tag": "0022_curved_warbird",
+      "breakpoints": true
     }
   ]
 }
