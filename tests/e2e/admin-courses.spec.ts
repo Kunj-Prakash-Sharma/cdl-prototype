@@ -48,11 +48,22 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await expect(dialog.getByLabel("List price (₹)")).toHaveCount(0); // one price only (D100)
       await dialog.getByLabel("Instructor name").fill("Priya Sharma");
 
+      // Priority: 1 to 50, starts at 50, and a value outside the range is refused with a plain message.
+      const priority = dialog.getByLabel("Priority (1 to 50)");
+      await expect(priority).toHaveValue("50");
+      await priority.fill("51");
+      await dialog.getByRole("button", { name: "Create course" }).click();
+      await expect(dialog.getByText("Enter a whole number from 1 to 50.")).toBeVisible();
+      await priority.fill("5");
+
       // Interest chips: strongest first, at most three.
       const interests = dialog.getByTestId("course-interests");
       for (const name of ["Enterprising", "Social", "Conventional"])
         await interests.getByRole("button", { name }).click();
       await expect(interests.getByRole("button", { name: /1\. Enterprising/ })).toHaveAttribute("aria-pressed", "true");
+      await expect(dialog.getByTestId("course-interests-preview")).toContainText(
+        "Enterprising or Social or Conventional",
+      );
       await interests.getByRole("button", { name: "Artistic" }).click(); // a fourth is ignored
       await expect(interests.getByRole("button", { name: "Artistic" })).toHaveAttribute("aria-pressed", "false");
 
@@ -104,6 +115,10 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await expect(page.getByTestId("course-error")).toHaveCount(0);
       await visitorPage.goto(`/learn/${slug}`);
       await expect(visitorPage.getByRole("heading", { level: 1 })).toContainText(title);
+      // The instructor shows quietly under the title ("Taught by"), as plain text.
+      await expect(visitorPage.locator('[data-testid="instructor"]:visible').first()).toHaveText(
+        /Taught by\s*Priya Sharma/,
+      );
       // A published course carries no Draft strip, not even for an admin.
       await page.goto(`/learn/${slug}`);
       await expect(page.getByRole("heading", { level: 1 })).toContainText(title);
@@ -145,6 +160,7 @@ test.describe("admin: add, edit, publish and unpublish a course", () => {
       await visitorPage.goto("/learn");
       const card = visitorPage.locator("article:visible").filter({ has: visitorPage.locator("h3"), hasText: title });
       await expect(card.getByTestId("course-cover")).toHaveAttribute("src", new RegExp(`/covers/${slug}/`));
+      await expect(card.getByTestId("instructor")).toContainText("Priya Sharma"); // the name on the card, no "Taught by"
 
       // Replacing it swaps the image; removing it brings back the generated art.
       await input.setInputFiles({
