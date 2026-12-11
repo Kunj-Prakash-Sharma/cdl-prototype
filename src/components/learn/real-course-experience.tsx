@@ -3,14 +3,19 @@
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Check, Lock, Play } from "lucide-react";
+import { Check, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/misc";
-import { cn, formatClock, formatHours, formatPrice } from "@/lib/format";
+import { cn, formatHours, formatPrice } from "@/lib/format";
 import type { CourseContentView, LessonView, ProgressView, ResourceView } from "@/modules/catalog/types";
+import type { Offer } from "@/modules/commerce/types";
 import { CourseTabs } from "./course-tabs";
+import { LazyCheckoutModal } from "./lazy-checkout-modal";
+import { InstructorByline } from "./instructor-byline";
 import { LessonDetails } from "./lesson-details";
 import { LessonNav, type NavTarget } from "./lesson-nav";
+import { OfferHint } from "./offer-hint";
+import { LessonRowThumb } from "./lesson-row-thumb";
 import { RealPlayer } from "./real-player";
 
 export type RealCourseInfo = {
@@ -20,7 +25,7 @@ export type RealCourseInfo = {
   level: string;
   hours: number;
   price: number;
-  listPrice: number;
+  instructorName: string;
 };
 
 type Props = {
@@ -30,14 +35,38 @@ type Props = {
   resources: ResourceView[];
   loggedIn: boolean;
   owned: boolean;
+  /** Published and priced: the checkout can sell it. False on a draft (only admins see one). */
+  forSale: boolean;
+  /** The offer bar's code, when it is a real coupon that works on this course: "Get it for ₹X with code Y". */
+  offer: Offer | null;
+  /** The bot-check site key for the checkout's OTP step (public, not a secret). */
+  siteKey: string;
   progress: Record<string, ProgressView>;
+  /** Where an owner resumes (the last-touched lesson, T4b). Null: no ticket or no progress, so the first lesson. */
+  resumeLessonId: string | null;
 };
 
 /**
  * V5 course page for a REAL course. Lessons, access and progress arrive from the server (nothing here reads the
- * browser-only demo store). "Buy now" is a disabled placeholder until payments exist.
+ * browser-only demo store). "Unlock full course" (and "Buy to unlock" on a locked lesson) opens the same checkout as a
+ * sample course (docs/specs/payments.md, "Real courses"); after paying, the checkout refreshes the page and `owned`
+ * arrives true.
  */
-export function RealCourseExperience({ course, content, lessons, resources, loggedIn, owned, progress }: Props) {
+export function RealCourseExperience({
+  course,
+  content,
+  lessons,
+  resources,
+  loggedIn,
+  owned,
+  forSale,
+  offer,
+  siteKey,
+  progress,
+  resumeLessonId,
+}: Props) {
+  const [buying, setBuying] = useState(false);
+  const startBuying = useCallback(() => setBuying(true), []);
   const [completed, setCompleted] = useState<Set<string>>(
     () =>
       new Set(
@@ -46,17 +75,23 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
           .map(([id]) => id),
       ),
   );
-  // Opens on the first lesson not finished yet (an owner resumes there); everyone else starts at lesson 1.
+  // Opens on the lesson the learner touched last (`resumeLessonId`, decided on the server); everyone else starts at lesson 1.
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // True only when the "Up next" countdown (or Play now) moved us here: the new lesson then starts by itself.
   const [autoPlay, setAutoPlay] = useState(false);
   const go = useCallback((id: string, auto = false) => {
     setAutoPlay(auto);
     setSelectedId(id);
+    // Keep the chosen lesson in the address (a reload or a shared link opens it). REPLACE, never push: one history entry
+    // per click would make Back step through lessons instead of leaving the course.
+    const url = new URL(window.location.href);
+    url.searchParams.set("lesson", id);
+    window.history.replaceState(window.history.state, "", url);
   }, []);
   // Coming back from the login page: the link carries ?lesson=<id>, so the same lesson opens again (until another is picked).
   const wantedId = useSearchParams().get("lesson");
-  const resume = (owned && lessons.find((l) => !completed.has(l.id))) || lessons[0];
+  // An id in the address that is not one of the lessons this viewer may see (unknown, removed, unpublished) is ignored.
+  const resume = (owned && resumeLessonId ? lessons.find((l) => l.id === resumeLessonId) : undefined) ?? lessons[0];
   const lesson = lessons.find((l) => l.id === (selectedId ?? wantedId)) ?? resume;
   const index = lesson ? lessons.indexOf(lesson) : -1;
   const firstPreview = lessons.find((l) => l.isPreview) ?? lessons[0];
@@ -76,9 +111,13 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
   /** Log in and come back to one lesson (same-site path, checked again by the login page). */
   const lessonLoginHref = (id: string) => `/login?next=${encodeURIComponent(`/learn/${course.slug}?lesson=${id}`)}`;
 
-  const buy = (
+  const buy = forSale ? (
+    <Button onClick={startBuying} className="shrink-0" data-testid="buy-course">
+      Unlock full course
+    </Button>
+  ) : (
     <Button disabled className="shrink-0" data-testid="buy-disabled">
-      Payments coming soon
+      Not for sale yet
     </Button>
   );
 
@@ -110,6 +149,7 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
                 .filter(Boolean)
                 .join(" · ")}
             </p>
+            <InstructorByline name={course.instructorName} lead="Taught by" className="mt-3" />
           </div>
 
           {owned ? (
@@ -123,12 +163,15 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
               <ProgressBar value={pct} tone="brand" aria-label="Course progress" />
             </div>
           ) : (
-            <div className="hidden flex-wrap items-center justify-end gap-x-3.5 gap-y-2.5 md:flex">
-              <span className="font-display text-[32px] leading-none font-medium tracking-[-0.5px] text-ink">
-                {formatPrice(course.price)}
-              </span>
-              <span className="text-[15px] text-muted line-through">{formatPrice(course.listPrice)}</span>
-              {buy}
+            // Phones get the sticky bar at the bottom instead.
+            <div className="hidden flex-col items-end gap-2 md:flex">
+              <div className="flex flex-wrap items-center justify-end gap-x-3.5 gap-y-2.5">
+                <span className="font-display text-[32px] leading-none font-medium tracking-[-0.5px] text-ink">
+                  {formatPrice(course.price)}
+                </span>
+                {buy}
+              </div>
+              {offer && <OfferHint offer={offer} />}
             </div>
           )}
         </div>
@@ -147,6 +190,7 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
               owned={owned}
               loginHref={lessonLoginHref(lesson.id)}
               nextLoginHref={nextLesson ? lessonLoginHref(nextLesson.id) : loginHref}
+              onBuy={forSale ? startBuying : undefined}
               onCompleted={onCompleted}
               next={target(nextLesson)}
               onNext={(auto) => nextLesson && go(nextLesson.id, auto)}
@@ -210,14 +254,14 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
                         data-testid="lesson-row"
                         data-locked={isLocked}
                         className={cn(
-                          "flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-3 text-left transition-colors",
+                          "flex min-h-14 w-full cursor-pointer items-center gap-2.5 rounded-2xl px-2.5 py-2.5 text-left transition-colors",
                           isCurrent ? "bg-brand-50" : "hover:bg-mist",
                         )}
                       >
                         <span
                           aria-hidden
                           className={cn(
-                            "grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold",
+                            "grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold",
                             isDone
                               ? "bg-success-50 text-success"
                               : isCurrent
@@ -226,15 +270,14 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
                           )}
                         >
                           {isDone ? (
-                            <Check className="size-4" strokeWidth={3} />
-                          ) : isLocked ? (
-                            <Lock className="size-3.5" />
+                            <Check className="size-3.5" strokeWidth={3} />
                           ) : isCurrent ? (
-                            <Play className="size-3.5 fill-current" />
+                            <Play className="size-3 fill-current" />
                           ) : (
                             i + 1
                           )}
                         </span>
+                        <LessonRowThumb url={l.thumbnailUrl} durationSec={l.durationSec} locked={isLocked} />
                         <span className="min-w-0 flex-1">
                           <span className="block text-[15px] leading-snug font-semibold text-ink">{l.title}</span>
                           <span className="block text-[13px] text-muted">
@@ -245,7 +288,6 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
                                 : isDone
                                   ? "Completed"
                                   : "Video"}
-                            {l.durationSec ? ` · ${formatClock(l.durationSec)}` : ""}
                           </span>
                         </span>
                       </button>
@@ -258,15 +300,25 @@ export function RealCourseExperience({ course, content, lessons, resources, logg
         </div>
       </main>
 
+      {/* Phones: the purchase card becomes a sticky bottom bar (design-system mobile rule). */}
       {!owned && (
-        <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-line bg-white px-4.5 py-3 md:hidden">
-          <span className="flex flex-col leading-tight">
-            <span className="text-[13px] text-muted line-through">{formatPrice(course.listPrice)}</span>
-            <span className="font-display text-[22px] font-medium text-ink">{formatPrice(course.price)}</span>
-          </span>
-          {buy}
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white px-4.5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] md:hidden">
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex flex-col leading-tight">
+              <span className="font-display text-[22px] font-medium text-ink">{formatPrice(course.price)}</span>
+            </span>
+            {buy}
+          </div>
+          {offer && <OfferHint offer={offer} className="mt-2" />}
         </div>
       )}
+
+      {/* Kept mounted after paying, so the success step stays on screen while the page refreshes to "owned". */}
+      <LazyCheckoutModal
+        product={buying ? { kind: "course", slug: course.slug } : null}
+        onClose={() => setBuying(false)}
+        siteKey={siteKey}
+      />
     </div>
   );
 }

@@ -13,11 +13,13 @@ Update the status and date as items close. When an item closes, record the outco
 | Repo `Kunj-Prakash-Sharma/cdl-prototype` is **public**: recommend making it private before production code lands (no branch protection; team follows branch + PR + green CI) | Kunj | Before real code is pushed | open |
 | How code reaches AWS: CI only checks and builds the image, there is no deploy step. CI runs on PRs into `dev` and pushes to `dev` only; add `main` when there is a release flow | Lead architect | Before first deploy | open |
 | AWS account owner and credits (client's account, or ours with a later handover) | Lead + client | Day 1 | open |
+| Refund tail: after a refund a signed video link already issued still plays for up to 2 hours (D96), a resource link for its short life. Accepted, no code. Say so in the launch notes | Team | Before launch | accepted 2026-12-07 |
 | Database upgrade trigger (single zone → second zone) | CTO / tech lead | Before launch | open |
 | ~~Video quality ladder and default quality~~ | Developers | End of week 1 | **closed 2026-11-19** (D95): client supplies fixed 720p MP4, no ladder |
 | Confirm the vendors and AWS products we assumed but the docs never named: Sentry (error tracking), ECR (image registry), Secrets Manager, CloudWatch, GitHub Actions. See `architecture/integrations.md` | Lead architect | Week 1 | open |
 | IPIP permission page read by Tanu (open to use, commercial use allowed, no attribution asked). Quote in [requirements/item-sources.md](requirements/item-sources.md) | Tanu | Before launch | done 2026-10-30 |
 | Email O\*NET: is commercial use allowed, and which licence covers reworded items? (their pages disagree: CC BY 4.0 vs CC BY-ND). Draft written 2026-10-30. Only needed to upgrade RIASEC to the Mini-IP; no O\*NET wording is copied now | Tanu sends | Not blocking launch | draft ready, not sent |
+| Migration `0011` seeds the two real courses (`interview-modules`, `resume-masterclass-modules`) with placeholder text into every new database, including deployed dev. We want dev to start empty so the admin creates courses fresh. **Do not edit or delete 0011** (it also creates the `courses` and `course_content` tables, and several tests use those slugs: `tests/e2e/admin-courses.spec.ts`, `video-admin.spec.ts`, `learner-lesson-details.spec.ts`, `catalog/*.int.test.ts`). Options: (a) leave it and delete the two rows by hand on dev, (b) a NEW later migration that removes them only when they have no lessons, (c) edit only the two INSERTs out of 0011 and update the tests. Noted 2026-12-07, not decided | Dev team | Before launch | open |
 
 ## Client inputs
 From the Scope of Work. Dates are "to give" unless stated.
@@ -49,7 +51,7 @@ From the Scope of Work. Dates are "to give" unless stated.
 | Legal review: no age gate with many users under 18 (DPDP Act) | client | open |
 | Report personality cards (15) are **DRAFT text** (D72). Copy the client-approved wording from the client sample page into `report-copy.ts` and remove the draft marker before any real learner sees a report | Us | Before launch | open |
 | Persona copy for the 7 personas (D81, D88): names, taglines, 3 strengths and 2 growth areas each. **DRAFT** in `report-copy.ts` until approved | Us + client | Before launch | open |
-| RIASEC-to-course mapping for the 8 V5 sample courses (D86) is temporary; client supplies the real one (#4665) | Client | with the real courses | open |
+| RIASEC-to-course mapping for the 8 V5 sample courses (D86) is temporary; client supplies the real tags per course (#4665). The rule is built (D114, [specs/course-suggestions.md](specs/course-suggestions.md)); client still to confirm 3/2/1 points, top-3 shown, and the flat-profile fallback | Client | with the real courses | open |
 | V5 Home mini-chat (4 own personas) duplicates Discover: recommend replacing it with a "Start discovery" button | Design + client | before the Home build | open |
 | Legal review of the under-18 consent route (D71): the login/terms line telling parents to log in for a learner under 18, and the age-based consent wording on the callback form. Exact wording needs the client's lawyer | client | open |
 
@@ -91,7 +93,7 @@ Config `CHAT_INACTIVITY_MINUTES`, default 30. Client may tune it. (Decision D58.
 **Open items (found while merging; none blocks the merge)**
 | Item | Owner | Needed by | Status |
 |---|---|---|---|
-| **Real (database) courses cannot be bought yet.** Checkout sells sample courses and fixed bundles from `courses.ts` only; real courses keep disabled "coming soon" Buy buttons. To build: price read from `courses.price` at order time (the order already snapshots it), refuse unpublished (D98) and unpriced courses, still grant if a payment lands after an unpublish, check slug clashes between sample and real | Developers | Before launch | open |
+| **Real (database) courses cannot be bought yet.** Checkout sells sample courses and fixed bundles from `courses.ts` only; real courses keep disabled "coming soon" Buy buttons. To build: price read from `courses.price` at order time (the order already snapshots it), refuse unpublished (D98) and unpriced courses, still grant if a payment lands after an unpublish, check slug clashes between sample and real | Developers | Before launch | in progress (2026-12-07): [payments.md, Real courses](specs/payments.md#real-courses-added-2026-12-07) |
 | **Sample courses and sample bundles are sellable in production and have no lessons there** (dev seed only; the catalog lists samples in every environment). A buyer would pay for an empty course. Decide: hide samples and bundles in production, or replace them with real courses before launch (E14-S5) | Owner + client | Before launch | open |
 | **Price display conflict:** real courses still have an admin "List price" and a struck-out price on their page; D100 says one price, no struck-out price. Cards already show one price. Decide: drop the list price from real courses, or relax D100 | Owner | Before real courses are sold | open |
 | **Admin Revoke on a bought course has no warning** and ends all active access, paid included. Build the warning; decide what a refund should do to a manual grant beside it (today: nothing, it stays) | Developers | Before live payments | open |

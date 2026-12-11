@@ -7,7 +7,9 @@ import {
   COURSE_TITLE_MIN,
   INSTRUCTOR_NAME_MAX,
   INSTRUCTOR_NAME_MIN,
+  MAX_PRIORITY,
   MAX_RIASEC_TYPES,
+  MIN_PRIORITY,
   type CourseDetailsField,
   type CourseFieldError,
 } from "@/modules/catalog/course-rules";
@@ -19,6 +21,9 @@ export const COURSE_ERROR_TEXT: Partial<Record<CatalogErrorCode, string>> = {
   not_found: "This course no longer exists. Refresh the page.",
   slug_taken: "That web address is already used by another course. Pick a different one.",
   no_lessons: "Publish at least one lesson first. A course needs one published lesson before learners can see it.",
+  no_interest_tags:
+    "Pick at least one interest first. Without one, no learner's career report would ever suggest this course.",
+  no_price: "Set a price first. A live course needs a price of at least ₹1.",
   unavailable: "Something went wrong on our side. Try again in a moment.",
 };
 
@@ -36,9 +41,9 @@ const FIELD_NAME: Record<CourseDetailsField, string> = {
   category: "a category",
   level: "a level",
   price: "a price",
-  listPrice: "a list price",
   instructorName: "the instructor's name",
   riasecTypes: "interest types",
+  priority: "a priority",
 };
 
 /** The sentence under a field for a rule code from `validateCourseDetails`. */
@@ -53,11 +58,8 @@ export function courseFieldText(field: CourseDetailsField, code: CourseFieldErro
       return field === "riasecTypes"
         ? `Pick at most ${MAX_RIASEC_TYPES} interest types.`
         : `Keep it to ${limits?.max ?? 100} characters or fewer.`;
-    case "list_below_price":
-      return "The list price cannot be lower than the price.";
     case "invalid":
-      return field === "price" || field === "listPrice"
-        ? "Enter a whole number of rupees (0 or more)."
-        : "Pick one of the choices.";
+      if (field === "priority") return `Enter a whole number from ${MIN_PRIORITY} to ${MAX_PRIORITY}.`;
+      return field === "price" ? "Enter a whole number of rupees (0 or more)." : "Pick one of the choices.";
   }
 }

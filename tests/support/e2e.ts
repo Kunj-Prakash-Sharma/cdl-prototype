@@ -1,7 +1,11 @@
 // Helpers for the Playwright tests. They talk to the TEST database only (assertTestDbUrl refuses anything else).
 import { execFileSync } from "node:child_process";
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { CURRENT_QUESTION_SET } from "../../src/modules/chat/question-set";
+import { toResultRow } from "../../src/modules/chat/result";
+import { scoreAttempt } from "../../src/modules/chat/scoring";
+import { variantFor } from "../../src/modules/chat/variants";
 import { assertTestDbUrl } from "./test-db";
 
 /**
@@ -174,8 +178,70 @@ export async function activeAccessByPhone(nationalNumber: string): Promise<strin
 }
 
 /** Removes every access row (active or revoked) of a learner an e2e test made, so nothing is left behind. */
+/** The id of a seeded learner lesson ("E2E learner <suffix>") of a course. */
+export async function seededLessonId(courseSlug: string, suffix: string): Promise<string> {
+  const { rows } = await db().query<{ id: string }>(`select id from lessons where course_slug = $1 and title = $2`, [
+    courseSlug,
+    `${LEARNER_SEED_PREFIX}${suffix}`,
+  ]);
+  if (!rows[0]) throw new Error(`no seeded lesson "${suffix}" in ${courseSlug}`);
+  return rows[0].id;
+}
+
+/**
+ * Writes a learner's progress row for a seeded lesson, as the player would: `msAgo` says how long ago it was touched
+ * (resume opens the lesson touched last), `completed` marks it finished.
+ */
+export async function touchLessonByPhone(
+  nationalNumber: string,
+  courseSlug: string,
+  suffix: string,
+  opts: { msAgo: number; completed?: boolean },
+): Promise<void> {
+  const lessonId = await seededLessonId(courseSlug, suffix);
+  const at = new Date(Date.now() - opts.msAgo);
+  await db().query(
+    `insert into lesson_progress (user_id, lesson_id, position_sec, completed_at, updated_at)
+     select id, $2, 30, $3, $4 from auth_user where "phoneNumber" = $1
+     on conflict (user_id, lesson_id) do update set completed_at = excluded.completed_at, updated_at = excluded.updated_at`,
+    [`+91${nationalNumber}`, lessonId, opts.completed ? at : null, at],
+  );
+}
+
+/** Moves a real e2e course between draft and published (an admin's Publish / Unpublish). */
+export async function setRealCourseState(slug: string, state: "draft" | "published"): Promise<void> {
+  if (!slug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  await db().query(
+    `update courses set state = $2::course_state, published_at = case when $2::course_state = 'published' then now() else null end where slug = $1`,
+    [slug, state],
+  );
+}
+
+/** Like `grantAccessByPhone`, but as a PURCHASE (what a paid order leaves): the admin's Revoke then warns about the refund. */
+export async function grantPurchaseAccessByPhone(nationalNumber: string, slug: string): Promise<void> {
+  if (!slug.startsWith("e2e-") && slug !== "ux-design-essentials") throw new Error("e2e course slugs start with e2e-");
+  const { rows } = await db().query<{ id: string }>(`select id from auth_user where "phoneNumber" = $1`, [
+    `+91${nationalNumber}`,
+  ]);
+  const userId = rows[0]?.id;
+  if (!userId) throw new Error(`no user with phone ${nationalNumber}`);
+  // A purchase always has its paid order (a database check says so).
+  const { rows: order } = await db().query<{ id: string }>(
+    `insert into orders (user_id, product_kind, product_slug, product_title, course_slugs, price_paise, amount_paise, provider, status)
+     values ($1, 'course', $2, 'E2E seeded purchase', array[$2]::text[], 49900, 49900, 'fake', 'paid') returning id`,
+    [userId, slug],
+  );
+  await db().query(
+    `insert into entitlements (user_id, course_slug, source, order_id) values ($1, $2, 'purchase', $3)`,
+    [userId, slug, order[0]!.id],
+  );
+}
+
 export async function removeAccessByPhone(nationalNumber: string): Promise<void> {
   await db().query(`delete from entitlements where user_id in (select id from auth_user where "phoneNumber" = $1)`, [
+    `+91${nationalNumber}`,
+  ]); // Seeded purchases leave an order behind: orders restrict deleting their user.
+  await db().query(`delete from orders where user_id in (select id from auth_user where "phoneNumber" = $1)`, [
     `+91${nationalNumber}`,
   ]);
 }
@@ -298,6 +364,24 @@ export async function resetOfferBar(): Promise<void> {
 }
 
 /**
+ * Removes every FAQ item and the contact row (E11-S4). Both are shared by the whole site, so the spec that edits them
+ * clears them before and after: a failed run must never leave odd questions on the home page of later tests.
+ */
+export async function resetHelpContent(): Promise<void> {
+  await db().query("delete from faq_items");
+  await db().query("delete from support_contact");
+}
+
+/** The learner's saved profile name and contact email, read straight from the database (E11-S3). */
+export async function profileOf(nationalNumber: string): Promise<{ name: string; contactEmail: string | null }> {
+  const { rows } = await db().query(
+    `select name, "contactEmail" as "contactEmail" from auth_user where "phoneNumber" = $1`,
+    [`+91${nationalNumber}`],
+  );
+  return rows[0];
+}
+
+/**
  * Pretends the helpline-stop cooldown has run out (this learner's stops are moved back an hour; other learners', such as
  * the same test in the other project running at the same time, are left alone), so "Start again" can be tested
  * without waiting. The server measures the cooldown from the saved time, so this is the same as really waiting.
@@ -368,6 +452,15 @@ export async function seedWorkbenchLessons(courseSlug: string): Promise<void> {
   await withVideo(await insert("WB trashed soon", 4, { described: true, deletedDaysAgo: 29 }));
 }
 
+/** Makes the course live with exactly ONE live lesson ("WB complete" from `seedWorkbenchLessons`). */
+export async function makeCourseLiveWithOneLesson(courseSlug: string): Promise<void> {
+  if (!courseSlug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
+  await db().query(`update lessons set published_at = now() where course_slug = $1 and title = 'WB complete'`, [
+    courseSlug,
+  ]);
+  await db().query(`update courses set state = 'published', published_at = now() where slug = $1`, [courseSlug]);
+}
+
 /** A lesson added behind the page's back, as another admin would (the test page does not know about it yet). */
 export async function seedExtraLesson(courseSlug: string, title: string): Promise<void> {
   if (!courseSlug.startsWith("e2e-")) throw new Error("e2e course slugs start with e2e-");
@@ -375,4 +468,85 @@ export async function seedExtraLesson(courseSlug: string, title: string): Promis
     `insert into lessons (course_slug, title, position) values ($1, $2, (select coalesce(max(position), 0) + 1 from lessons where course_slug = $1))`,
     [courseSlug, title],
   );
+}
+
+/**
+ * Gives a logged-in learner a finished quiz without clicking through 26 answers (about 25 seconds): the same rows the
+ * app writes when the last answer is saved. Answers are chosen like the browser helpers do (the age is the second
+ * basics question, every scored answer is `varied`), the result comes from the app's own pure scoring, and an open
+ * attempt (made by logging in and answering the status question) is finished instead of a second one being added.
+ * Use it in tests that need "a learner who has a report"; keep the click-through in the tests about the quiz itself.
+ */
+export async function seedCompletedAttempt(nationalNumber: string, ageIndex = 0): Promise<void> {
+  const set = CURRENT_QUESTION_SET;
+  const client = await db().connect();
+  try {
+    await client.query("begin");
+    const user = await client.query<{ id: string }>(`select id from auth_user where "phoneNumber" = $1`, [
+      `+91${nationalNumber}`,
+    ]);
+    const userId = user.rows[0]?.id;
+    if (!userId) throw new Error(`seedCompletedAttempt: +91${nationalNumber} has not logged in yet`);
+    // The name the learner would have typed: the report and the callback form need a profile name.
+    await client.query(`update auth_user set name = 'Asha' where id = $1 and name = ''`, [userId]);
+
+    const open = await client.query<{ id: string }>(
+      `select id from chat_attempts where user_id = $1 and status = 'in_progress'`,
+      [userId],
+    );
+    const attemptId = open.rows[0]?.id ?? randomUUID();
+    if (!open.rows[0]) {
+      await client.query(
+        `insert into chat_attempts (id, user_id, set_version, status) values ($1, $2, $3, 'in_progress')`,
+        [attemptId, userId, set.version],
+      );
+    }
+
+    const answers: Record<string, number> = {};
+    set.items.forEach((item, i) => (answers[item.id] = (i % 5) + 1));
+    const rows: { questionId: string; variantId: string | null; value: number }[] = [
+      ...set.basics.map((basic, i) => ({ questionId: basic.id, variantId: null, value: i === 1 ? ageIndex : 0 })),
+      ...set.items.map((item) => ({
+        questionId: item.id,
+        variantId: variantFor(attemptId, item).id,
+        value: answers[item.id]!,
+      })),
+    ];
+    for (const row of rows) {
+      await client.query(
+        `insert into chat_answers (attempt_id, question_id, variant_id, value) values ($1, $2, $3, $4)
+         on conflict (attempt_id, question_id) do update set value = excluded.value, variant_id = excluded.variant_id`,
+        [attemptId, row.questionId, row.variantId, row.value],
+      );
+    }
+
+    const score = scoreAttempt(answers, set);
+    if (score.status !== "ok")
+      throw new Error(`seedCompletedAttempt: the chosen answers do not score (${score.status})`);
+    const result = toResultRow(attemptId, set, score);
+    await client.query(
+      `update chat_attempts set status = 'completed', last_answer_at = now(), completed_at = now() where id = $1`,
+      [attemptId],
+    );
+    await client.query(
+      `insert into chat_results (attempt_id, set_version, report_version, scores, holland, holland_close, flat, stage_status)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        attemptId,
+        result.setVersion,
+        result.reportVersion,
+        JSON.stringify(result.scores),
+        result.holland,
+        result.hollandClose,
+        result.flat,
+        JSON.stringify(result.stageStatus),
+      ],
+    );
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback");
+    throw err;
+  } finally {
+    client.release();
+  }
 }

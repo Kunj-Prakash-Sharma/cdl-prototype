@@ -37,7 +37,7 @@ test.describe("learner page: lesson description, skills and files", () => {
   test.beforeAll(() => seedLearnerLessons(COURSE));
   test.afterAll(() => removeLearnerSeed(COURSE));
 
-  test("a free lesson shows text, skills and files; a visitor must log in to download", async ({ page }) => {
+  test("a free lesson shows text, skills and files; a visitor must log in to download @smoke", async ({ page }) => {
     await page.goto(`/learn/${COURSE}`);
     const details = page.getByTestId("lesson-details");
     await expect(details.getByTestId("lesson-description")).toContainText("Line two of the free lesson");
@@ -65,7 +65,7 @@ test.describe("learner page: lesson description, skills and files", () => {
     expect(overflow).toBe(false);
   });
 
-  test("a visitor on a paid lesson sees a login panel that returns to that lesson; a logged-in learner sees Buy", async ({
+  test("a visitor on a paid lesson sees a login panel that returns to that lesson; a logged-in learner sees Buy @smoke", async ({
     page,
   }) => {
     await page.goto(`/learn/${COURSE}`);
@@ -88,8 +88,48 @@ test.describe("learner page: lesson description, skills and files", () => {
     // Back on the same lesson, now logged in without the course: the Buy panel (unchanged), not the login panel.
     await expect(page).toHaveURL(new RegExp(`/learn/${COURSE}\\?lesson=`));
     await expect(row(page, "E2E learner paid")).toHaveAttribute("aria-current", "true");
-    await expect(page.getByTestId("player-locked")).toContainText("Buy to unlock — coming soon");
+    await expect(page.getByTestId("player-locked").getByTestId("player-buy")).toBeEnabled();
+    await expect(page.getByTestId("player-locked")).toContainText("Buy to unlock");
     await expect(page.getByTestId("player-login")).toHaveCount(0);
+  });
+
+  // docs/specs/payments.md, "Real courses": the same checkout as a sample course, with the fake gateway.
+  test("a logged-in learner buys the course from a paid lesson; the lesson then plays and the course is in My Learning", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await page.goto(`/learn/${COURSE}`);
+    await row(page, "E2E learner paid").click();
+    await page.getByTestId("player-login").getByRole("link", { name: "Log in" }).click();
+    await enterCode(page, await requestCode(page, newLearnerPhone()));
+    await expect(page).toHaveURL(new RegExp(`/learn/${COURSE}\\?lesson=`));
+
+    // A click before hydration does nothing, and the checkout's code loads on demand: click only while it is not open,
+    // so a second click never lands on its backdrop.
+    const dialog = page.getByRole("dialog");
+    await expect(async () => {
+      if (!(await dialog.isVisible())) await page.getByTestId("player-buy").click({ timeout: 2000 });
+      await expect(dialog).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+    await expect(page.getByTestId("checkout-pay")).toBeVisible({ timeout: 15_000 });
+    const buyer = page.getByTestId("checkout-buyer");
+    await buyer.getByLabel("Full name").fill("Asha Verma"); // a new learner: name and email first (D101)
+    await buyer.getByLabel("Email").fill("asha@example.com");
+    await page.getByTestId("checkout-pay").click();
+    await expect(page.getByTestId("checkout-success")).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+
+    // Owned now (the checkout refreshed the page): the paid lesson plays and nothing is for sale.
+    await expect(page.getByTestId("player-locked")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByTestId("real-player")).toBeVisible();
+    await expect(row(page, "E2E learner paid")).toHaveAttribute("data-locked", "false");
+    await expect(page.getByTestId("buy-course")).toHaveCount(0);
+
+    await page.goto("/my-self");
+    const card = page.getByRole("article").filter({ has: page.locator(`a[href^="/learn/${COURSE}"]`) });
+    await expect(card).toContainText("Enrolled", { timeout: 15_000 });
+    // An owned real course shows where the learner is (T4c): "Start learning" until a lesson is finished, then "Continue".
+    await expect(card).toContainText(/Start learning|Continue learning/);
   });
 
   // The fake video provider gives a URL the test browser cannot decode, so "the video ended" is sent by hand.
@@ -115,6 +155,21 @@ test.describe("learner page: lesson description, skills and files", () => {
     await tabs.getByRole("tab", { name: /Resources/ }).press("ArrowLeft");
     await expect(tabs.getByRole("tab", { name: "Overview" })).toBeFocused();
     await expect(tabs.getByTestId("course-description")).toBeVisible();
+  });
+
+  test("every lesson row shows a thumbnail, like a playlist; a locked lesson's is dimmed with a lock", async ({
+    page,
+  }) => {
+    await page.goto(`/learn/${COURSE}`);
+    const rows = page.getByTestId("lesson-row");
+    await expect(rows.first()).toBeVisible();
+    const count = await rows.count();
+    expect(count).toBeGreaterThan(1);
+    await expect(page.getByTestId("lesson-row-thumb")).toHaveCount(count);
+    // The seeded lessons have no picture yet, so the tile shows its play icon; the paid lesson is locked for a visitor.
+    await expect(row(page, "E2E learner paid").getByTestId("lesson-row-thumb")).toBeVisible();
+    await expect(row(page, "E2E learner paid")).toHaveAttribute("data-locked", "true");
+    await expect(row(page, "E2E learner free two")).toHaveAttribute("data-locked", "false");
   });
 
   test("the previous/next bar shows titles, dims the ends and marks a locked next lesson", async ({ page }) => {
@@ -154,7 +209,7 @@ test.describe("learner page: lesson description, skills and files", () => {
     await expect.poll(() => page.locator("video").evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true);
   });
 
-  test("the player's own controls: play, speed, mute, seek, keys, full screen, idle fade, no download", async ({
+  test("the player's own controls: play, speed, mute, seek, keys, full screen, idle fade, no download @smoke", async ({
     page,
   }) => {
     await page.goto(`/learn/${COURSE}`);
@@ -317,7 +372,7 @@ test.describe("a database course on the public pages", () => {
     await removeRealCourse(DRAFT);
   });
 
-  test("a published database course opens, shows its lessons and no placeholder text", async ({ page }) => {
+  test("a published database course opens, shows its lessons and no placeholder text @smoke", async ({ page }) => {
     await page.goto(`/learn/${LIVE}`);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("E2E Live Course");
     await expect(page.getByTestId("lesson-row")).toHaveCount(4);
@@ -362,6 +417,23 @@ test.describe("a database course on the public pages", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "E2E Live Course" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "E2E Draft Course" })).toHaveCount(0);
+  });
+
+  test("a published database course's card has Buy now, which opens the checkout in place", async ({ page }) => {
+    await page.goto("/learn");
+    const card = page.locator("article:visible").filter({ hasText: "E2E Live Course" });
+    await expect(card.getByText("View course")).toHaveCount(0);
+    // A click before hydration does nothing, and the checkout's code loads on demand: click only while it is not open.
+    const dialog = page.getByRole("dialog");
+    await expect(async () => {
+      if (!(await dialog.isVisible())) {
+        await card.getByRole("button", { name: "Buy E2E Live Course" }).click({ timeout: 2000 });
+      }
+      await expect(dialog).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+    await expect(page.getByTestId("checkout-total")).toHaveText("₹499", { timeout: 15_000 }); // seedRealCourse's price
+    await expect(dialog).toContainText("E2E Live Course");
+    await expect(page).toHaveURL(/\/learn$/);
   });
 
   test("a learner who bought a course that is now unpublished sees 'not available right now', not a lost page", async ({

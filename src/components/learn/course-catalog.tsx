@@ -11,6 +11,7 @@ import { BundleCard } from "./bundle-card";
 import type { CheckoutProduct } from "./checkout-modal";
 import { LazyCheckoutModal } from "./lazy-checkout-modal";
 import { CourseCard } from "./course-card";
+import { useSamplesForSale } from "./sales-context";
 
 /**
  * `all` arrives from the server already in catalog order (published real courses first, then the samples).
@@ -27,6 +28,7 @@ export function CourseCatalog({
   siteKey: string;
 }) {
   const [checkout, setCheckout] = useState<CheckoutProduct | null>(null);
+  const samplesOn = useSamplesForSale();
   const [category, setCategory] = useState<CourseCategory | "All">("All");
   const [query, setQuery] = useState("");
 
@@ -61,15 +63,15 @@ export function CourseCatalog({
         <div className="mx-auto max-w-7xl px-4.5 pt-9 pb-16 sm:px-6">
           {/* Personal "Recommended for you" courses come from the saved report once the catalog module exists
               (row 9). Until then everyone sees the way into the chat. */}
-          <div className="mb-12 flex flex-col items-start gap-5 rounded-[22px] bg-ink p-6 text-white sm:flex-row sm:items-center sm:p-8">
+          <div className="mb-12 flex flex-col items-start gap-5 rounded-[22px] bg-brand-700 p-6 text-white sm:flex-row sm:items-center sm:p-8">
             <GuideAvatar size="lg" />
             <div className="flex-1">
               <h2 className="font-display text-xl font-normal">Not sure where to start?</h2>
-              <p className="mt-1 text-sm text-white/70">
+              <p className="mt-1 text-sm text-brand-200">
                 Take the free career discovery and get a learning path built around your strengths.
               </p>
             </div>
-            <ButtonLink href="/discover" variant="light">
+            <ButtonLink href="/discover" variant="sun">
               Discover my path <ArrowRight className="size-4" aria-hidden />
             </ButtonLink>
           </div>
@@ -142,21 +144,26 @@ export function CourseCatalog({
             </div>
           )}
 
-          {/* Fixed bundles (D86). SAMPLE bundles and prices until the client gives the real ones. */}
-          <section aria-labelledby="bundles-heading" className="mt-16">
-            <p className="text-[13px] font-bold tracking-[1.4px] text-brand-600 uppercase">Bundles</p>
-            <h2
-              id="bundles-heading"
-              className="mt-2 mb-5.5 font-display text-[clamp(26px,3vw,36px)] leading-[1.1] font-normal tracking-[-1px] text-ink"
-            >
-              Learn more, <span className="text-brand-600">pay less.</span>
-            </h2>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-4.5">
-              {BUNDLES.map((b) => (
-                <BundleCard key={b.slug} bundle={b} onBuy={() => setCheckout({ kind: "bundle", slug: b.slug })} />
-              ))}
-            </div>
-          </section>
+          {/* Bundles are sample content: not shown where samples cannot be bought (T3a). */}
+          {samplesOn && (
+            <>
+              {/* Fixed bundles (D86). SAMPLE bundles and prices until the client gives the real ones. */}
+              <section aria-labelledby="bundles-heading" className="mt-16">
+                <p className="text-[13px] font-bold tracking-[1.4px] text-brand-600 uppercase">Bundles</p>
+                <h2
+                  id="bundles-heading"
+                  className="mt-2 mb-5.5 font-display text-[clamp(26px,3vw,36px)] leading-[1.1] font-normal tracking-[-1px] text-ink"
+                >
+                  Learn more, <span className="text-brand-600">pay less.</span>
+                </h2>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-4.5">
+                  {BUNDLES.map((b) => (
+                    <BundleCard key={b.slug} bundle={b} onBuy={() => setCheckout({ kind: "bundle", slug: b.slug })} />
+                  ))}
+                </div>
+              </section>
+            </>
+          )}
 
           {/* Phase 2 teaser */}
           <div className="mt-16 grid gap-4 md:grid-cols-2">

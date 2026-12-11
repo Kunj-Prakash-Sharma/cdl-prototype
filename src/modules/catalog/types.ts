@@ -14,6 +14,9 @@ export type CatalogErrorCode =
   | "incomplete" // publish needs a description and at least one skill
   | "slug_taken" // a course with this slug already exists (real or sample)
   | "no_lessons" // a course can be published only with at least one published lesson
+  | "no_price" // a live course needs a price of at least 1 rupee
+  | "no_interest_tags" // a course needs at least one interest tag to be published (else no report suggests it)
+  | "last_published_lesson" // would leave a published course with no published lesson
   | "too_many_resources" // a lesson holds at most 10 resource files
   | "file_type_not_allowed" // not one of the allowed resource types, or the declared type does not match
   | "file_too_large" // over the resource size limit
@@ -40,9 +43,14 @@ export type LessonView = {
   skills: string[];
   /** True for a lesson that has no description or no skill yet (made before those became required). */
   needsContent: boolean;
-  // Admin-only extras (docs/specs/admin-redesign.md). Learner lists always carry the empty values: null, null, 0, 0.
-  /** A signed 1-hour link to the live video's thumbnail, or null (no thumbnail: the page shows a placeholder). */
+  /**
+   * A signed 1-hour link to the lesson's thumbnail (the picture the admin chose, else the frame captured from the live
+   * video), or null (the page shows a placeholder). Learners get it too (the lesson list shows pictures).
+   */
   thumbnailUrl: string | null;
+  // Admin-only extras (docs/specs/admin-redesign.md). Learner lists always carry the empty values: null, 0, 0, 0, false.
+  /** True when `thumbnailUrl` is a picture the admin chose (so "Use video frame" has something to reset). */
+  hasCustomThumbnail: boolean;
   /** ISO: when the last previous video of this lesson is erased (latest `replaced_at` + 7 days, files still there). */
   olderVideoUntil: string | null;
   /** Ready uploads that are not live, counted the way the Previous versions dialog lists them (expired ones too). */
@@ -134,9 +142,12 @@ export type CourseSummary = {
   /** Published lessons (a sample course: its demo lessons). */
   lessonCount: number;
   price: number;
-  listPrice: number;
   instructorName: string;
   riasecTypes: RiasecType[];
+  /** Suggestion tie-break, 1 to 50 for a real course (lower first). A sample course sits after every real one (1000 +). */
+  priority: number;
+  /** When a real course went live, in epoch milliseconds (0 for a draft or a sample course). Final tie-break: newer first. */
+  publishedAt: number;
   /** For catalog search: a sample course's own skills, or a real course's computed skills (published lessons, max 12). */
   skills: string[];
   coverUrl: string | null; // a short-lived signed link (step 5); null until the cover feature exists or when there is none

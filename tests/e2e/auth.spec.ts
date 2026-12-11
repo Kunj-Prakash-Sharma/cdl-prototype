@@ -52,7 +52,7 @@ async function logOut(page: Page) {
 }
 
 test.describe("login", () => {
-  test("a learner logs in, lands on the chat start, and logs out again", async ({ page }) => {
+  test("a learner logs in, lands on the chat start, and logs out again @smoke", async ({ page }) => {
     await signIn(page, newLearnerPhone());
     await expect(page).toHaveURL(/\/discover$/);
 
@@ -142,7 +142,7 @@ test.describe("guards", () => {
     { path: "/admin/users", secret: "newest first" },
   ];
 
-  test("a forged session cookie never shows a protected page", async ({ page, context, request, baseURL }) => {
+  test("a forged session cookie never shows a protected page @smoke", async ({ page, context, request, baseURL }) => {
     const forged = "better-auth.session_token=forged-value.forged-signature";
     await context.addCookies([
       { name: "better-auth.session_token", value: "forged-value.forged-signature", url: baseURL! },
@@ -159,7 +159,7 @@ test.describe("guards", () => {
     }
   });
 
-  test("a logged-out visitor is redirected by the proxy before anything renders", async ({ request }) => {
+  test("a logged-out visitor is redirected by the proxy before anything renders @smoke", async ({ request }) => {
     for (const { path } of protectedPages) {
       const res = await request.get(path, { maxRedirects: 0 });
       expect(res.status(), path).toBe(307);
@@ -169,7 +169,7 @@ test.describe("guards", () => {
 });
 
 test.describe("admin", () => {
-  test("a learner who opens /admin is sent home and sees nothing", async ({ page }) => {
+  test("a learner who opens /admin is sent home and sees nothing @smoke", async ({ page }) => {
     await signIn(page, newLearnerPhone());
     await expect(page).toHaveURL(/\/discover$/);
     // the raw response (no browser): not even the admin shell may be sent to a learner. The service re-checks the

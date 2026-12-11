@@ -39,6 +39,9 @@ export const lessons = pgTable(
       .default(sql`'{}'::text[]`),
     // No foreign key: lessons and videos would point at each other. The service sets it inside a transaction.
     currentVideoId: uuid("current_video_id"),
+    // A picture the admin chose for this lesson. Set = shown instead of the frame captured from the video, and it stays
+    // when the video is replaced. Null = use the video's own frame (docs/specs/admin-redesign.md).
+    customThumbnailKey: text("custom_thumbnail_key"),
     publishedAt: timestamp("published_at", { withTimezone: true }), // null = draft
     // Set = in Trash: hidden from learners at once, kept 30 days, then erased (docs/specs/course-content.md).
     // Every list, count and progress calculation must filter `deleted_at is null`.
@@ -156,12 +159,13 @@ export const courses = pgTable("courses", {
   category: text("category").notNull(), // one of CATEGORIES (checked by the service)
   level: text("level").notNull(), // Beginner or Intermediate (checked by the service)
   price: integer("price").notNull(), // whole rupees
-  listPrice: integer("list_price").notNull(), // the struck-through price, never below `price`
+  listPrice: integer("list_price").notNull(), // UNUSED since D100 (one price). Still NOT NULL, so the repo writes it as a copy of `price`; nothing reads it.
   instructorName: text("instructor_name").notNull(), // a person's name (PII), shown publicly on the course by design
   riasecTypes: text("riasec_types")
     .array()
     .notNull()
-    .default(sql`'{}'::text[]`), // strongest first, max 3; empty = never suggested
+    .default(sql`'{}'::text[]`), // strongest first, max 3; a course needs at least one to be published
+  priority: integer("priority").notNull().default(50), // 1 to 50, lower shows first; only breaks ties between equal matches (docs/specs/course-suggestions.md)
   coverKey: text("cover_key"), // storage key of the optional cover image
   state: courseState("state").notNull().default("draft"),
   publishedAt: timestamp("published_at", { withTimezone: true }),

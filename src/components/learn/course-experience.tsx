@@ -11,19 +11,21 @@ import {
   Layers,
   Lock,
   Play,
-  Tag,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProgressBar } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
+import { InstructorByline } from "./instructor-byline";
 import { allLessons, getCourse, type Course, type ResourceType } from "@/modules/catalog/courses";
-import { cn, formatMinutes, formatPaise, formatPrice } from "@/lib/format";
+import { cn, formatMinutes, formatPrice } from "@/lib/format";
 import { actions, useAppState } from "@/lib/store";
 import type { Bundle } from "@/modules/catalog/service";
 import type { Offer } from "@/modules/commerce/types";
 import { BundleCard } from "./bundle-card";
 import { LazyCheckoutModal } from "./lazy-checkout-modal";
+import { OfferHint } from "./offer-hint";
+import { DEMO_NOT_FOR_SALE, useSamplesForSale } from "./sales-context";
 import { VideoPlayer } from "./video-player";
 
 const RESOURCE_ICON: Record<ResourceType, LucideIcon> = {
@@ -96,10 +98,13 @@ export function CourseExperience({
     actions.completeLesson(slug, lesson.id);
   }, [owned, slug, lesson.id]);
 
-  const unlockButton = (
+  const samplesOn = useSamplesForSale();
+  const unlockButton = samplesOn ? (
     <Button onClick={() => setCheckout({ kind: "course", slug })} className="shrink-0">
       Unlock full course
     </Button>
+  ) : (
+    <span className="shrink-0 text-sm font-semibold text-muted">{DEMO_NOT_FOR_SALE}</span>
   );
 
   return (
@@ -120,6 +125,7 @@ export function CourseExperience({
             <p className="text-[15px] text-muted">
               {lessons.length} lessons · {course.hours} hrs · {course.level} · Video course, watch anytime
             </p>
+            <InstructorByline name={course.instructor.name} lead="Taught by" className="mt-3" />
           </div>
 
           {!hydrated ? null : owned ? (
@@ -163,7 +169,7 @@ export function CourseExperience({
                 hasNext={index < lessons.length - 1}
                 onComplete={onComplete}
                 onNext={() => select(lessons[index + 1].id)}
-                onUnlock={() => setCheckout({ kind: "course", slug })}
+                onUnlock={samplesOn ? () => setCheckout({ kind: "course", slug }) : undefined}
                 onPreview={() => select(firstPreview.id)}
               />
             </div>
@@ -406,7 +412,7 @@ export function CourseExperience({
                 })}
               </div>
             </div>
-            {hydrated && !owned && bundles.length > 0 && (
+            {hydrated && !owned && samplesOn && bundles.length > 0 && (
               <section aria-labelledby="bundle-heading" className="mt-5 flex flex-col gap-3">
                 <h2 id="bundle-heading" className="px-1 font-display text-[22px] font-normal text-ink">
                   Save with the <span className="text-brand-600">bundle</span>
@@ -435,22 +441,6 @@ export function CourseExperience({
 
       <LazyCheckoutModal product={checkout} onClose={() => setCheckout(null)} siteKey={siteKey} />
     </div>
-  );
-}
-
-/** "Get it for ₹X with code Y": a hint only. The code is applied at checkout, never automatically (D84). */
-function OfferHint({ offer, className }: { offer: Offer; className?: string }) {
-  return (
-    <p
-      data-testid="offer-hint"
-      className={cn("flex items-center gap-1.5 text-[13px] leading-snug text-success", className)}
-    >
-      <Tag className="size-3.5 shrink-0" aria-hidden />
-      <span>
-        Get it for <strong className="font-bold">{formatPaise(offer.amountPaise)}</strong> with code{" "}
-        <strong className="font-bold tracking-wide">{offer.code}</strong>
-      </span>
-    </p>
   );
 }
 

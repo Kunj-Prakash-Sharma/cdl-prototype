@@ -47,7 +47,7 @@ export function UserMenu({ session }: { session: SessionView }) {
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="Account menu"
-        className="grid size-11 place-items-center rounded-full bg-brand-100 text-brand-700 hover:bg-brand-200"
+        className="grid size-11 place-items-center rounded-full bg-brand-800 text-sun-500 hover:bg-brand-900"
       >
         <UserRound className="size-5" aria-hidden />
       </button>
@@ -71,6 +71,22 @@ export function UserMenu({ session }: { session: SessionView }) {
             className="flex h-11 items-center rounded-xl px-3 text-sm font-medium text-ink hover:bg-mist"
           >
             My Learning
+          </Link>
+          <Link
+            role="menuitem"
+            href="/my-self/profile"
+            onClick={() => setOpen(false)}
+            className="flex h-11 items-center rounded-xl px-3 text-sm font-medium text-ink hover:bg-mist"
+          >
+            Profile
+          </Link>
+          <Link
+            role="menuitem"
+            href="/help"
+            onClick={() => setOpen(false)}
+            className="flex h-11 items-center rounded-xl px-3 text-sm font-medium text-ink hover:bg-mist"
+          >
+            Help
           </Link>
           {session.role === "admin" && (
             <Link

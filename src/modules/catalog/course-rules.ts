@@ -12,6 +12,10 @@ export const INSTRUCTOR_NAME_MIN = 2;
 export const INSTRUCTOR_NAME_MAX = 60;
 export const COURSE_PRICE_MAX = 100_000; // whole rupees
 export const MAX_RIASEC_TYPES = 3;
+/** Suggestion priority (docs/specs/course-suggestions.md): 1 is shown first. It only breaks ties between equal matches. */
+export const MIN_PRIORITY = 1;
+export const MAX_PRIORITY = 50;
+export const DEFAULT_PRIORITY = 50;
 
 export const COURSE_LEVELS = ["Beginner", "Intermediate"] as const;
 export type CourseLevel = (typeof COURSE_LEVELS)[number];
@@ -67,9 +71,9 @@ export type CourseDetailsInput = {
   category: unknown;
   level: unknown;
   price: unknown;
-  listPrice: unknown;
   instructorName: unknown;
   riasecTypes?: unknown;
+  priority?: unknown;
 };
 
 export type CourseDetails = {
@@ -78,13 +82,13 @@ export type CourseDetails = {
   category: CourseCategory;
   level: CourseLevel;
   price: number;
-  listPrice: number;
   instructorName: string;
   riasecTypes: RiasecType[];
+  priority: number;
 };
 
 export type CourseDetailsField = keyof CourseDetails;
-export type CourseFieldError = "required" | "too_short" | "too_long" | "invalid" | "list_below_price";
+export type CourseFieldError = "required" | "too_short" | "too_long" | "invalid";
 export type CourseDetailsResult =
   { ok: true; details: CourseDetails } | { ok: false; errors: Partial<Record<CourseDetailsField, CourseFieldError>> };
 
@@ -96,6 +100,9 @@ function text(value: unknown, min: number, max: number): { value: string } | { e
   if (v.length > max) return { error: "too_long" };
   return { value: v };
 }
+
+const isPriority = (n: unknown): n is number =>
+  typeof n === "number" && Number.isInteger(n) && n >= MIN_PRIORITY && n <= MAX_PRIORITY;
 
 const isPrice = (n: unknown): n is number =>
   typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= COURSE_PRICE_MAX;
@@ -120,8 +127,6 @@ export function validateCourseDetails(input: CourseDetailsInput): CourseDetailsR
   if (!level) errors.level = "invalid";
 
   if (!isPrice(input.price)) errors.price = "invalid";
-  if (!isPrice(input.listPrice)) errors.listPrice = "invalid";
-  else if (isPrice(input.price) && input.listPrice < input.price) errors.listPrice = "list_below_price";
 
   let riasecTypes: RiasecType[] = [];
   if (input.riasecTypes !== undefined) {
@@ -134,6 +139,9 @@ export function validateCourseDetails(input: CourseDetailsInput): CourseDetailsR
     }
   }
 
+  const priority = input.priority === undefined ? DEFAULT_PRIORITY : input.priority;
+  if (!isPriority(priority)) errors.priority = "invalid";
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -143,9 +151,35 @@ export function validateCourseDetails(input: CourseDetailsInput): CourseDetailsR
       category: category!,
       level: level!,
       price: input.price as number,
-      listPrice: input.listPrice as number,
       instructorName: (instructor as { value: string }).value,
       riasecTypes,
+      priority: priority as number,
     },
   };
+}
+
+export type PublishCheck = "ok" | "no_price" | "no_lessons" | "no_interest_tags";
+
+/**
+ * Whether a course may go live: a price of at least 1 rupee, at least one published, non-trashed lesson, and at least one
+ * interest tag (without one the report never suggests it: docs/specs/course-suggestions.md).
+ */
+export function checkPublishable(price: number, publishedLessons: number, interestTags: number): PublishCheck {
+  if (!Number.isInteger(price) || price < 1) return "no_price";
+  if (publishedLessons < 1) return "no_lessons";
+  if (interestTags < 1) return "no_interest_tags";
+  return "ok";
+}
+
+/**
+ * True when taking `lesson` out of the live set (unpublish, trash) would leave a PUBLISHED course with no live lesson.
+ * `publishedLessons` counts published, non-trashed lessons of the course right now, including `lesson` itself.
+ * A draft course has no such rule, and a lesson that is not live changes nothing.
+ */
+export function leavesCourseWithoutLiveLesson(
+  courseState: "draft" | "published",
+  publishedLessons: number,
+  lessonIsLive: boolean,
+): boolean {
+  return courseState === "published" && lessonIsLive && publishedLessons <= 1;
 }

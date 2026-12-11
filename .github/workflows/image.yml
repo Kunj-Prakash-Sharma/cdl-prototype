@@ -1,0 +1,26 @@
+name: Image
+
+# Proves the container image still builds. Only runs when something the image build depends on changes
+# (the app itself is already built by the `checks` job in ci.yml), to save Actions minutes.
+on:
+  pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: [Dockerfile, .dockerignore, package.json, package-lock.json, next.config.ts, worker/**, drizzle/**]
+  push:
+    branches: [dev]
+    paths: [Dockerfile, .dockerignore, package.json, package-lock.json, next.config.ts, worker/**, drizzle/**]
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.event.pull_request.draft != true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Build only (no push): proves the container image the app deploys from still builds.
+      - run: docker build -t self-app:ci .

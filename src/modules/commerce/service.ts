@@ -22,7 +22,13 @@ import {
   type BuyerContact,
   type SessionView,
 } from "@/modules/auth/service";
-import { courseTitles, getProductForSale, type ProductForSale } from "@/modules/catalog/service";
+import {
+  courseTitles,
+  getProductForSale,
+  isSampleProduct,
+  productTitles,
+  type ProductForSale,
+} from "@/modules/catalog/service";
 import { ORDERS_PAGE_SIZE, orderPageCount, orderSearchTerms, type OrderFilters } from "./admin-orders";
 import { normalizeCode, validateNewCoupon, type CouponRule, type NewCouponInput } from "./coupons";
 import { RECEIPT_JOB } from "./jobs";
@@ -39,6 +45,7 @@ import {
 import * as offersAdmin from "./offers-admin";
 import * as offersRepo from "./offers-repo";
 import { isPriced, priceOrder } from "./pricing";
+import { samplesSellable } from "./sample-gate";
 import * as repo from "./repo";
 import type {
   AdminOrdersView,
@@ -104,6 +111,8 @@ export type CommerceDeps = {
   payments: PaymentsProvider;
   /** The provider name stored on orders and webhook events. */
   provider: string;
+  /** The build environment (NODE_ENV). With `provider` it decides whether sample courses can be sold (T3a). */
+  nodeEnv: string;
   enqueue: (job: string, payload: object, options?: { singletonKey?: string }) => Promise<void>;
   track: typeof analytics.track;
   now: () => Date;
@@ -118,11 +127,18 @@ const defaults = (): CommerceDeps => ({
   learnerPhoneKey,
   payments: defaultPayments,
   provider: env.PAYMENTS_PROVIDER,
+  nodeEnv: env.NODE_ENV,
   enqueue: (job, payload, options) => queue.enqueue(job, payload, options),
   track: (sessionId, event, props) => analytics.track(sessionId, event, props),
   now: () => new Date(),
 });
 const withDefaults = (deps?: Partial<CommerceDeps>): CommerceDeps => ({ ...defaults(), ...deps });
+
+/** Whether sample courses and bundles may be bought in this environment (T3a). Pages use it to hide their Buy buttons. */
+export function samplesForSale(deps?: Partial<Pick<CommerceDeps, "nodeEnv" | "provider">>): boolean {
+  const d = { nodeEnv: env.NODE_ENV, provider: env.PAYMENTS_PROVIDER, ...deps };
+  return samplesSellable(d.nodeEnv, d.provider);
+}
 
 /** Pseudonymous analytics id for a user: a hash, never the raw id. */
 const analyticsId = (userId: string) => createHash("sha256").update(`commerce:${userId}`).digest("hex").slice(0, 32);
@@ -158,8 +174,8 @@ const toOfferDiscount = (row: offersRepo.OfferRow): OfferDiscount => ({
   value: row.discountValue,
 });
 
-const toProductView = (product: ProductForSale): ProductView => {
-  const titles = courseTitles(product.courseSlugs);
+const toProductView = async (product: ProductForSale): Promise<ProductView> => {
+  const titles = await courseTitles(product.courseSlugs);
   return {
     kind: product.kind,
     slug: product.slug,
@@ -264,9 +280,13 @@ async function priceFor(
   input: CheckoutInput,
   now: Date,
   userId: string | null,
-  d: Pick<CommerceDeps, "learnerPhoneKey">,
+  d: Pick<CommerceDeps, "learnerPhoneKey" | "nodeEnv" | "provider">,
 ): Promise<CommerceResult<Priced>> {
-  const product = getProductForSale(input.kind, input.slug);
+  // T3a: a sample course or bundle is not for sale where real money can move. Same answer as an unknown product.
+  if (isSampleProduct(input.kind, input.slug) && !samplesSellable(d.nodeEnv, d.provider)) {
+    return { ok: false, code: "not_found" };
+  }
+  const product = await getProductForSale(input.kind, input.slug);
   if (!product) return { ok: false, code: "not_found" };
   const pricedProduct = { kind: product.kind, slug: product.slug, pricePaise: product.pricePaise };
   if (input.couponCode == null || input.couponCode.trim() === "") {
@@ -276,11 +296,10 @@ async function priceFor(
   const discount = await findCode(input.couponCode);
   if (!discount) return { ok: false, code: "coupon_invalid" };
   if (discount.type === "coupon") {
-    // D106: a once-per-person coupon needs to know the learner (a logged-out preview cannot; Pay checks again).
+    // D106, D110: a once-per-person coupon needs to know the learner (a logged-out preview cannot; Pay checks again).
+    // Only a paid or refunded order uses it up: a failed or abandoned payment leaves it usable, on any product.
     const learnerUsedIt =
-      discount.coupon.oncePerLearner && userId
-        ? await repo.learnerUsedCoupon(discount.coupon.id, userId, product)
-        : false;
+      discount.coupon.oncePerLearner && userId ? await repo.learnerUsedCoupon(discount.coupon.id, userId) : false;
     const price = priceOrder(pricedProduct, toRule(discount.coupon), now, learnerUsedIt);
     if (!isPriced(price)) return { ok: false, code: price.code };
     return { ok: true, product, price, discount, learnerKey: null };
@@ -309,16 +328,15 @@ function orderCodeFields(discount: CodeDiscount | null) {
 /**
  * The offer bar's coupon on this product (D108): what it costs with it, for "Get it for ₹X with code Y" and the
  * checkout's suggestion. Null unless the bar shows right now (on, its coupon switched on, not ended, not used up), the
- * coupon works on this product and takes something off. With a learner, a once-per-person coupon they already used or
- * hold elsewhere (D106) is not suggested. Only a coupon can be in the bar (an institution code is one student's, D105).
+ * coupon works on this product and takes something off. With a learner, a once-per-person coupon they already paid with
+ * (D106, D110) is not suggested. Only a coupon can be in the bar (an institution code is one student's, D105).
  * Nothing is applied: the learner still taps or types the code at checkout (D84).
  */
 async function barOffer(product: ProductForSale, userId: string | null, now: Date): Promise<Offer | null> {
   const row = await repo.getOfferBarWithCoupon();
   if (!row?.coupon || !offerBarVisible(row.bar, row.coupon, now)) return null;
   const { coupon } = row;
-  const learnerUsedIt =
-    coupon.oncePerLearner && userId ? await repo.learnerUsedCoupon(coupon.id, userId, product) : false;
+  const learnerUsedIt = coupon.oncePerLearner && userId ? await repo.learnerUsedCoupon(coupon.id, userId) : false;
   const price = priceOrder(
     { kind: product.kind, slug: product.slug, pricePaise: product.pricePaise },
     toRule(coupon),
@@ -387,7 +405,7 @@ export async function getOfferBar(deps?: Partial<CommerceDeps>): Promise<OfferBa
 
 /** "Get it for ₹X with code Y" on a product page: the offer bar's coupon, when it works on this product (D100, D108). */
 export async function offerFor(kind: ProductKind, slug: string, deps?: Partial<CommerceDeps>): Promise<Offer | null> {
-  const product = getProductForSale(kind, slug);
+  const product = await getProductForSale(kind, slug);
   if (!product) return null;
   return barOffer(product, null, withDefaults(deps).now());
 }
@@ -432,7 +450,7 @@ export async function previewCheckout(
       );
   return {
     ok: true,
-    product: toProductView(priced.product),
+    product: await toProductView(priced.product),
     price: priced.price,
     ownedSlugs: priced.product.courseSlugs.filter((slug) => owned.has(slug)),
     offer,
@@ -465,14 +483,9 @@ export async function startCheckout(
   if (!buyer.name.trim() || !buyer.email) return { ok: false, code: "details_required" };
 
   const made = await repo.transaction(async (tx): Promise<{ order: repo.OrderRow } | { error: CommerceErrorCode }> => {
-    // A once-per-person coupon (D106): checked again under a lock per (coupon, learner), so two tabs cannot both get it.
-    // Taken before the coupon row lock below (the same order everywhere: no deadlock).
-    if (discount?.type === "coupon" && discount.coupon.oncePerLearner) {
-      await repo.lockCouponForLearner(tx, discount.coupon.id, userId);
-      if (await repo.learnerUsedCoupon(discount.coupon.id, userId, product, tx)) {
-        return { error: "coupon_already_used" };
-      }
-    }
+    // A once-per-person coupon (D106, D110) was checked in priceFor above. Only a paid order uses it up, and making this
+    // unpaid order does not, so there is nothing to serialise here: two open orders with it may exist, and each one that
+    // is paid is granted (the accepted risk in D110).
     // A coupon with max uses: other learners' recent unpaid orders hold a use, so checkouts started at the same time
     // cannot all get a limited code. The lock makes them count one after another. A held order that is paid after its
     // hold ran out still grants (counted on paid).
@@ -905,11 +918,11 @@ export async function createCoupon(
   now: Date = new Date(),
 ): Promise<CommerceResult<{ coupon: CouponView }>> {
   if (!isAdmin(session)) return { ok: false, code: "forbidden" };
-  const checked = validateNewCoupon(
-    input satisfies NewCouponInput,
-    now,
-    (p) => getProductForSale(p.kind, p.slug)?.pricePaise ?? null,
-  );
+  // Drafts count: an admin may set up a coupon for a course before it is published (checkout still refuses drafts).
+  const limitedTo = input.product
+    ? await getProductForSale(input.product.kind, input.product.slug, { includeDrafts: true })
+    : null;
+  const checked = validateNewCoupon(input satisfies NewCouponInput, now, () => limitedTo?.pricePaise ?? null);
   if (!checked.ok) return { ok: false, code: "invalid_input", reason: checked.reason };
   const c = checked.coupon;
   // Coupons and institution codes share the checkout's code box (D105): a coupon may not take an institution code.
@@ -948,13 +961,14 @@ export async function setCouponActive(
 /** Enough for the picker: there are rarely more than a handful of live public coupons. */
 const BAR_COUPON_LIMIT = 200;
 
-const toCouponOption = (row: repo.CouponRow, usable: boolean): CouponOption => ({
+/** `titles` is keyed "<kind>:<slug>" (catalog `productTitles`). */
+const toCouponOption = (row: repo.CouponRow, usable: boolean, titles: Map<string, string>): CouponOption => ({
   id: row.id,
   code: row.code,
   discountLabel: row.kind === "percent" ? `${row.value}%` : formatPaise(row.value),
   productTitle:
     row.productKind && row.productSlug
-      ? (getProductForSale(row.productKind, row.productSlug)?.title ?? row.productSlug)
+      ? (titles.get(`${row.productKind}:${row.productSlug}`) ?? row.productSlug)
       : null,
   endsAt: row.endsAt.toISOString(),
   oncePerLearner: row.oncePerLearner,
@@ -981,10 +995,15 @@ export async function getOfferBarSettings(
   if (!isAdmin(session)) return { ok: false, code: "forbidden" };
   const now = withDefaults(deps).now();
   const [row, live] = await Promise.all([repo.getOfferBarWithCoupon(), repo.listLiveCoupons(now, BAR_COUPON_LIMIT)]);
-  const coupons = live.map((c) => toCouponOption(c, true));
   const current = row?.coupon;
+  const titles = await productTitles(
+    [...live, ...(current ? [current] : [])].flatMap((c) =>
+      c.productKind && c.productSlug ? [{ kind: c.productKind, slug: c.productSlug }] : [],
+    ),
+  );
+  const coupons = live.map((c) => toCouponOption(c, true, titles));
   if (current && !live.some((c) => c.id === current.id)) {
-    coupons.unshift(toCouponOption(current, couponLive(current, now)));
+    coupons.unshift(toCouponOption(current, couponLive(current, now), titles));
   }
   return { ok: true, bar: row ? toBarSettings(row.bar) : null, coupons };
 }

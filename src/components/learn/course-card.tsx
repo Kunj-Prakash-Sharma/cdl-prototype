@@ -9,7 +9,9 @@ import { getCourse, type CourseCategory } from "@/modules/catalog/courses";
 import type { CourseSummary } from "@/modules/catalog/types";
 import { cn, formatHours, formatPrice } from "@/lib/format";
 import { useAppState } from "@/lib/store";
+import { InstructorByline } from "./instructor-byline";
 import { LazyCheckoutModal } from "./lazy-checkout-modal";
+import { useSamplesForSale } from "./sales-context";
 
 /** Pastel band colour per category (V5 course card). Tokens only. */
 const bandTone: Record<CourseCategory, string> = {
@@ -36,25 +38,31 @@ const categoryIcon: Record<CourseCategory, LucideIcon> = {
 };
 
 /**
- * A course card. The whole card opens the course page; on a SAMPLE course "Buy now" opens the checkout (order step) right
- * here instead. The card is an `article` with a stretched link on the title (a button may not sit inside a link), and
- * the Buy now button sits above that link.
+ * A course card. The whole card opens the course page; "Buy now" opens the checkout (order step) right here instead.
+ * The card is an `article` with a stretched link on the title (a button may not sit inside a link), and the Buy now
+ * button sits above that link.
  *
- * A REAL course (database row) has no Buy button yet: checkout sells sample courses and bundles only (D99), and a real
- * course's access and progress come from the server on its own page, never from the browser demo store.
+ * A REAL course (database row) has Buy now too while it is for sale: published and priced at ₹1 or more
+ * (docs/specs/payments.md, "Real courses"; the checkout checks again). Otherwise it shows "View course". Owned, it shows
+ * "Enrolled" and "Open course"; on My Learning the server also passes `learning` (done of total and the lesson to continue
+ * at), which adds the progress bar and turns the card into "Continue learning" (T4c). A real course's progress is on the
+ * server, never from the browser demo store.
  */
 export function CourseCard({
   course,
   siteKey,
   owned = false,
+  learning,
   reason,
   className,
 }: {
   course: CourseSummary;
   /** Bot-check site key for the checkout's OTP step (D101). Public, not a secret. */
   siteKey: string;
-  /** Sample courses only, from the server (commerce entitlements). Ignored for a real course. */
+  /** From the server (commerce entitlements). */
   owned?: boolean;
+  /** A real owned course on My Learning: where the learner is. Absent elsewhere. */
+  learning?: { done: number; total: number; resumeLessonId: string | null };
   reason?: string;
   className?: string;
 }) {
@@ -62,9 +70,18 @@ export function CourseCard({
   const [buying, setBuying] = useState(false);
   const slug = course.slug;
   const real = course.kind === "real";
-  const isOwned = !real && owned;
-  const total = course.lessonCount;
-  const done = progress[slug]?.length ?? 0;
+  const isOwned = owned;
+  const samplesOn = useSamplesForSale();
+  // A sample course is for sale only where samples may be bought (T3a); a real one while published and priced.
+  const forSale = real ? course.state === "published" && course.price >= 1 : samplesOn;
+  // A real course not published any more (a learner who bought it keeps it, D98): dimmed, no way to continue.
+  const unavailable = real && course.state !== "published";
+  const continueHref =
+    real && learning?.resumeLessonId && !unavailable
+      ? `/learn/${slug}?lesson=${learning.resumeLessonId}`
+      : `/learn/${slug}`;
+  const total = learning ? learning.total : course.lessonCount;
+  const done = learning ? learning.done : (progress[slug]?.length ?? 0);
   const Icon = getCourse(slug)?.icon ?? categoryIcon[course.category];
   const hours = formatHours(course.hours);
 
@@ -74,6 +91,7 @@ export function CourseCard({
         className={cn(
           "group relative flex flex-col overflow-hidden rounded-[20px] border bg-paper text-ink transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-lift has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-3 has-[a:focus-visible]:outline-brand-600",
           real ? "border-line" : "border-dashed border-line-strong",
+          unavailable && "opacity-70",
           className,
         )}
       >
@@ -122,33 +140,44 @@ export function CourseCard({
 
         <div className="flex flex-1 flex-col gap-2.5 p-5">
           {reason && <p className="text-xs font-semibold text-brand-700">{reason}</p>}
-          <h3 className="text-[19px] leading-tight font-semibold text-ink">
+          <h3 className="line-clamp-2 min-h-[2lh] text-[19px] leading-tight font-semibold text-ink">
             {/* Stretched link: its ::after covers the whole card, so a tap anywhere but Buy now opens the course page. */}
-            <Link href={`/learn/${slug}`} className="outline-none after:absolute after:inset-0 after:content-['']">
+            <Link href={continueHref} className="outline-none after:absolute after:inset-0 after:content-['']">
               {course.title}
             </Link>
           </h3>
-          <p className="line-clamp-3 text-sm leading-normal text-body">{course.tagline}</p>
-          <p className="text-[13px] text-muted">Video course · Watch anytime</p>
+          {/* Two lines reserved for the title and for the tagline, so the instructor line sits at the same height on every card in a row. */}
+          <p className="line-clamp-2 min-h-[2lh] text-sm leading-normal text-body">{course.tagline}</p>
+          <InstructorByline name={course.instructorName} />
 
           <div className="mt-auto border-t border-line pt-3.5">
             {isOwned ? (
               <div className="flex flex-col gap-3">
-                <div>
-                  <div className="mb-1.5 flex justify-between text-[13px] font-semibold text-muted">
-                    <span>
-                      {done} of {total} lessons
-                    </span>
-                    <span>{total > 0 ? Math.round((done / total) * 100) : 0}%</span>
+                {(!real || learning) && !unavailable && (
+                  <div>
+                    <div className="mb-1.5 flex justify-between text-[13px] font-semibold text-muted">
+                      <span>
+                        {done} of {total} lessons
+                      </span>
+                      <span>{total > 0 ? Math.round((done / total) * 100) : 0}%</span>
+                    </div>
+                    <ProgressBar
+                      value={total > 0 ? done / total : 0}
+                      tone="brand"
+                      aria-label={`${course.title} progress`}
+                    />
                   </div>
-                  <ProgressBar
-                    value={total > 0 ? done / total : 0}
-                    tone="brand"
-                    aria-label={`${course.title} progress`}
-                  />
-                </div>
+                )}
                 <span className="inline-flex min-h-11 w-full items-center justify-center rounded-full border-[1.5px] border-brand-600 bg-brand-600 px-4 text-sm font-bold text-white transition-colors group-hover:border-brand-800 group-hover:bg-brand-800">
-                  {done >= total ? "Review course" : done > 0 ? "Continue learning" : "Start learning"}
+                  {unavailable
+                    ? "Not available right now"
+                    : real && !learning
+                      ? "Open course"
+                      : total > 0 && done >= total
+                        ? "Review course"
+                        : done > 0
+                          ? "Continue learning"
+                          : "Start learning"}
                 </span>
               </div>
             ) : (
@@ -156,7 +185,7 @@ export function CourseCard({
                 <span className="mr-auto font-display text-[22px] leading-tight font-medium text-ink">
                   {formatPrice(course.price)}
                 </span>
-                {real ? (
+                {!forSale ? (
                   <span className="inline-flex min-h-11 items-center rounded-full border-[1.5px] border-brand-600 bg-brand-600 px-4 text-sm font-bold text-white transition-colors group-hover:border-brand-800 group-hover:bg-brand-800">
                     View course
                   </span>
@@ -176,7 +205,7 @@ export function CourseCard({
         </div>
       </article>
       {/* Outside the article: the modal is position: fixed, and the card's hover transform and overflow would clip it. */}
-      {!real && !owned && (
+      {forSale && !owned && (
         <LazyCheckoutModal
           product={buying ? { kind: "course", slug } : null}
           onClose={() => setBuying(false)}

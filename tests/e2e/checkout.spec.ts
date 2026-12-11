@@ -68,7 +68,7 @@ async function continueToCode(page: Page, phone: string): Promise<string> {
 test.describe("checkout", () => {
   test.describe.configure({ timeout: 180_000 });
 
-  test("a logged-out learner taps Buy, gives name, email and mobile on one screen, enters the code and owns the course", async ({
+  test("a logged-out learner taps Buy, gives name, email and mobile on one screen, enters the code and owns the course @smoke", async ({
     page,
   }) => {
     const course = getCourse(OTHER_COURSE)!;

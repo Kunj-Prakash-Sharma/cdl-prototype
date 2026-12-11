@@ -10,8 +10,11 @@ import {
   COURSE_SLUG_MAX,
   COURSE_TAGLINE_MAX,
   COURSE_TITLE_MAX,
+  DEFAULT_PRIORITY,
   INSTRUCTOR_NAME_MAX,
+  MAX_PRIORITY,
   MAX_RIASEC_TYPES,
+  MIN_PRIORITY,
   RIASEC_LABELS,
   RIASEC_TYPES,
   isValidSlug,
@@ -33,7 +36,7 @@ type Errors = Partial<Record<CourseDetailsField | "slug", string>>;
 const field =
   "min-h-11 w-full min-w-0 rounded-2xl border-[1.5px] border-line-strong bg-white px-4 py-2.5 text-base text-ink outline-none focus:border-brand-600 aria-[invalid=true]:border-danger";
 
-const ORDER = ["title", "slug", "tagline", "category", "level", "price", "listPrice", "instructorName"] as const;
+const ORDER = ["title", "slug", "tagline", "category", "level", "price", "instructorName", "priority"] as const;
 
 export function CourseDialog({
   open,
@@ -66,8 +69,8 @@ function CourseForm({ course, onClose }: { course?: CourseSummary; onClose: () =
   const [category, setCategory] = useState<string>(course?.category ?? "");
   const [level, setLevel] = useState<string>(course?.level ?? "");
   const [price, setPrice] = useState(course ? String(course.price) : "");
-  const [listPrice, setListPrice] = useState(course ? String(course.listPrice) : "");
   const [instructorName, setInstructorName] = useState(course?.instructorName ?? "");
+  const [priority, setPriority] = useState(String(course?.priority ?? DEFAULT_PRIORITY));
   const [types, setTypes] = useState<RiasecType[]>(course?.riasecTypes ?? []);
   const [submitted, setSubmitted] = useState(false);
   const [pending, setPending] = useState(false);
@@ -85,9 +88,9 @@ function CourseForm({ course, onClose }: { course?: CourseSummary; onClose: () =
       category,
       level,
       price: toNumber(price),
-      listPrice: toNumber(listPrice),
       instructorName,
       riasecTypes: types,
+      priority: toNumber(priority),
     });
     if (!checked.ok) {
       for (const [key, code] of Object.entries(checked.errors) as [
@@ -128,9 +131,9 @@ function CourseForm({ course, onClose }: { course?: CourseSummary; onClose: () =
         category,
         level,
         price: toNumber(price),
-        listPrice: toNumber(listPrice),
         instructorName,
         riasecTypes: types,
+        priority: toNumber(priority),
       };
       const result = editing
         ? await updateCourseAction({ slug: course.slug, ...body })
@@ -295,20 +298,6 @@ function CourseForm({ course, onClose }: { course?: CourseSummary; onClose: () =
             className={field}
           />
         </Field>
-        <Field label="List price (₹)" name="listPrice" id={id} error={shown.listPrice}>
-          <input
-            id={id("listPrice")}
-            inputMode="numeric"
-            value={listPrice}
-            onChange={(e) => setListPrice(e.target.value)}
-            aria-invalid={invalid("listPrice")}
-            aria-describedby={`${id("listPrice")}-hint${shown.listPrice ? ` ${id("listPrice")}-error` : ""}`}
-            className={field}
-          />
-          <p id={`${id("listPrice")}-hint`} className="text-xs text-muted">
-            The struck-through price. Use the same number as the price for no offer.
-          </p>
-        </Field>
       </div>
 
       <Field label="Instructor name" name="instructorName" id={id} error={shown.instructorName}>
@@ -323,8 +312,24 @@ function CourseForm({ course, onClose }: { course?: CourseSummary; onClose: () =
         />
       </Field>
 
+      <Field label="Priority (1 to 50)" name="priority" id={id} error={shown.priority}>
+        <input
+          id={id("priority")}
+          inputMode="numeric"
+          value={priority}
+          onChange={(e) => setPriority(e.target.value)}
+          aria-invalid={invalid("priority")}
+          aria-describedby={describedBy("priority")}
+          className={field}
+        />
+        <p className="text-xs text-muted">
+          {MIN_PRIORITY} is shown first, {MAX_PRIORITY} last. It only decides between courses that match a learner
+          equally, and the order when a learner has no clear interest. Leave {DEFAULT_PRIORITY} if unsure.
+        </p>
+      </Field>
+
       <fieldset className="flex flex-col gap-2" aria-describedby={id("types-hint")}>
-        <legend className="text-sm font-bold text-ink">Suits these interests (optional)</legend>
+        <legend className="text-sm font-bold text-ink">Suits these interests (required to publish)</legend>
         <div className="flex flex-wrap gap-2" data-testid="course-interests">
           {RIASEC_TYPES.map((type) => {
             const rank = types.indexOf(type);
@@ -353,8 +358,14 @@ function CourseForm({ course, onClose }: { course?: CourseSummary; onClose: () =
           })}
         </div>
         <p id={id("types-hint")} className="text-xs text-muted">
-          Pick up to {MAX_RIASEC_TYPES}, strongest first (the order you tick them). The career discovery report suggests
-          this course to learners with these interests. Leave empty and it is never suggested.
+          Pick 1 to {MAX_RIASEC_TYPES} interests this course suits. A learner whose top interests match sees this course
+          in their career report, and their strongest interest counts most. The order you tick them does not change the
+          score. A course with no interest is never suggested.
+        </p>
+        <p className="text-xs font-medium text-ink" data-testid="course-interests-preview">
+          {types.length === 0
+            ? "Not suggested to any learner yet."
+            : `Suggested to learners whose strongest interest is ${types.map((t) => RIASEC_LABELS[t]).join(" or ")}, and to those who have it second or third.`}
         </p>
         {shown.riasecTypes && (
           <p role="alert" className="text-sm font-medium text-danger">

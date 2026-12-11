@@ -3,7 +3,7 @@
 // Needs network access: the invisible Cloudflare Turnstile widget (dummy keys) loads from Cloudflare.
 import { expect, type Locator, type Page } from "@playwright/test";
 import { CURRENT_QUESTION_SET } from "../../src/modules/chat/question-set";
-import { latestOtp, newLearnerPhone } from "./e2e";
+import { latestOtp, newLearnerPhone, seedCompletedAttempt } from "./e2e";
 
 const items = CURRENT_QUESTION_SET.items;
 export const scoredCount = items.length;
@@ -86,7 +86,8 @@ export async function answerWith(page: Page, button: Locator) {
     .getByTestId("finishing")
     .or(page.getByTestId("result"))
     .or(page.getByTestId("report"))
-    .or(page.getByTestId("retry"));
+    .or(page.getByTestId("retry"))
+    .or(page.getByTestId("stage-transition")); // a new part opens with a short screen that moves on by itself
   const moved = beforeQuestion
     ? questionText.filter({ hasNotText: exact(beforeQuestion) })
     : progress.filter({ hasNotText: exact(beforeProgress) });
@@ -96,6 +97,11 @@ export async function answerWith(page: Page, button: Locator) {
 export async function sendName(page: Page, name: string) {
   await page.getByTestId("name-input").fill(name);
   await page.getByTestId("name-send").click();
+}
+
+/** A new part of the quiz opens with a short screen that moves on by itself: wait for the question behind it. */
+export async function passIntro(page: Page) {
+  await expect(page.getByTestId("question-text")).toBeVisible({ timeout: 15_000 });
 }
 
 /**
@@ -108,13 +114,13 @@ export async function finishBasics(page: Page, name = "Asha", ageIndex = 0) {
   for (let i = 0; i < basicsCount - 1; i++) {
     await answerWith(page, page.getByTestId(`choice-${i === 0 ? ageIndex : 0}`));
   }
-  await expect(page.getByTestId("question-text")).toBeVisible();
+  await passIntro(page);
 }
 
 /** Answers `count` scored questions; value(i) gives the i-th answer (0-based within this call). */
 export async function answerScored(page: Page, count: number, value: (i: number) => number) {
   for (let i = 0; i < count; i++) {
-    await expect(page.getByTestId("question-text")).toBeVisible();
+    await passIntro(page);
     await expect(page.getByTestId("helpline")).toBeVisible();
     await answerWith(page, page.getByTestId(`scale-${value(i)}`));
   }
@@ -125,5 +131,16 @@ export async function finishQuiz(page: Page, ageIndex = 0) {
   await answerScored(page, scoredCount, varied);
   // Finishing opens the report by itself (E4-S11).
   await expect(page).toHaveURL(/\/discover\/report$/, { timeout: 20_000 });
+  await expect(page.getByTestId("report")).toBeVisible();
+}
+
+/**
+ * A learner who has already finished the quiz, without answering 26 questions: the finished attempt is written to the
+ * test database and the report opens. For tests about what happens after the quiz (callback form, My SELF, retake);
+ * the tests about the quiz itself use `finishQuiz`.
+ */
+export async function openReportWithSeededQuiz(page: Page, phone: string, ageIndex = 0) {
+  await seedCompletedAttempt(phone, ageIndex);
+  await page.goto("/discover/report");
   await expect(page.getByTestId("report")).toBeVisible();
 }
